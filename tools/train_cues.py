@@ -6,6 +6,8 @@ quality benchmark. A byte BPE makes every expected output independently scorable
 import argparse
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 import time
 import gguf
@@ -132,6 +134,7 @@ def export(model, path):
 
 
 def train(path, steps):
+    if path.is_symlink() or path.exists():raise FileExistsError(path)
     torch.set_num_threads(1)
     torch.manual_seed(739)
     torch.use_deterministic_algorithms(True)
@@ -160,7 +163,10 @@ def train(path, steps):
     path.parent.mkdir(parents=True,exist_ok=True)
     if correct != len(x):
         raise RuntimeError("Calibration failed. No benchmark checkpoint written")
-    export(model, path)
+    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        tmp=Path(scratch)/"cues.gguf"
+        export(model,tmp)
+        os.link(tmp,path)
     print(path, path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
 
 

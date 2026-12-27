@@ -13,15 +13,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
+from output_guard import capacity_budget, check_space, staged_weights
 import sys
 import time
 
 ROOT=Path(__file__).resolve().parents[1]
 if (ROOT/".local/llama.cpp/gguf-py").exists():
     sys.path.insert(0,str(ROOT/".local/llama.cpp/gguf-py"))
-import gguf
-import numpy as np
 
 BASE="7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa"
 SEED=35681
@@ -57,14 +55,21 @@ def new_weights(t, layer, expert, part):
     return data
 
 
-def convert(src, path, count):
-    if path.exists() or path.is_symlink():
-        raise FileExistsError(path)
+def convert(src, path, count, max_output_mib=256):
+    limit=capacity_budget(count,max_output_mib)
     if sha256(src)!=BASE:
         raise ValueError("Use the pinned Qwen3 0.6B Q4_K_M GGUF (see documentation)")
-    partial=path.with_name(path.name+".partial")
-    if partial.exists() or partial.is_symlink():
-        raise FileExistsError(partial)
+    global gguf, np
+    import gguf
+    import numpy as np
+    with staged_weights(path,limit) as partial:
+        receipt=write_model(src,partial,count,limit)
+    with path.with_suffix(".json").open("x") as out:
+        out.write(json.dumps(receipt,indent=2)+"\n")
+    print(json.dumps(receipt),flush=True)
+
+
+def write_model(src,partial,count,limit):
     started=time.monotonic()
     r=gguf.GGUFReader(src)
     w=gguf.GGUFWriter(partial,"qwen3moe")
@@ -97,18 +102,15 @@ def convert(src, path, count):
         w.add_tensor_info(name,(count,*t.data.shape),t.data.dtype,t.n_bytes*count,raw_dtype=t.tensor_type)
         expert_bytes+=t.n_bytes*count
         plan.append((t,(layer,part)))
-    path.parent.mkdir(parents=True,exist_ok=True)
     size=sum(item.nbytes for item in w.tensors[0].values())
-    if shutil.disk_usage(path.parent).free < size+(10<<30):
-        raise OSError("insufficient disk headroom")
+    if size>limit:raise ValueError("unexpected fixture size")
     print(f"writing {len(plan)} tensors, {expert_bytes:,} expert bytes",flush=True)
-    # Reserve a private name before opening the writer.
-    partial.touch(exist_ok=False)
     w.write_header_to_file()
     w.write_kv_data_to_file()
     w.write_ti_data_to_file()
     out=w.fout[0]
     for (data,spec),info in zip(plan,w.tensors[0].values(),strict=True):
+        check_space(partial.parent,limit-out.tell())
         w.write_padding(out,out.tell())
         begin=out.tell()
         if spec is None:
@@ -116,12 +118,11 @@ def convert(src, path, count):
         else:
             layer,part=spec
             for expert in range(count):
+                if expert % 16 == 0:check_space(partial.parent,limit-out.tell())
                 matrix=new_weights(data,layer,expert,part)
                 out.write(memoryview(matrix).cast("B"))
             if part=="up":
                 print(f"layer {layer+1}/28 • {out.tell():,} bytes • {time.monotonic()-started:.1f}s",flush=True)
-                if shutil.disk_usage(path.parent).free < 6<<30:
-                    raise OSError("disk space fell below safety reserve")
         if out.tell()-begin!=info.nbytes:
             raise ValueError("wrong expert byte count")
         w.write_padding(out,info.nbytes)
@@ -132,15 +133,12 @@ def convert(src, path, count):
     if stat.st_blocks*512 < size:
         raise ValueError("expected fully materialized weight file")
     digest=sha256(partial)
-    if path.exists(): raise FileExistsError(path)
-    partial.rename(path)
     receipt=dict(source=BASE,model=digest,bytes=stat.st_size,allocated_bytes=stat.st_blocks*512,
                  expert_bytes=expert_bytes,experts=count,used=2,seed=SEED,
                  layers=28,numpy=np.__version__,llama_cpp="aa16847d7c49c1094d076dc8e1cdd2413b485a98",
                  physical_ram=os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES"),
                  provenance="generated capacity test, no sparse fine tuning")
-    path.with_suffix(".json").write_text(json.dumps(receipt,indent=2)+"\n")
-    print(json.dumps(receipt),flush=True)
+    return receipt
 
 
 if __name__=="__main__":
@@ -150,7 +148,7 @@ if __name__=="__main__":
     ap.add_argument("--experts",type=int,choices=(4,8,32,224),required=True)
     ap.add_argument("--max-output-mib",type=int,default=256,help="explicit storage budget, default refuses every capacity size")
     a=ap.parse_args()
-    estimate=(416<<20)+a.experts*(153<<20)
-    if estimate > a.max_output_mib*(1<<20):
-        ap.error(f"storage budget too small, allow at least {estimate>>20} MiB on a dedicated machine")
-    convert(a.base,a.out,a.experts)
+    try:
+        convert(a.base,a.out,a.experts,a.max_output_mib)
+    except (ValueError,OSError) as exc:
+        ap.error(str(exc))

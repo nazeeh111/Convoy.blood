@@ -1,7 +1,7 @@
 SHELL := /bin/sh
 PYTHON ?= python3
 CMAKE ?= cmake
-JOBS ?= 4
+JOBS ?= 2
 BLOOD ?= $(CURDIR)/.local/toolchain/blood
 LLAMA_DIR ?= $(CURDIR)/.local/llama.cpp
 MODEL ?= examples/cues.gguf
@@ -15,12 +15,17 @@ export LD_LIBRARY_PATH := $(CURDIR)/build/lib:$(LD_LIBRARY_PATH)
 export DYLD_LIBRARY_PATH := $(CURDIR)/build/lib:$(DYLD_LIBRARY_PATH)
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: all setup native blood check test smoke listen replay baseline ollama clients audit bench
+.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients audit bench
 all: blood
 
 setup:
 	$(PYTHON) tools/toolchain.py
 	$(PYTHON) tools/prepare.py
+
+example: examples/cues.gguf
+
+examples/cues.gguf:
+	PYTHONPATH="$(LLAMA_DIR)/gguf-py" $(PYTHON) tools/train_cues.py
 
 native:
 	$(CMAKE) -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release $(PLATFORM) -DLLAMA_DIR="$(LLAMA_DIR)"
@@ -36,12 +41,14 @@ blood: native
 check:
 	cd src && "$(BLOOD)" check && "$(BLOOD)" lint
 
-test: check
+test: check example
 	cd src && "$(BLOOD)" test --engine vm
 	$(PYTHON) tests/server.py
 	$(PYTHON) tests/replay.py
+	$(PYTHON) tests/storage.py
+	$(PYTHON) tests/capacity.py
 
-smoke:
+smoke: $(MODEL)
 	printf '%s\n' '{"model":"convoy","prompt":"France:","raw":true,"stream":false}' | ./convoy engine --model "$(MODEL)" --lanes 1
 
 listen:
@@ -59,9 +66,9 @@ baseline:
 ollama:
 	$(PYTHON) bench/build_ollama.py
 
-audit:
+audit: example
 	$(PYTHON) tests/parity.py
 
-bench:
+bench: example
 	$(PYTHON) bench/measure.py build/runs/tuning.jsonl --calibrate --repeats 2
 	$(PYTHON) bench/measure.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --repeats 2

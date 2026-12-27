@@ -57,8 +57,13 @@ if __name__ == "__main__":
         src.parent.mkdir(exist_ok=True)
         subprocess.run(["git","init",str(src)],check=True)
         subprocess.run(["git","-C",str(src),"fetch","--depth","1","https://github.com/ggml-org/llama.cpp.git",REV],check=True)
-        subprocess.run(["git","-C",str(src),"sparse-checkout","init","--cone"],check=True)
-        subprocess.run(["git","-C",str(src),"sparse-checkout","set","src","ggml","include","vendor","cmake","common","gguf-py","tools"],check=True)
+        # The stock server's CMake graph also needs the UI stub generator,
+        # even with every web asset and prebuilt download disabled.
+        paths=["/*","!/*/","/src/","/ggml/","/include/","/vendor/","/cmake/","/common/",
+               "/gguf-py/","/tools/","/scripts/ui-assets.cmake","/ui/apps/chat/CMakeLists.txt",
+               "/ui/apps/chat/sources.cmake","!**/.env*","!**/*.env"]
+        subprocess.run(["git","-C",str(src),"sparse-checkout","set","--no-cone","--stdin"],
+                       input="\n".join(paths)+"\n",text=True,check=True)
         subprocess.run(["git","-C",str(src),"checkout","--detach",REV],check=True)
     if subprocess.check_output(["git","-C",str(src),"rev-parse","HEAD"],text=True).strip()!=REV:
         raise SystemExit(f"Need llama.cpp revision {REV}")

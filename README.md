@@ -10,7 +10,7 @@
 * **Correctness.** [The full audit](results/parity.json) checks all 32 example prompts at every lane count from one through 16, with rank order, exact token IDs and an independent router tap. [The Python SDK test](results/client.json) exercises both streaming endpoints and the real HTTP parser over connected local sockets.
 * **Limits.** In the [first small-model sweep](results/cues/main.jsonl), 16-agent engine runs used about 39% fewer logical fetches than interleaving but completed fewer tasks per hour. The batched llama.cpp engine was faster. Ordinary cache hits can eliminate the entire advantage. The device was busy with unrelated reads. Application read lengths are not estimates of physical SSD traffic.
 
-The code and results are in active development. The tests use CPU kernels. There is no fabricated accelerator speedup or speculative acceptance count.
+The tests use CPU kernels. The optional capacity conversion is disabled by its default storage budget. It is unnecessary for the example and the route replay. See [storage limits and provenance](docs/capacity.md).
 
 ## Run the server
 
@@ -39,7 +39,7 @@ The default port leaves a separate Ollama installation alone. Point an unmodifie
 [Train Cues](tools/train_cues.py) locally from [32 authored examples](examples/cues.json). It is a 380K-parameter byte-level MoE designed to memorize the test pairs. Use it to test delivery and scheduling, never to estimate the general abilities of a language model. To use an existing compatible Python environment with PyTorch, NumPy, PyYAML and tqdm, run the following commands after setup.
 
 ```sh
-PYTHONPATH="$PWD/.local/llama.cpp/gguf-py" python3 tools/train_cues.py
+make example
 make smoke
 make test
 ```

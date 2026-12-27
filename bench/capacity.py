@@ -5,23 +5,18 @@ This is deliberately separate from the memorized answer and protocol tests.
 """
 from __future__ import annotations
 import argparse
-import contextlib
 import concurrent.futures
-import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import random
-import re
-import statistics
 import subprocess
-import sys
 import threading
 import time
 
-from measure import Counters, args_for, delta, digest, result, settings
+from measure import Counters, args_for, digest, result, settings
 from wire import server
+from sampling import measure_http
 
 PROMPTS=[
     "The capital of France is", "def fibonacci(n):", "H2O is", "SELECT name FROM",
@@ -30,12 +25,6 @@ PROMPTS=[
     "Sourdough starter", "In DNA,", "HTTP status 404", "The speed of light",
 ]
 LIMIT=3
-
-
-def runner_pids(p):
-    ids=list(map(int,re.findall(rb"convoy_runner_pid=(\d+)",p.server_log())))
-    if len(ids)!=1: raise RuntimeError(f"expected one persistent Ollama runner, observed {ids}")
-    return [p.pid,*ids]
 
 
 def raw(prompt,stream):
@@ -105,21 +94,7 @@ def http(cmd,ids,mode,n,sha,counters):
         service=ollama(cmd[1],n,int(cmd[2]),sha=sha)
     else:service=server(cmd,n,service=mode=="llama-server",startup=3600)
     with service as (channels,ctrl,p):
-        pids=runner_pids(p) if is_ollama else [p.pid]
-        def total(f):
-            values=[f(pid) for pid in pids]
-            return sum(values) if min(values)>=0 else -1
-        peak=[-1]
-        stop=threading.Event()
-        def watch():
-            while not stop.is_set():
-                peak[0]=max(peak[0],total(counters.lib.memory_bytes))
-                stop.wait(.01)
-        watcher=threading.Thread(target=watch)
-        watcher.start()
-        try:
-            first=total(counters.lib.storage_bytes)
-            a=counters.read(p.pid)
+        with measure_http(p,counters,is_ollama) as observed:
             start=[]
             gate=threading.Barrier(n,action=lambda:start.append(time.perf_counter_ns()))
             def work(i):
@@ -129,21 +104,11 @@ def http(cmd,ids,mode,n,sha,counters):
             with concurrent.futures.ThreadPoolExecutor(max_workers=n) as pool:
                 results=list(pool.map(work,range(n)))
             duration=max(t for _,t in results)-start[0]
-            b=counters.read(p.pid)
-            last=total(counters.lib.storage_bytes)
-            samples=[s for group,_ in results for s in group]
-            stats=ctrl.json("/metrics") if mode in ("convoy","interleaved") else {}
-            if is_ollama:
-                if pids!=runner_pids(p):raise RuntimeError("runner restarted")
-                stats.update(version="0.40.22",runner=p.runner_info.get("runner"),
-                             context=p.runner_info.get("context_length"))
-        finally:
-            stop.set()
-            watcher.join()
-    stats.update(completed=len(samples),accepted_tokens=sum(s["tokens"] for s in samples),elapsed_ns=duration,
-                 process_disk_read_bytes=delta(first,last),device_read_bytes=delta(a[0],b[0]),
-                 device_read_ops=delta(a[1],b[1]),peak_rss_bytes=(peak[0] if peak[0]>0 else None)
-                 if is_ollama else p.peak_rss_bytes,sampled_rss_bytes=peak[0] if peak[0]>0 else None)
+        samples=[s for group,_ in results for s in group]
+        stats=ctrl.json("/metrics") if mode in ("convoy","interleaved") else {}
+        stats.update(observed)
+    if not is_ollama:stats["peak_rss_bytes"]=p.peak_rss_bytes
+    stats.update(completed=len(samples),accepted_tokens=sum(s["tokens"] for s in samples),elapsed_ns=duration)
     return sorted(samples,key=lambda x:x["task"]),stats
 
 
@@ -169,6 +134,7 @@ def reference(path,model,sha):
          "--batch","16","--timeout-ms","1800000","--audit"]
     samples,stats=invoke(cmd,ids)
     if len(samples)!=len(ids) or any(r["tokens"]!=LIMIT for r in samples):raise ValueError(samples)
+    cmd[3]="<capacity.gguf>"
     ref=dict(model=sha,prompts=PROMPTS,limit=LIMIT,samples=samples,metrics=stats,cmd=list(map(str,cmd)))
     with path.open("x") as f:json.dump(ref,f,indent=2)
     return samples
@@ -177,7 +143,7 @@ def reference(path,model,sha):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("model",type=Path)
-    ap.add_argument("--out",type=Path,default=Path("results/capacity"))
+    ap.add_argument("--out",type=Path,default=Path("build/runs/capacity"))
     ap.add_argument("--agents",type=int,nargs="+",choices=range(1,17),default=[1,2,4,8,16])
     ap.add_argument("--scopes",nargs="+",choices=["engine","server"],default=["engine","server"])
     ap.add_argument("--modes",nargs="+",default=["convoy","interleaved","llama-batch","llama-server","ollama"])
@@ -185,7 +151,11 @@ def main():
     ap.add_argument("--uncached",action="store_true")
     ap.add_argument("--repeats",type=int,default=1)
     ap.add_argument("--reference-only",action="store_true")
+    ap.add_argument("--large-machine",action="store_true",help="enable large-model baselines only on a dedicated benchmark host")
     a=ap.parse_args()
+    if a.model.stat().st_size > 1<<30 and not a.large_machine:
+        ap.error("large full-mapping baselines can exhaust RAM, use --large-machine on a dedicated machine")
+    if a.repeats<1:ap.error("positive repeats required")
     a.out.mkdir(parents=True,exist_ok=True)
     sha=digest(a.model)
     if (a.out/"model.json").exists():
@@ -204,8 +174,7 @@ def main():
             complete.add(tuple(row[k] for k in ("scope","mode","agents","repeat","tuning")))
     tuning=json.loads(a.tuning.read_text()) if a.tuning else {}
     digests={str(p):digest(p) for p in (Path("build/convoy"),*Path("build/lib").glob("libconvoy*"),
-             Path("build/llama-batch"),Path("build/llama-server-fd"),Path("build/ollama-fd"),
-             Path("build/ollama-runner-fd")) if p.is_file()}
+             Path("build/llama-batch"),Path("build/llama-server-fd"),Path("build/ollama-fd")) if p.is_file()}
     for rep in range(a.repeats):
         for n in a.agents:
             choices=[]
@@ -234,6 +203,7 @@ def main():
                     samples,stats=invoke(cmd,ids,dict(os.environ,CONVOY_NO_REPACK="1"))
                 else:samples,stats=http(cmd,ids,mode,n,sha,counters)
                 matches=check(samples,ids,oracle)
+                cmd[cmd.index(a.model)]="<capacity.gguf>"
                 row=result(scope,mode,n,key,rep,ids,stats,samples,idle,cmd)
                 row.update(model=sha,binaries=digests,matches=matches,task_count=n,
                            tasks_per_hour=matches*3600*1e9/stats["elapsed_ns"])

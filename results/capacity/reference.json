@@ -1,0 +1,280 @@
+{
+  "model": "4f725bfddf160a868fb1121e7b6c8f21ae8f799de5a8ada97becfb8b6e69892f",
+  "prompts": [
+    "The capital of France is",
+    "def fibonacci(n):",
+    "H2O is",
+    "SELECT name FROM",
+    "Seven times eight is",
+    "Bonjour means",
+    "The violin has",
+    "git status",
+    "A compass points",
+    "A tiger is",
+    "Saturn has",
+    "The derivative of",
+    "Sourdough starter",
+    "In DNA,",
+    "HTTP status 404",
+    "The speed of light"
+  ],
+  "limit": 3,
+  "samples": [
+    {
+      "task": 0,
+      "text": " Paris, and",
+      "ids": [
+        12095,
+        11,
+        323
+      ],
+      "tokens": 3,
+      "prefill": 5,
+      "first_ns": 60757471417,
+      "elapsed_ns": 106247110500
+    },
+    {
+      "task": 1,
+      "text": "\n    if",
+      "ids": [
+        198,
+        262,
+        421
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 43572004791,
+      "elapsed_ns": 88004589000
+    },
+    {
+      "task": 2,
+      "text": " a molecule that",
+      "ids": [
+        264,
+        41930,
+        429
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 50425393917,
+      "elapsed_ns": 90640283584
+    },
+    {
+      "task": 3,
+      "text": " table1\n",
+      "ids": [
+        1965,
+        16,
+        198
+      ],
+      "tokens": 3,
+      "prefill": 3,
+      "first_ns": 41579391792,
+      "elapsed_ns": 84238204708
+    },
+    {
+      "task": 4,
+      "text": " equal to ",
+      "ids": [
+        6144,
+        311,
+        220
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 35437673167,
+      "elapsed_ns": 74331017500
+    },
+    {
+      "task": 5,
+      "text": " to the user",
+      "ids": [
+        311,
+        279,
+        1196
+      ],
+      "tokens": 3,
+      "prefill": 2,
+      "first_ns": 28974267292,
+      "elapsed_ns": 65779039042
+    },
+    {
+      "task": 6,
+      "text": " a mass of",
+      "ids": [
+        264,
+        3072,
+        315
+      ],
+      "tokens": 3,
+      "prefill": 3,
+      "first_ns": 30864512583,
+      "elapsed_ns": 66379949292
+    },
+    {
+      "task": 7,
+      "text": " -s --",
+      "ids": [
+        481,
+        82,
+        1177
+      ],
+      "tokens": 3,
+      "prefill": 2,
+      "first_ns": 30625132708,
+      "elapsed_ns": 83848804333
+    },
+    {
+      "task": 8,
+      "text": " to a point",
+      "ids": [
+        311,
+        264,
+        1459
+      ],
+      "tokens": 3,
+      "prefill": 3,
+      "first_ns": 48636127791,
+      "elapsed_ns": 99809521083
+    },
+    {
+      "task": 9,
+      "text": " a type of",
+      "ids": [
+        264,
+        943,
+        315
+      ],
+      "tokens": 3,
+      "prefill": 3,
+      "first_ns": 44799667167,
+      "elapsed_ns": 92733008125
+    },
+    {
+      "task": 10,
+      "text": " 10",
+      "ids": [
+        220,
+        16,
+        15
+      ],
+      "tokens": 3,
+      "prefill": 3,
+      "first_ns": 40435314125,
+      "elapsed_ns": 75734655042
+    },
+    {
+      "task": 11,
+      "text": " the function $",
+      "ids": [
+        279,
+        729,
+        400
+      ],
+      "tokens": 3,
+      "prefill": 3,
+      "first_ns": 32116526292,
+      "elapsed_ns": 66725321792
+    },
+    {
+      "task": 12,
+      "text": ": A Comprehensive",
+      "ids": [
+        25,
+        362,
+        66863
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 38144562584,
+      "elapsed_ns": 74810609875
+    },
+    {
+      "task": 13,
+      "text": " the base pairs",
+      "ids": [
+        279,
+        2331,
+        13530
+      ],
+      "tokens": 3,
+      "prefill": 3,
+      "first_ns": 35867753042,
+      "elapsed_ns": 77138348167
+    },
+    {
+      "task": 14,
+      "text": " Not Found\n\n",
+      "ids": [
+        2806,
+        12315,
+        271
+      ],
+      "tokens": 3,
+      "prefill": 6,
+      "first_ns": 44420391375,
+      "elapsed_ns": 83718564250
+    },
+    {
+      "task": 15,
+      "text": " is a fundamental",
+      "ids": [
+        374,
+        264,
+        15811
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 45426230083,
+      "elapsed_ns": 87683688375
+    }
+  ],
+  "metrics": {
+    "mode": "llama",
+    "started_ns": 15821003851416,
+    "elapsed_ns": 1317973643042,
+    "accepted_tokens": 48,
+    "completed": 16,
+    "failures": 0,
+    "cancelled": 0,
+    "rejected": 0,
+    "peak_rss_bytes": 2902278144,
+    "device_read_bytes": 731995840512,
+    "device_read_ops": 30683197,
+    "process_disk_read_bytes": 39015260160,
+    "expert_bytes": 0,
+    "cache_bytes": 0,
+    "pread_calls": 0,
+    "read_ns": 0,
+    "fetches": 0,
+    "hits": 0,
+    "rank_outputs": 0,
+    "dispatches": 0,
+    "joined_during_read": 0,
+    "additional_lanes": 0,
+    "additional_lanes_on_miss": 0,
+    "decode_rank_outputs": 0,
+    "decode_misses": 0,
+    "decode_shared_reads": 0,
+    "decode_additional_lanes": 0,
+    "max_turn_gap": 0,
+    "max_first_dispatch_ns": 0
+  },
+  "cmd": [
+    "build/convoy",
+    "engine",
+    "--model",
+    "<capacity.gguf>",
+    "--mode",
+    "llama",
+    "--lanes",
+    "1",
+    "--ctx",
+    "256",
+    "--batch",
+    "16",
+    "--timeout-ms",
+    "1800000",
+    "--audit"
+  ]
+}
