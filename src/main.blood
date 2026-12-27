@@ -13,6 +13,7 @@ Engine reads one /api/generate JSON body per line and numbers replies from 1.
   --mode convoy|interleaved|llama   sharing, offload control, mmap reference
   --lanes 4                         active requests, 1 through 16
   --slots 8                         maximum resident expert groups
+  --cache-mib 512                   expert buffer budget in MiB, excluding KV
   --ctx 2048                        private context tokens per lane
   --batch 16                        prefill chunk, 1 through 64
   --threads 1                       graph threads per lane

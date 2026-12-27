@@ -21,6 +21,27 @@ func attachBenchRunner(cmd *exec.Cmd) (*os.File, error) {
     return file,nil
 }
 
+// Keep the transferred end alive until the runner actually responds.
+// On Darwin the last local close can race descriptor pickup over SCM_RIGHTS.
+// The sync.Once covers simultaneous HTTP cancellation and first read.
+type benchConn struct {
+    net.Conn
+    peer int
+    release sync.Once
+}
+func (c *benchConn) dropPeer() {
+    c.release.Do(func(){ syscall.Close(c.peer) })
+}
+func (c *benchConn) Read(p []byte)(int,error) {
+    n,err:=c.Conn.Read(p)
+    c.dropPeer()
+    return n,err
+}
+func (c *benchConn) Close() error {
+    c.dropPeer()
+    return c.Conn.Close()
+}
+
 func benchDial(ctx context.Context,network,address string)(net.Conn,error){
     if err:=ctx.Err();err!=nil{return nil,err}
     localBridge.Lock()
@@ -31,9 +52,13 @@ func benchDial(ctx context.Context,network,address string)(net.Conn,error){
     syscall.CloseOnExec(pair[0])
     f:=os.NewFile(uintptr(pair[0]),"http-client")
     defer f.Close()
-    defer syscall.Close(pair[1])
+    syscall.CloseOnExec(pair[1])
+    conn,err:=net.FileConn(f)
+    if err!=nil {syscall.Close(pair[1]);return nil,err}
+    c:=&benchConn{Conn:conn,peer:pair[1]}
     if err:=syscall.Sendmsg(int(localBridge.socket.Fd()),[]byte{1},syscall.UnixRights(pair[1]),nil,0);err!=nil{
+        c.Close()
         return nil,err
     }
-    return net.FileConn(f)
+    return c,nil
 }

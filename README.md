@@ -2,13 +2,13 @@
 
 **One expert read can advance several unrelated conversations.** Convoy is an experimental local inference server for sparse GGUF models whose expert weights exceed RAM. A Blood scheduler collects real router decisions, fetches only selected experts and computes every matching request’s pending work while those weights are resident.
 
-[Run the server](#run-the-server) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Code license](LICENSE)
+[Run the server](#run-the-server) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
 
 ## What the runs show
 
 * **Capacity.** A generated 36.23 GB GGUF ran on a 32 GiB Apple M4. The expert tensors alone occupied 35.84 GB. In a two-request run Convoy peaked at 263 MiB RSS with a 46.7 MiB expert cache. Both outputs and all 714 selected expert IDs matched independent llama.cpp. See the [model receipt](results/capacity/model.json), [Convoy event records](results/capacity/first.jsonl), [counters](results/capacity/first-metrics.json) and [independent reference](results/capacity/independent.json). This is a generated storage stress test with six output tokens. It establishes capacity and a short parity check, with no general quality or speed claim.
 * **Correctness.** [The full audit](results/parity.json) checks all 32 example prompts at every lane count from one through 16, with rank order, exact token IDs and an independent router tap. [The Python SDK test](results/client.json) exercises both streaming endpoints and the real HTTP parser over connected local sockets.
-* **Limits.** In the [first small-model sweep](results/cues/main.jsonl), 16-agent engine runs used about 39% fewer logical fetches than interleaving but completed fewer tasks per hour. The batched llama.cpp engine was faster. Ordinary cache hits can eliminate the entire advantage. The device was busy with unrelated reads. Application read lengths are not estimates of physical SSD traffic.
+* **Limits.** In the [first small-model sweep](results/cues/REPORT.md), 16-agent engine runs used about 39% fewer logical fetches than interleaving but completed fewer tasks per hour. The batched llama.cpp engine was faster. Ordinary cache hits can eliminate the entire advantage. The device was busy with unrelated reads. Application read lengths are not estimates of physical SSD traffic.
 
 The tests use CPU kernels. The optional capacity conversion is disabled by its default storage budget. It is unnecessary for the example and the route replay. See [storage limits and provenance](docs/capacity.md).
 
@@ -24,7 +24,7 @@ make
 ./convoy serve --model /path/to/model.gguf --name convoy --lanes 4 --slots 8
 ```
 
-Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The Qwen3MoE path has measured coverage. OLMoE and Mixtral-style Llama are experimental. The dense backbone, KV caches, scratch and configured expert slots must fit. Use ChatML-compatible weights for chat or supply a rendered prompt with `raw:true`.
+Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The Qwen3MoE path has measured coverage. OLMoE and Mixtral-style Llama are experimental. The dense backbone, KV caches, scratch and configured expert slots must fit. The loader takes the smaller of the slot count and the number of complete expert buffers fitting in `--cache-mib` (default 512 MiB). This budget covers the expert buffers alone. Reduce `--lanes` and `--ctx` to shrink the private KV allocation. Use ChatML-compatible weights for chat or supply a rendered prompt with `raw:true`.
 
 ```sh
 curl -N http://127.0.0.1:11435/api/generate \

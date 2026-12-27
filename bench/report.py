@@ -1,0 +1,242 @@
+"""Validate and pool completed runs. Pure standard library, no weights needed."""
+from __future__ import annotations
+import argparse
+from collections import defaultdict
+import csv
+import io
+import json
+import math
+from pathlib import Path
+import statistics
+
+from measure import MODEL_SHA, digest, p95, verify, result
+
+FIELDS = ("scope", "mode", "agents", "tuning", "repeat", "order")
+BACKENDS = {
+    "engine": ("convoy", "interleaved", "llama-batch"),
+    "server": ("convoy", "interleaved", "llama-server", "ollama"),
+}
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def check_run(path, *, calibration=False):
+    """Rebuild the advertised rates from the raw, per-request observations."""
+    receipt = json.loads(path.with_suffix(".manifest.json").read_text())
+    require(receipt["model"] == MODEL_SHA, "unexpected example model digest")
+    require(receipt["workload"] == digest(ROOT/"examples/cues.json"), "workload changed")
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    require(len(rows) == len(receipt["plan"]) > 0, "missing or extra measurements")
+    cells = set()
+    orders = {}
+    for row, case in zip(rows, receipt["plan"], strict=True):
+        scope, mode, n, key, rep, ids = case
+        require([row[f] for f in FIELDS] == case, "measurement plan changed")
+        require(mode in BACKENDS[scope] and 1 <= n <= 16, "unexpected backend or concurrency")
+        require(tuple(case[:5]) not in cells, "duplicate run")
+        cells.add(tuple(case[:5]))
+        require(orders.setdefault((n,rep), ids) == ids, "implementations ran different task orders")
+        require(sorted(ids) == (list(range(24,32)) if calibration else list(range(len(ids)))),
+                "unexpected evaluation partition")
+        stats = row["stats"]
+        samples = row["samples"]
+        verify(ids,samples)
+        require(len(ids) == stats["completed"] >= n, "missing completed task")
+        require(sum(s["tokens"] for s in samples) == stats["accepted_tokens"], "token total changed")
+        require(not any(stats.get(k,0) for k in ("failures","cancelled","rejected")), "failed task")
+        if mode in ("convoy","interleaved"):
+            require(stats["max_turn_gap"] <= n, "cyclic service bound exceeded")
+            require(stats["dispatches"] == stats["hits"]+stats["fetches"], "inconsistent dispatches")
+            require(stats["pread_calls"] >= 3*stats["fetches"], "missing matrix reads")
+            if mode == "interleaved" or n == 1:
+                require(stats["additional_lanes"] == 0, "unexpected shared work")
+        if mode == "ollama":
+            require(stats.get("rss_processes")==2 and stats.get("version")=="0.40.22",
+                    "missing Ollama child or wrong version")
+        rebuilt = result(*case,stats,samples,row["idle"],row["cmd"])
+        for field, value in rebuilt.items():
+            if isinstance(value,float):
+                require(math.isfinite(value) and math.isclose(row[field],value,rel_tol=1e-10),
+                        f"derived {field} changed")
+            elif value is None:
+                require(row[field] is None, f"synthetic data in {field}")
+    return receipt,rows
+
+
+def pooled(rows):
+    """Weight rates by total time, latencies by requests, I/O by tokens."""
+    scope,mode,n = (rows[0][k] for k in ("scope","mode","agents"))
+    keys = {r["tuning"] for r in rows}
+    require(len(keys)==1, "different configurations in a reported cell")
+    data = [r["stats"] for r in rows]
+    requests = [s for r in rows for s in r["samples"]]
+    tokens = sum(d["accepted_tokens"] for d in data)
+    seconds = sum(d["elapsed_ns"] for d in data)/1e9
+    def total(k):
+        vals = [d.get(k) for d in data]
+        return sum(vals) if all(x is not None and x>=0 for x in vals) else None
+    def rate(k):
+        numerator = total(k)
+        return numerator/tokens if numerator is not None else None
+    def peak(k):
+        vals = [d.get(k) for d in data]
+        return max(vals)/2**20 if all(v is not None and v>0 for v in vals) else None
+    idle = [r["idle"] for r in rows]
+    idle_ops = [r["device_ops"] for r in idle]
+    background = (sum(idle_ops)*1e9/sum(r["duration_ns"] for r in idle)
+                  if all(x is not None and x>=0 for x in idle_ops) else None)
+    return dict(agents=n,mode=mode,tuning=next(iter(keys)),trials=len(rows),
+                completed=len(requests),accepted_tokens=tokens,seconds=seconds,
+                tasks_per_hour=len(requests)*3600/seconds,
+                p95_ms=p95([s["elapsed_ns"] for s in requests])/1e6,
+                p95_first_ms=p95([s["first_ns"] for s in requests])/1e6,
+                peak_mib=peak("peak_rss_bytes"),
+                peak_method="sampled server + runner" if mode=="ollama" else "process high-water",
+                peak_sampled_mib=peak("sampled_rss_bytes"),
+                device_read_ops_per_token=rate("device_read_ops"),
+                device_read_bytes_per_token=rate("device_read_bytes"),
+                process_disk_bytes_per_token=rate("process_disk_read_bytes"),
+                logical_expert_bytes_per_token=rate("expert_bytes"),
+                fetches=total("fetches"),shared_decode_reads=total("decode_shared_reads"),
+                decode_misses=total("decode_misses"),extra_lanes_on_miss=total("additional_lanes_on_miss"),
+                idle_device_ops_per_sec=background,
+                slowest_trial_tasks_per_hour=min(r["tasks_per_hour"] for r in rows),
+                fastest_trial_tasks_per_hour=max(r["tasks_per_hour"] for r in rows))
+
+
+def aggregate(rows, *, require_all=True):
+    grouped = defaultdict(list)
+    for r in rows:
+        grouped[r["scope"],r["mode"],r["agents"]].append(r)
+    result = {}
+    repeats = {r["repeat"] for r in rows}
+    require(repeats==set(range(len(repeats))),"nonconsecutive repeats")
+    for scope, modes in BACKENDS.items():
+        result[scope] = []
+        for n in range(1,17):
+            for mode in modes:
+                group = grouped.get((scope,mode,n))
+                if not group and not require_all:
+                    continue
+                require(group,f"missing {scope} {mode} {n}")
+                require(len(group)==len(repeats) and {r["repeat"] for r in group}==repeats,
+                        f"missing or duplicate repetition at {scope} {mode} {n}")
+                result[scope].append(pooled(group))
+    return result
+
+
+def display(value, digits=2):
+    return "—" if value is None else f"{value:,.{digits}f}"
+
+
+def markdown(cells,receipt):
+    count=sum(r["completed"] for rows in cells.values() for r in rows)
+    trials=sum(r["trials"] for rows in cells.values() for r in rows)
+    with_ollama=any(r["mode"]=="ollama" for r in cells["server"])
+    lines=["# Cues CPU measurements","",
+           f"{count:,} checked responses across {trials} timed runs on {receipt['cpu']} {receipt['system']} "
+           f"{receipt['os_version']} with {receipt['mem_bytes']/2**30:g} GiB RAM. "
+           "Every response matched its target, prompt length and accepted byte-token count. "
+           "Cues is a 1.5 MB locally trained memorization fixture. Its weights fit in memory.","",
+           "The CSV files include every concurrency, pooled p95 to first text, raw trial ranges, "
+           "the selected settings and physical read counters. Rates divide completed requests by "
+           "total elapsed time. Latencies use nearest rank on all requests in the cell. "
+           "Peak memory is the largest trial RSS." +
+           (" Ollama uses the sampled sum of the Go server and runner, which can miss short peaks "
+            "and double-count shared pages." if with_ollama else " This sweep has no Ollama measurements."),"",
+           "**Device-wide I/O includes every process on the physical drive.** "
+           "The 100 ms pre-run observations in the CSVs measure background traffic. "
+           "Unrelated reads can overwhelm these short trials. The process byte counter and logical "
+           "expert fetches answer separate questions. A dash means unavailable or inapplicable.",""]
+    for scope,rows in cells.items():
+        if not rows:
+            continue
+        lines.extend([f"## {scope.title()}","",
+                      f"[All {len(rows)} cells]({scope}.csv)",""])
+        if scope=="engine":
+            lines.append("The direct batched engine uses the clean llama.cpp library." +
+                         (" Ollama delegates this GGUF to llama.cpp. Its additional HTTP and scheduling "
+                          "work appears in the server measurements." if with_ollama else ""))
+        else:
+            lines.append("Streaming HTTP/1.1 runs over inherited, connected local sockets. "
+                         "Timing ends after the client processes the final reply." +
+                         (" The Ollama row uses the pinned server handlers with a descriptor transport adapter."
+                          if with_ollama else ""))
+        lines.extend(["","| Agents | Implementation | Tasks/h | p95 ms | Peak MiB | SSD ops/token | Process B/token | Logical fetches |",
+                      "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
+        for r in rows:
+            if r["agents"] in (1,2,4,8,16):
+                lines.append("| "+" | ".join([str(r["agents"]),r["mode"],
+                    display(r["tasks_per_hour"],0),display(r["p95_ms"]),display(r["peak_mib"],1),
+                    display(r["device_read_ops_per_token"]),display(r["process_disk_bytes_per_token"],1),
+                    display(r["fetches"],0)])+" |")
+        at={(r["agents"],r["mode"]):r for r in rows}
+        lines.append("")
+        for alternate in BACKENDS[scope][1:]:
+            pairs=[(at[n,"convoy"],at[n,alternate]) for n in range(1,17)
+                   if (n,"convoy") in at and (n,alternate) in at]
+            if not pairs:continue
+            wins=sum(a["tasks_per_hour"]>b["tasks_per_hour"] for a,b in pairs)
+            slower=[a["agents"] for a,b in pairs if a["p95_ms"]>b["p95_ms"]]
+            lines.append(f"* Convoy completed more tasks per hour than {alternate} at {wins} of "
+                         f"{len(pairs)} concurrency levels. Its p95 was higher at {len(slower)} levels.")
+        if (16,"convoy") in at and (16,"interleaved") in at:
+            a,b=at[16,"convoy"],at[16,"interleaved"]
+            lines+=["",f"At 16 agents Convoy issued {a['fetches']:,} logical fetches and interleaving issued "
+                   f"{b['fetches']:,}. The relative change was {a['fetches']/b['fetches']-1:+.1%}. "
+                   f"Throughput changed by {a['tasks_per_hour']/b['tasks_per_hour']-1:+.1%} and "
+                   f"p95 by {a['p95_ms']/b['p95_ms']-1:+.1%}."]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def files(path,tuning=None,partial=False):
+    receipt,rows = check_run(path)
+    if tuning:
+        cal,training=check_run(tuning,calibration=True)
+        for field in ("model","workload","cpu","system","os_version","mem_bytes","device",
+                      "binaries","uncached","harness","wire","sampling","ollama"):
+            require(receipt.get(field)==cal.get(field),f"calibration differs on {field}")
+        scores=defaultdict(list)
+        for r in training:
+            scores[r["scope"],r["mode"],r["tuning"]].append(r["tasks_per_hour"])
+        best={}
+        for (s,m,key),values in scores.items():
+            score=statistics.geometric_mean(values)
+            if score>best.get((s,m),(0,""))[0]:
+                best[s,m]=(score,key)
+        for r in rows:
+            require(best[r["scope"],r["mode"]][1]==r["tuning"],"wrong calibration winner")
+    cells=aggregate(rows,require_all=not partial)
+    report={"REPORT.md":markdown(cells,receipt)}
+    for scope,values in cells.items():
+        if not values:continue
+        buf=io.StringIO()
+        writer=csv.DictWriter(buf,fieldnames=list(values[0]),lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(values)
+        report[f"{scope}.csv"]=buf.getvalue()
+    return report
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("run",type=Path)
+    parser.add_argument("--out",type=Path,required=True)
+    parser.add_argument("--tuning",type=Path)
+    parser.add_argument("--partial",action="store_true",help="permit missing backends or concurrencies")
+    parser.add_argument("--check",action="store_true",help="verify existing reports without writing")
+    args=parser.parse_args()
+    outputs=files(args.run,args.tuning,args.partial)
+    if not args.check:args.out.mkdir(parents=True,exist_ok=True)
+    for name,content in outputs.items():
+        path=args.out/name
+        if args.check or path.exists():
+            require(path.read_text()==content,f"{path} differs, use a new output directory")
+        else:
+            with path.open("x") as f:f.write(content)
+        print(path)

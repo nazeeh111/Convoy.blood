@@ -21,6 +21,7 @@ pub struct Config {
     pub threads: u64 = 1
     pub context: u64 = 2048
     pub slots: u64 = 8
+    pub cache_mib: u64 = 512
     pub window_us: u64 = 100
     pub timeout_ms: u64 = 120000
     pub uncached: bool = false
@@ -64,6 +65,7 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
             "--threads" => c.threads = integer(v, 1, 32)?
             "--ctx" => c.context = integer(v, 32, 131072)?
             "--slots" => c.slots = integer(v, 1, 65536)?
+            "--cache-mib" => c.cache_mib = integer(v, 1, 32768)?
             "--window-us" => c.window_us = integer(v, 0, 10000)?
             "--timeout-ms" => c.timeout_ms = integer(v, 1, 3600000)?
             _ => fail reject("unknown option $opt")

@@ -83,7 +83,7 @@ int main(int argc,char ** argv) try {
     mp.devices=cpu;
     mp.load_mode=LLAMA_LOAD_MODE_MMAP;
     mp.n_gpu_layers=0;
-    if (std::getenv("CONVOY_TRACE_ROUTES")) mp.use_extra_bufts=false;
+    if (std::getenv("CONVOY_TRACE_ROUTES") || std::getenv("CONVOY_NO_REPACK")) mp.use_extra_bufts=false;
     llama_model * model=llama_model_load_from_file(argv[1],mp);
     require(model,"model load failed");
     auto vocab=llama_model_get_vocab(model);

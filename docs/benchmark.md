@@ -1,0 +1,65 @@
+# Reproduce the comparisons
+
+Start from the [build instructions](../README.md#run-the-server). The recorded comparison uses Apple M4, 32 GiB DRAM, macOS, CPU-only inference and the locally trained Cues GGUF. The server measurements and the engine measurements answer different questions. A successful task here means returning one exact, short, memorized answer. The rates are useful for comparing scheduling costs on this fixture. They do not forecast coding-agent throughput on a larger model.
+
+## Run without model weights
+
+```sh
+python3 tests/replay.py
+python3 tests/storage.py
+python3 tests/capacity.py
+python3 bench/report.py results/cues/main.jsonl --partial \
+    --tuning results/cues/tuning.jsonl --out build/initial-report
+```
+
+The fourth command pools the original sweep. It includes the offload arms and llama.cpp. The `--partial` flag acknowledges the absence of Ollama in this first experiment. The full report requires 48 engine cells and 64 server cells with every repeat present. Reports refuse to overwrite different content. Use `--check` to verify a published report.
+
+## Rebuild the comparison
+
+```sh
+make setup
+make JOBS=2
+make example
+make test
+make clients
+make baseline JOBS=2
+make audit
+make ollama
+make bench
+```
+
+For the example use Python 3.12, PyTorch, NumPy, PyYAML and tqdm. The recorded model used PyTorch 2.15.0, NumPy 2.5.5, a single training thread and seed 739. For client validation install `ollama==0.6.5` and `httpx==0.28.1` in the selected Python environment. The benchmark checks the 1,525,408-byte output against SHA-256 `4ca9db950fa8fbfeb421a987d7f1bb1fee15558f7e375c7c6f60116a24c86c22`. Training can differ across CPU libraries. A digest mismatch stops the comparison. No downloaded or reconstructed pretrained weights are required.
+
+The optional baselines need additional storage for a static C++ build and Go module and build caches. The tested Go compiler is 1.26.11. Use a host with space for the toolchains. Neither `make` nor `make test` builds Ollama. Use a pre-existing, trusted stock CMake build of the pinned llama.cpp revision with `python3 bench/build_server.py --reuse --source "$SOURCE" --build "$BUILD"` to avoid compiling the same libraries twice. The expected generator is Unix Makefiles, Release, static libraries. `python3 bench/build_ollama.py --source "$OLLAMA_SOURCE"` accepts an existing release checkout. Without that option it verifies a pinned source archive and extracts into the private build area.
+
+These commands perform the same calibration and measurement.
+
+```sh
+python3 bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --repeats 2
+python3 bench/measure.py build/runs/main.jsonl --with-ollama \
+    --tuning build/runs/tuning.jsonl --repeats 2
+python3 bench/report.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --out build/runs
+```
+
+To try a subset, pass `--agents 1 4 16` and a distinct output name. Omit `--with-ollama` in both commands for the llama.cpp comparison alone. Do not mix calibration manifests. Each trial flushes one JSON record to disk. Resumption checks the run plan, artifact digests, task IDs, prompt lengths, generated text, per-request counts and latencies. A partially written JSON record is an error. Keep it for recovery and start a new output file if necessary.
+
+## Measurements
+
+* The 32 authored cues were used to train the fixture. Split them for performance tuning only. IDs 24 through 31 choose settings at one and eight agents, with two repeats. The largest geometric mean of task rates wins for each implementation and scope. The 24 other prompts form the timed workload, twice at each concurrency from one through 16. All arms at a given concurrency and repeat use the same seeded permutation. Trial order is randomized.
+* Both Blood policies have a two-slot LRU and one graph thread per active lane. A tuning key such as `2-100-sync` means two slots, a 100 microsecond grace interval and synchronous compute. Convoy also tries zero grace with synchronous and pipelined compute. Interleaving tries both compute modes with zero grace and never fans a read out to another request. Neither policy changes the router. The slot count is deliberately far below the model's 24 experts to create eviction pressure.
+* llama.cpp uses the clean stock CPU library at commit `aa16847d7c49c1094d076dc8e1cdd2413b485a98`. Both its direct engine and server explore 1, 2 and 4 threads with unified KV plus 4 threads with split KV. Ollama 0.40.22 uses the same release of llama.cpp. It tests 1, 2 and 4 threads with parallelism set to the number of agents. CPU-only flags disable backend offload. There is no separate Ollama engine row because the actual runner for this GGUF is llama.cpp.
+* Tokenization, prefill, greedy selection and accepted output handling are timed. Every arm uses the same raw prompt, 256 context tokens per sequence, zero temperature, unit repetition penalty and a 12-token cap. The byte vocabulary maps every target byte to one token. EOS is excluded. A run fails if any response, prompt token count or generated length is wrong. No prompts are used for server warmup in the socket-pair run.
+* **Engine** runs from loaded weights and prepared input lines to the last completion. The bare llama.cpp harness uses continuous sequence refill and emits IDs. Blood also parses request JSON and serializes its replies. The engine comparison includes those differences. Per-request timing starts at admission. The engine's first-token duration measures its first greedy decision.
+* **Server** runs from a shared client barrier until the last client receives the final event. Each worker immediately takes the next waiting task. Timings include HTTP parsing, queues and chunked delivery. Client first-text latency counts the first nonempty content. Startup, model import, process teardown and the idle sample are excluded from throughput.
+* **I/O** uses the storage-driver read operation and byte counters on the selected physical SSD. On Darwin the default is `disk0`. On Linux set `CONVOY_DEVICE` to an appropriate block device name. Check the volume's physical backing before interpreting the counters. Separate process disk bytes come from operating-system accounting. Missing counters remain empty. The 100 ms idle sample is contextual and never subtracted. Readahead, caching, swap and unrelated workloads can change device counts independently of the application. The logical expert bytes are the sum of completed positional reads.
+* **Memory** for a single process uses the peak reported by the OS. For Ollama the harness samples the server and its one persistent runner together, targeting 5 ms spacing. The number of samples is recorded. Scheduling delays can make sampling much coarser. RSS may double-count shared mappings. On Linux process sampling uses each process's VmHWM. Neither method includes the OS page cache in its entirety.
+
+Rates use total completed tasks divided by total timed seconds, multiplied by 3,600. Percentiles use nearest rank over all requests in the reported cell. Trial minima and maxima reveal instability. Short repetitions on a shared host do not establish significance.
+
+## Transport and control checks
+
+The measured adapters use connected Unix stream sockets in an environment where binding ports was denied. The HTTP paths still parse actual bytes, expose backpressure and stream the real results. The [Ollama overlay](../bench/build_ollama.py) replaces connection establishment, selects the isolated runner, fixes CPU and cache flags and logs the runner PID for accounting. The API handlers, scheduler, request rendering, inference and response conversion execute in the pinned upstream source. The [llama.cpp adapter](../bench/build_server.py) changes socket intake at the HTTP library boundary. Both use the same runner binary. The Go side uses a dedicated local model store and verifies that the model layer still refers to the pinned file. It does not connect to the operator's daemon.
+
+For a separate ordinary TCP run on a host that permits loopback binding, put the stock `ollama` and `llama-server` executables on PATH and run `python3 bench/live.py build/runs/tcp.jsonl`. This uses a temporary store and fresh ports. It uses a different calibration partition and warmup and is excluded from the socket-pair tables. Verify SDK behavior separately with `python3 tests/clients.py --host http://127.0.0.1:11435 --lanes 4` against a running four-lane Cues server.
+
+The [capacity audit](capacity.md) uses a separate generated model larger than physical RAM. Its two-request observations cannot establish the larger-model scaling curve.

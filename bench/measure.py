@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import shutil
 import statistics
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import threading
 import time
 
 from wire import server
+from sampling import measure_http
 
 ROOT=Path(__file__).resolve().parents[1]
 NS=1_000_000_000
@@ -68,6 +70,7 @@ class Counters:
 
 
 def settings(mode, key):
+    if mode=="ollama": return {"threads":int(key)}
     if mode in ("llama-batch","llama-server"):
         return {"threads":int(key.split("-")[0]),"unified":key.endswith("-unified"),"batch":128}
     return {"threads":1,"batch":16,"slots":int(key.split("-")[0]),
@@ -75,6 +78,7 @@ def settings(mode, key):
 
 
 def args_for(mode,n,params,model,uncached):
+    if mode=="ollama": return ["build/ollama-fd",model,params["threads"]]
     if mode=="llama-batch":
         return ["build/llama-batch",model,n,params["threads"],params["batch"],CTXT,LIMIT,int(params["unified"])]
     if mode=="llama-server":
@@ -161,10 +165,10 @@ def stream(c,cue,kind):
     end=time.perf_counter_ns()
     if first is None or final is None: raise ValueError(f"truncated reply: {text}")
     if native:
-        assert final["stop_type"]=="eos" and final["timings"]["cache_n"]==0
+        if final["stop_type"]!="eos" or final["timings"]["cache_n"]!=0: raise ValueError(final)
         prefill=final["timings"]["prompt_n"]
     else:
-        assert final["done_reason"]=="stop"
+        if final["done_reason"]!="stop": raise ValueError(final)
         prefill=final["prompt_eval_count"]
     # The Cues byte vocabulary has exactly one token for every answer byte.
     # Never count the terminal EOS, which different APIs report differently.
@@ -198,21 +202,26 @@ def exercise(channels,task_ids,kind):
 
 
 def http(cmd,task_ids,mode,n,counters):
-    native=mode=="llama-server"
-    if not native: cmd[1]="serve"
-    stats={}
-    with server(cmd,n,service=native) as (channels,ctrl,p):
-        # No prompt is used for readiness. Counters start after loading.
-        a=counters.read(p.pid)
-        samples,duration=exercise(channels,task_ids,mode)
-        b=counters.read(p.pid)
-        if not native:
+    runner=mode=="ollama"
+    if runner:
+        from ollama_fd import ollama
+        service=ollama(cmd[1],n,cmd[2])
+    else:
+        if mode!="llama-server": cmd[1]="serve"
+        service=server(cmd,n,service=mode=="llama-server")
+    with service as (channels,ctrl,p):
+        # Count the server and any child runner after loading, excluding the client.
+        with measure_http(p,counters,runner) as observed:
+            samples,duration=exercise(channels,task_ids,mode)
+        stats={}
+        if mode in ("convoy","interleaved"):
             stats=ctrl.json("/metrics")
-            assert stats["completed"]==len(task_ids) and stats["failures"]==stats["cancelled"]==0
-        stats.update(elapsed_ns=duration,device_read_bytes=delta(a[0],b[0]),device_read_ops=delta(a[1],b[1]),
-                     process_disk_read_bytes=delta(a[2],b[2]),accepted_tokens=sum(s["tokens"] for s in samples),
+            if stats["completed"]!=len(task_ids) or stats["failures"] or stats["cancelled"]:
+                raise ValueError("server counters disagree with completed task count")
+        stats.update(observed)
+        stats.update(elapsed_ns=duration,accepted_tokens=sum(s["tokens"] for s in samples),
                      completed=len(samples))
-    stats["peak_rss_bytes"]=p.peak_rss_bytes
+    if not runner: stats["peak_rss_bytes"]=p.peak_rss_bytes
     return samples,stats
 
 
@@ -231,13 +240,24 @@ def result(scope,mode,n,key,rep,ids,stats,samples,baseline,cmd):
                 stats=stats,idle=baseline,cmd=list(map(str,cmd)),samples=samples)
 
 
-def variants(scope):
-    return ["convoy","interleaved","llama-batch" if scope=="engine" else "llama-server"]
+def variants(scope,with_ollama):
+    modes = ["convoy","interleaved","llama-batch" if scope=="engine" else "llama-server"]
+    if with_ollama and scope=="server": modes.append("ollama")
+    return modes
 
 
 def calibrated(path):
+    receipt=json.loads(path.with_suffix(".manifest.json").read_text())
+    rows=[json.loads(line) for line in path.read_text().splitlines()]
+    if not rows or len(rows)!=len(receipt["plan"]):raise ValueError("incomplete tuning run")
     times={}
-    for r in map(json.loads,path.read_text().splitlines()):
+    for r,planned in zip(rows,receipt["plan"],strict=True):
+        actual=[r[k] for k in ("scope","mode","agents","tuning","repeat","order")]
+        if planned!=actual or sorted(r["order"])!=list(range(24,32)):
+            raise ValueError("wrong tuning partition or measurement plan")
+        verify(r["order"],r["samples"])
+        expected=len(r["samples"])*3600*NS/r["stats"]["elapsed_ns"]
+        if not math.isclose(r["tasks_per_hour"],expected):raise ValueError("invalid calibration rate")
         k=r["scope"],r["mode"],r["tuning"]
         times.setdefault(k,[]).append(r["tasks_per_hour"])
     choices={}
@@ -262,9 +282,11 @@ def plan(a):
             random.Random(4594+rep*31+n).shuffle(ids)
             if n>len(ids): raise ValueError("not enough distinct tasks")
             for scope in a.scopes:
-                for mode in variants(scope):
+                for mode in variants(scope,a.with_ollama):
                     if a.modes and mode not in a.modes: continue
-                    if mode.startswith("llama"):
+                    if mode=="ollama":
+                        keys=["1","2","4"]
+                    elif mode.startswith("llama"):
                         keys=["1-unified","2-unified","4-split","4-unified"]
                     else:
                         keys=["2-0-sync","2-100-sync","2-0-pipe"]
@@ -281,18 +303,24 @@ def main():
     ap.add_argument("output",type=Path)
     ap.add_argument("--model",default="examples/cues.gguf")
     ap.add_argument("--calibrate",action="store_true")
+    ap.add_argument("--with-ollama",action="store_true",help="include the pinned Ollama HTTP baseline")
     ap.add_argument("--tuning",type=Path)
     ap.add_argument("--scopes",nargs="+",choices=["engine","server"],default=["engine","server"])
-    ap.add_argument("--modes",nargs="+")
+    ap.add_argument("--modes",nargs="+",choices=["convoy","interleaved","llama-batch","llama-server","ollama"])
     ap.add_argument("--tasks",default=24,type=int,choices=range(1,25))
     ap.add_argument("--agents",nargs="+",type=int,choices=range(1,17))
     ap.add_argument("--repeats",type=int,default=1)
     ap.add_argument("--uncached",action="store_true")
     a=ap.parse_args()
+    if a.modes and "ollama" in a.modes:a.with_ollama=True
+    if a.uncached and (not a.modes or set(a.modes)-{"convoy","interleaved"}):
+        ap.error("the uncached flag is only supported by --modes convoy interleaved")
     if not a.agents:a.agents=[1,8] if a.calibrate else list(range(1,17))
     if a.repeats<1:ap.error("positive repeats required")
+    if a.calibrate and a.tuning:ap.error("calibration cannot consume its own results")
+    if Path(a.model).stat().st_size!=1525408:ap.error("requires the 1.5 MB Cues model")
     inputs=digest(a.model)
-    if inputs!=MODEL_SHA:ap.error("benchmark requires the shipped, byte-token Cues checkpoint")
+    if inputs!=MODEL_SHA:ap.error("benchmark requires the pinned, locally trained Cues checkpoint")
     a.output.parent.mkdir(parents=True,exist_ok=True)
     counters=Counters()
     cases=list(plan(a))
@@ -300,6 +328,7 @@ def main():
     binaries=set()
     for scope,mode,n,key,rep,ids in cases:
         binaries.add(args_for(mode,n,settings(mode,key),a.model,a.uncached)[0])
+    if "build/ollama-fd" in binaries: binaries.add("build/llama-server-fd")
     suffix=".dylib" if sys.platform=="darwin" else ".so"
     binaries.update("build/lib/libconvoy_"+lib+suffix for lib in ("native","counters"))
     hashes={p:digest(p) for p in sorted(binaries)}
@@ -308,28 +337,42 @@ def main():
                   mem_bytes=os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES"),
                   device=os.getenv("CONVOY_DEVICE","disk0" if sys.platform=="darwin" else None),
                   uncached=a.uncached,plan=[list(it) for it in cases],harness=digest(__file__),
-                  wire=digest(Path(__file__).with_name("wire.py")))
+                  wire=digest(Path(__file__).with_name("wire.py")),
+                  sampling=digest(Path(__file__).with_name("sampling.py")),
+                  ollama=digest(Path(__file__).with_name("ollama_fd.py")) if a.with_ollama else None)
+    if a.tuning:
+        prior=json.loads(a.tuning.with_suffix(".manifest.json").read_text())
+        for key in ("model","workload","cpu","system","os_version","mem_bytes","device","binaries",
+                    "uncached","harness","wire","sampling","ollama"):
+            if manifest[key]!=prior.get(key): raise ValueError(f"tuning input changed: {key}")
+        winners=calibrated(a.tuning)
+        if any(winners.get((scope,mode))!=key for scope,mode,_,key,*_ in cases):
+            raise ValueError("missing tuning result for selected implementation")
     receipt=a.output.with_suffix(".manifest.json")
     if receipt.exists():
         if json.loads(receipt.read_text())!=manifest: raise ValueError("changed inputs, use a new run path")
     else:
         if a.output.exists(): raise ValueError("missing run manifest")
-        receipt.write_text(json.dumps(manifest,indent=2)+"\n")
+        with receipt.open("x") as f:json.dump(manifest,f,separators=(",",":"))
     done=0
     if a.output.exists():
         for row in map(json.loads,a.output.read_text().splitlines()):
+            if done>=len(cases): raise ValueError("excess measurements")
             if tuple(row[k] for k in ("scope","mode","agents","tuning","repeat","order"))!=cases[done]:
                 raise ValueError("inconsistent run prefix")
             verify(row["order"],row["samples"])
             done+=1
     with a.output.open("a") as f:
         for ix,(scope,mode,n,key,rep,ids) in enumerate(cases[done:],done+1):
+            if shutil.disk_usage(a.output.parent).free < 2<<30:
+                raise OSError("less than 2 GiB free, pausing before next trial")
             params=settings(mode,key)
             cmd=args_for(mode,n,params,a.model,a.uncached)
             idle=counters.environment()
             if scope=="engine": samples,stats=engine(cmd,ids)
             else: samples,stats=http(cmd,ids,mode,n,counters)
-            row=result(scope,mode,n,key,rep,ids,stats,samples,idle,cmd)
+            public_cmd=["examples/cues.gguf" if arg==a.model else arg for arg in cmd]
+            row=result(scope,mode,n,key,rep,ids,stats,samples,idle,public_cmd)
             f.write(json.dumps(row,separators=(",",":"),allow_nan=False)+"\n")
             f.flush()
             os.fsync(f.fileno())

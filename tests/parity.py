@@ -85,7 +85,7 @@ def trial(model,prompts,ref,mode,agents,batch,limit,slots,sync,threads,uncached=
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--out",type=Path,default=Path("results/parity.json"))
+    parser.add_argument("--out",type=Path,default=Path("build/runs/parity.json"))
     parser.add_argument("--model",default="examples/cues.gguf")
     parser.add_argument("--quant",action="store_true",help="use two general-language prompts")
     parser.add_argument("--quick",action="store_true")

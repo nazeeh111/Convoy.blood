@@ -29,7 +29,7 @@ def config(path, agents, threads, model_hash):
          "OLLAMA_MODELS":str(host/"models"),"OLLAMA_NO_CLOUD":"1","OLLAMA_NOPRUNE":"1",
          "OLLAMA_CONTEXT_LENGTH":str(CTXT),"OLLAMA_KEEP_ALIVE":"30m","OLLAMA_MAX_LOADED_MODELS":"1",
          "OLLAMA_NUM_PARALLEL":str(agents),"OLLAMA_HOST":"127.0.0.1:11434",
-         "CONVOY_RUNNER":str(Path("build/ollama-runner-fd").resolve()),
+         "CONVOY_RUNNER":str(Path("build/llama-server-fd").resolve()),
          "OLLAMA_LOAD_TIMEOUT":"30m","GIN_MODE":"release"}
     return env,options
 

@@ -82,3 +82,13 @@ test "a prefill-owned miss serving two decoders enters both decode counts once" 
     assert b.decode_shared_reads == 1
     assert b.same_read == 2
 }
+
+test "the byte budget bounds full groups before allocating a cache" {
+    let cfg = Config { slots: 64, cache_mib: 1 }
+    assert slot_count(128, 49152, cfg) == 21
+    assert slot_count(2, 49152, cfg) == 2
+    assert slot_count(128, 1024, cfg) == 64
+    assert slot_count(128, 1048576, cfg) == 1
+    assert slot_count(128, 1048577, cfg) == 0
+    assert slot_count(128, 0, cfg) == 0
+}

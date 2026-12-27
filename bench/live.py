@@ -76,7 +76,7 @@ def ready(p, port, endpoint):
 @contextlib.contextmanager
 def launch(kind,store,model,agents,threads,slots):
     port=unused_port()
-    env=dict(os.environ)
+    env={"PATH":os.environ["PATH"],"HOME":str(store/"home"),"TMPDIR":str(store)}
     if kind=="ollama":
         binary=shutil.which("ollama")
         if not binary:raise FileNotFoundError("install Ollama to run this comparison")
@@ -180,6 +180,8 @@ def measure(kind,store,model,n,t,ids,rep,counters,slots):
                    process_disk_read_bytes=delta(first,final) if stable else None,device_read_bytes=delta(a[0],b[0]),
                    device_read_ops=delta(a[1],b[1]),peak_rss_bytes=peak[0] if stable and peak[0]>=0 else None,
                    memory_method="10ms sampled process tree RSS",processes=len(pids),version=version)
+        # Keep machine-specific install and weight paths out of portable records.
+        cmd=[Path(cmd[0]).name,*["examples/cues.gguf" if a==str(model) else a for a in cmd[1:]]]
         return result("tcp",kind,n,str(t),rep,ids,stats,samples,idle,cmd)
 
 
@@ -207,7 +209,7 @@ def main():
         store=Path(work).resolve()
         (store/"home").mkdir()
         (store/"models").mkdir()
-        shutil.copyfile(model,store/"cues.gguf")
+        os.link(model,store/"cues.gguf")
         runs=[]
         for ix,(phase,kind,n,t,rep) in enumerate(todo):
             if t is None:

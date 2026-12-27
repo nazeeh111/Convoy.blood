@@ -70,5 +70,6 @@ audit: example
 	$(PYTHON) tests/parity.py
 
 bench: example
-	$(PYTHON) bench/measure.py build/runs/tuning.jsonl --calibrate --repeats 2
-	$(PYTHON) bench/measure.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --repeats 2
+	$(PYTHON) bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --repeats 2
+	$(PYTHON) bench/measure.py build/runs/main.jsonl --with-ollama --tuning build/runs/tuning.jsonl --repeats 2
+	$(PYTHON) bench/report.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --out build/runs

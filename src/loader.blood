@@ -33,6 +33,14 @@ priv fn in_bounds(s: Span, experts: u64, file_size: u64) -> bool {
     s.size > 0 && s.base <= file_size && s.size <= (file_size - s.base) / experts
 }
 
+// Treat the count and the byte cap as independent upper limits. Budget
+// for the largest layer because any slot can receive any complete group.
+priv fn slot_count(groups: u64, stride: u64, cfg: Config) -> u64 {
+    if stride == 0 { return 0 }
+    let fit = cfg.cache_mib * 1048576 / stride
+    std.num.min(std.num.min(groups, cfg.slots), fit)
+}
+
 priv fn loader(count: u64, cfg: Config) -> Loader needs { Host } fails { Problem } {
     let store = Loader { experts: Host.info(1), top: Host.info(2) }
     let file_size = Host.info(0)
@@ -54,7 +62,8 @@ priv fn loader(count: u64, cfg: Config) -> Loader needs { Host } fails { Problem
         store.layers.push(move parts)
     }
     if cfg.mode != "llama" {
-        let size = std.num.min(count * store.experts, cfg.slots)
+        let size = slot_count(count * store.experts, store.stride, cfg)
+        if size == 0 { fail reject("one complete expert exceeds --cache-mib") }
         if Host.allocate(size, store.stride, flag(cfg.pipeline)) != 0 {
             fail reject("cannot allocate the requested expert cache")
         }

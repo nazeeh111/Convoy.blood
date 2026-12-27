@@ -145,6 +145,17 @@ def boundary():
     return "prompt crossing, filling and one below context in both response modes"
 
 
+def cache_budget():
+    cmd=["build/convoy","engine","--model",MODEL,"--lanes","1","--ctx","128",
+         "--slots","64","--cache-mib","1"]
+    p=subprocess.run(cmd,input=json.dumps(request("France",False))+"\n",text=True,
+                     capture_output=True,check=True,timeout=120)
+    stats=json.loads(p.stderr.strip().splitlines()[-1])
+    assert json.loads(p.stdout)["body"]["response"]=="Paris"
+    assert stats["cache_bytes"]==21*49152
+    return "one MiB cache admits only 21 complete 48 KiB groups"
+
+
 def broken_pipe():
     r,w=os.pipe()
     os.close(r)
@@ -170,5 +181,5 @@ def invalid_model():
 
 
 if __name__=="__main__":
-    for check in [contract,boundary,isolation,cancellation,deadline,invalid_model,broken_pipe]:
+    for check in [contract,boundary,isolation,cancellation,deadline,cache_budget,invalid_model,broken_pipe]:
         print(check(),flush=True)
