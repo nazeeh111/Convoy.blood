@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bench"))
@@ -169,8 +170,25 @@ def broken_pipe():
     return "closed stdout fails engine and records no completion"
 
 
+def pinned_checkpoint():
+    # Replace only our scratch copy. A fresh open by name cannot read a GGUF
+    # after the swap. Existing dense mappings and every later miss must agree.
+    import shutil
+    with tempfile.TemporaryDirectory() as root:
+        active=Path(root)/"active.gguf"
+        replacement=Path(root)/"replacement"
+        shutil.copyfile(MODEL,active)
+        with server(convoy_cmd(lanes=1, model=active),1) as (clients,ctrl,_):
+            replacement.write_bytes(b"replacement owned by another writer")
+            os.replace(replacement,active)
+            for cue,expected in TASKS[:3]:
+                assert clients[0].json("/api/generate",request(cue,False))["response"]==expected
+            assert ctrl.json("/metrics")["fetches"]>2
+        assert active.read_bytes()==b"replacement owned by another writer"
+    return "model replacement after readiness preserves the open checkpoint and replacement file"
+
+
 def invalid_model():
-    import tempfile
     data=MODEL.read_bytes()
     with tempfile.NamedTemporaryFile(suffix=".gguf") as f:
         f.write(data[:len(data)//2])
@@ -181,5 +199,5 @@ def invalid_model():
 
 
 if __name__=="__main__":
-    for check in [contract,boundary,isolation,cancellation,deadline,cache_budget,invalid_model,broken_pipe]:
+    for check in [contract,boundary,isolation,cancellation,deadline,cache_budget,pinned_checkpoint,invalid_model,broken_pipe]:
         print(check(),flush=True)

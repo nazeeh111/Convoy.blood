@@ -40,3 +40,24 @@ Ratios pool counts across complete groups. Each percentage after the cold column
 64 slots can cover every key within one aligned layer on these models. A large cold-union saving therefore coexists with **zero extra fetch reduction** over the shared LRU. The fixed skew case largely removes same-layer coincidence. A scheduler that waits for distant future routes risks spending latency for no realized gain. These findings justified a short, bounded opportunity for reuse, rank-preserving grouped execution and a separate interleaved baseline. They did not justify an approximate router or a custom GPU path.
 
 Run `python3 bench/replay.py` with NumPy installed. The script downloads only pinned public trace files, verifies them before parsing, and emits [all wave counts](../results/trace/waves.csv). No network is needed once `.local/traces` contains the matching files. The live engine has independent, asynchronous frontiers and uses cache hits first within a chosen request. These replay policies estimate an opportunity, not event-for-event live execution.
+
+## Verification sensitivity
+
+A follow-up [CPU experiment](../bench/lookahead.py) asks how many additional transfers speculative verification could afford. It uses the same generated suffixes and same disjoint request groups. The first replay above preceded native expert execution. This follow-up came after the live runs.
+
+For a block of two or four consecutive target positions, put all those positions at the same layer in one ready set. Keep the original expert IDs and ranks, retain the global LRU between sets, and use each distinct fetched key once in a set. Every step and layer is still charged. This assumes a perfect draft path whose routes are the observed target routes. It grants information that the current server does not have. The experiment creates no draft tokens and measures no acceptance probability.
+
+| Model | Agents | Reads with two positions | Reads with four positions |
+| --- | ---: | ---: | ---: |
+| OLMoE | 1 | 77.07% | 59.20% |
+| OLMoE | 8 | 64.05% | 37.57% |
+| OLMoE | 16 | 57.69% | 31.06% |
+| Granite | 1 | 76.43% | 54.22% |
+| Granite | 8 | 57.91% | 31.33% |
+| Granite | 12 | 54.68% | 28.64% |
+
+Each percentage divides the idealized grouped **read count** by the single-position read count with cross-request sharing already enabled. Both use eight slots. Lower is better. At 16 agents, the four-position OLMoE grouping needs about 31 reads for every 100 reads of the one-position schedule. If candidate routes and read cost stayed fixed while some positions were discarded, more than 31.06% of candidate positions would have to yield committed output to improve reads per committed position. A real verifier also spends work on the draft and on rejected continuations. Rejected routes, KV rollback, attention, storage amplification and synchronization can all change the ratio. This conditional threshold is neither an acceptance estimate nor a speedup prediction.
+
+[EVICT](https://arxiv.org/abs/2605.00342) limits the candidate prefix before target verification. [RIVET](https://arxiv.org/abs/2612.01990) uses feedback to simplify the draft path and verifies with the full target. Both motivate separating draft cost from verification cost. [An analysis of offload energy](https://arxiv.org/abs/2508.06978) also makes a case for reporting traffic independently of elapsed time. Convoy takes the conservative route here. It never speculates in the serving path. A future comparison would need accepted IDs, attempted and discarded positions, all transfers for both models, and the same per-request parity checks.
+
+Run `python3 bench/lookahead.py --out results/trace/lookahead.csv` with NumPy to regenerate and compare [the 168 recorded counts](../results/trace/lookahead.csv). Run `python3 tests/lookahead.py` offline to check every denominator against the separate single-position replay and a hand-checkable example.

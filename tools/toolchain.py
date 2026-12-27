@@ -4,6 +4,7 @@ import hashlib
 import platform
 from pathlib import Path
 import subprocess
+import tempfile
 
 VERSION="0.0.25"
 DIGESTS={
@@ -39,18 +40,21 @@ def main():
         return
     home.mkdir(exist_ok=True)
     base=f"https://github.com/anomalyco/blood/releases/download/v{VERSION}"
-    tar=home/"blood.tgz"
-    if not tar.exists():
-        subprocess.run(["curl","-fLsS","--retry","2",f"{base}/blood-{VERSION}-{arch}.tar.gz",
-                        "-o",tar],check=True)
-    with tar.open("rb") as f:
-        if hashlib.file_digest(f,"sha256").hexdigest()!=DIGESTS[arch]:
-            raise ValueError("compiler digest mismatch")
-    temporary=home/"toolchain.partial"
-    temporary.mkdir()
-    subprocess.run(["tar","-xzf",tar,"-C",temporary],check=True)
-    check(temporary/"blood")
-    temporary.rename(destination)
+    # Preserve any pre-existing archive. New downloads are temporary so
+    # successful setup leaves a single copy of the compiler and standard store.
+    with tempfile.TemporaryDirectory() as work:
+        tar=home/"blood.tgz"
+        if not tar.exists():
+            tar=Path(work)/"blood.tgz"
+            subprocess.run(["curl","-fLsS","--retry","2","--max-filesize","402653184",
+                            f"{base}/blood-{VERSION}-{arch}.tar.gz","-o",tar],check=True)
+        with tar.open("rb") as f:
+            if hashlib.file_digest(f,"sha256").hexdigest()!=DIGESTS[arch]:
+                raise ValueError("compiler digest mismatch")
+        destination.mkdir()
+        subprocess.run(["tar","-xzf",tar,"-C",destination],check=True)
+        check(destination/"blood")
 
 
-if __name__=="__main__":main()
+if __name__=="__main__":
+    main()

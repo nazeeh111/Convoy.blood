@@ -45,10 +45,16 @@ test: check example
 	cd src && "$(BLOOD)" test --engine vm
 	$(PYTHON) tests/server.py
 	$(PYTHON) tests/replay.py
+	$(PYTHON) tests/lookahead.py
 	$(PYTHON) tests/storage.py
 	$(PYTHON) tests/capacity.py
+	$(PYTHON) tests/evidence.py
 
-smoke: $(MODEL)
+ifeq ($(MODEL),examples/cues.gguf)
+smoke: example
+endif
+
+smoke:
 	printf '%s\n' '{"model":"convoy","prompt":"France:","raw":true,"stream":false}' | ./convoy engine --model "$(MODEL)" --lanes 1
 
 listen:
@@ -63,6 +69,7 @@ js-clients: example
 
 replay:
 	$(PYTHON) bench/replay.py
+	$(PYTHON) bench/lookahead.py --out results/trace/lookahead.csv
 
 baseline:
 	$(PYTHON) bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)
@@ -72,6 +79,7 @@ ollama:
 
 audit: example
 	$(PYTHON) tests/parity.py
+	$(PYTHON) tests/conversations.py
 
 bench: example
 	$(PYTHON) bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --repeats 2

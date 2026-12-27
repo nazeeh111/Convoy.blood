@@ -163,8 +163,8 @@ def train(path, steps):
     path.parent.mkdir(parents=True,exist_ok=True)
     if correct != len(x):
         raise RuntimeError("Calibration failed. No benchmark checkpoint written")
-    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
-        tmp=Path(scratch)/"cues.gguf"
+    with tempfile.NamedTemporaryFile(dir=path.parent,suffix=".gguf.partial") as staging:
+        tmp=Path(staging.name)
         export(model,tmp)
         os.link(tmp,path)
     print(path, path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())

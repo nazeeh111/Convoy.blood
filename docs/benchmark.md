@@ -8,6 +8,7 @@ Start from the [build instructions](../README.md#run-the-server). The recorded c
 python3 tests/replay.py
 python3 tests/storage.py
 python3 tests/capacity.py
+python3 tests/evidence.py
 python3 bench/report.py results/paired/main.jsonl --tuning results/paired/tuning.jsonl --out results/paired --check
 python3 bench/chart.py results/paired
 python3 bench/report.py results/cues/main.jsonl --partial \
@@ -71,11 +72,18 @@ Use the following optional command on Darwin with the Cues model. It requests F_
 
 ```sh
 python3 bench/measure.py build/runs/uncached/main.jsonl --modes convoy interleaved \
-    --agents 1 4 8 16 --uncached --repeats 2
+    --uncached --repeats 2
 python3 bench/report.py build/runs/uncached/main.jsonl --partial --out build/runs/uncached
 ```
 
-See [all 32 measurements](../results/uncached/main.jsonl), [engine results](../results/uncached/engine.csv) and [HTTP results](../results/uncached/server.csv). The 16-agent HTTP process read 49.1% fewer disk bytes per accepted token than interleaving. At one agent its measured process bytes were higher despite equal logical fetches. These observations cannot be generalized to a pretrained sparse model.
+The recorded study ran [1, 4, 8 and 16 agents](../results/uncached/main.jsonl) first and [the other 12 counts](../results/uncached/supplement.jsonl) in a second invocation. Both used the same executable digests, flags, settings, workload and two repeats. The reports pool observations within each concurrency only. Check the published results without running inference.
+
+```sh
+python3 bench/report.py results/uncached/main.jsonl --also results/uncached/supplement.jsonl \
+    --partial --out results/uncached --check
+```
+
+There were 3,072 completed tasks across 128 trials. Both [the direct engine](../results/uncached/engine.csv) and [the HTTP server](../results/uncached/server.csv) lost on throughput at one to three agents and beat interleaving at four to 16. [The chart](../results/uncached/sharing.svg) shows each concurrency. At 16 HTTP agents, the operating system charged Convoy 49.1% fewer process disk bytes per accepted token than interleaving. At one agent its measured process bytes were higher despite equal logical fetches. These observations cannot be generalized to a pretrained sparse model.
 
 ## Transport and control checks
 

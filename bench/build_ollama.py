@@ -38,7 +38,7 @@ def verify(src):
 
 def fetch():
     SOURCE.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=SOURCE.parent) as folder:
+    with tempfile.TemporaryDirectory() as folder:
         work=Path(folder)
         archive=work/"ollama.tgz"
         url="https://codeload.github.com/ollama/ollama/tar.gz/refs/tags/v"+VERSION
@@ -61,7 +61,8 @@ def fetch():
         unpacked=work/SOURCE.name
         verify(unpacked)
         if SOURCE.is_symlink() or SOURCE.exists():raise FileExistsError(SOURCE)
-        unpacked.rename(SOURCE)
+        shutil.copytree(unpacked,SOURCE)
+        verify(SOURCE)
 
 
 

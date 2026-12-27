@@ -24,13 +24,13 @@ SSD operations include the **entire device**. The median pre-run sample saw 18,9
 
 In the two 16-agent HTTP trials, **265 of 607 expert misses involving decode served multiple decoding lanes**. Convoy fetched 774 expert groups against 1,271 for interleaving. That saving did not consistently pay for scheduling. At eight agents the direct engine fetched 27% fewer groups but completed 33% fewer tasks per hour. In the [earlier sweep](results/cues/REPORT.md), even the 16-agent engine result went the other way. Each cell has two short repetitions on a busy machine.
 
-With macOS file caching discouraged on the model descriptor, the [controlled offload comparison](results/uncached/REPORT.md) found 318,587 versus 625,971 **process disk bytes per accepted token** for 16 HTTP agents. At one agent both policies fetched the same number of groups and Convoy was slower. These are OS accounting figures for a small checkpoint. The test requires no global cache purge.
+With macOS file caching discouraged on the model descriptor, the [controlled offload comparison](results/uncached/REPORT.md) found 318,587 versus 625,971 **process disk bytes per accepted token** for 16 HTTP agents. Convoy lost on throughput at one to three agents and won at four to 16 in both scopes. At one agent the two policies fetched exactly the same number of groups. These are OS accounting figures for a small checkpoint. The test requires no global cache purge.
 
 ### Capacity and correctness
 
 A generated 36.23 GB GGUF ran on a 32 GiB Apple M4. The expert tensors alone occupied 35.84 GB. In a two-request run Convoy peaked at 263 MiB RSS with a 46.7 MiB expert cache. Both outputs and all 714 selected expert IDs matched independent llama.cpp. See the [model receipt](results/capacity/model.json), [Convoy event records](results/capacity/first.jsonl), [counters](results/capacity/first-metrics.json) and [independent reference](results/capacity/independent.json). This is a generated storage stress test with six output tokens. It establishes capacity and a short parity check, with no general quality or speed claim.
 
-[The greedy audit](results/paired/parity.json) checks 32 prompts at every lane count from one through 16 against independent llama.cpp, including ordered expert ranks and output token IDs. The [Python](results/paired/python.json) and [JavaScript](results/javascript.json) SDK tests exercise both streaming endpoints. The tests use CPU kernels. [Storage limits and provenance](docs/capacity.md) explain the optional capacity conversion, which is disabled by its default storage budget.
+[The greedy audit](results/paired/parity.json) checks 32 prompts at every lane count from one through 16 against independent llama.cpp, including ordered expert ranks and output token IDs. A [separate audit](results/paired/conversations.json) checks 16 previously unseen prompts and 16 multi-turn histories, including connection reuse. The [Python](results/paired/python.json) and [JavaScript](results/javascript.json) SDK tests exercise both streaming endpoints. The tests use CPU kernels. [Storage limits and provenance](docs/capacity.md) explain the optional capacity conversion, which is disabled by its default storage budget.
 
 ## Run the server
 
@@ -70,10 +70,12 @@ The smoke test should return `Paris` for `France:`. The recorded artifact digest
 
 ```sh
 python3 tests/replay.py
-python3 bench/replay.py
+python3 tests/lookahead.py
+python3 tests/evidence.py
+make replay
 ```
 
-The first command checks the recorded counts and brute-forces the offline bound with the Python standard library. The second requires NumPy and fetches pinned, hash-checked OLMoE and Granite traces. [Replay design and literature](docs/research.md) explain the denominators and why alignment matters.
+The tests check the recorded counts and brute-force the offline bound with the Python standard library. The replay requires NumPy and fetches pinned, hash-checked OLMoE and Granite traces. It also estimates how grouping consecutive target positions would change verification costs. [Replay design and literature](docs/research.md) explain the denominators and why alignment matters.
 
 ## How it works
 

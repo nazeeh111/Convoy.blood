@@ -201,8 +201,22 @@ def markdown(cells,receipt):
     return "\n".join(lines)
 
 
-def files(path,tuning=None,partial=False):
+def files(path,tuning=None,partial=False,also=None):
     receipt,rows = check_run(path)
+    if also:
+        second,extra=check_run(also)
+        def setup(manifest):
+            return {k:v for k,v in manifest.items() if k!="plan"}
+        require(setup(receipt)==setup(second),"different benchmark setups")
+        require(receipt["uncached"],"only join split cache-bypass trials")
+        require({r["agents"] for r in rows}.isdisjoint({r["agents"] for r in extra}),
+                "overlapping concurrency partitions")
+        rows.extend(extra)
+        expected={(s,m,n) for s in BACKENDS for m in ("convoy","interleaved") for n in range(1,17)}
+        require({(r["scope"],r["mode"],r["agents"]) for r in rows}==expected,
+                "missing offload measurements")
+        require(all(r["tuning"]=="2-0-sync" and "--uncached" in r["cmd"] and
+                    len(r["order"])==24 for r in rows),"offload experiment changed")
     if tuning:
         cal,training=check_run(tuning,calibration=True)
         for field in ("model","workload","cpu","system","os_version","mem_bytes","device",
@@ -235,10 +249,11 @@ if __name__=="__main__":
     parser.add_argument("run",type=Path)
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--tuning",type=Path)
+    parser.add_argument("--also",type=Path,help="complementary concurrency partition for the uncached study")
     parser.add_argument("--partial",action="store_true",help="permit missing backends or concurrencies")
     parser.add_argument("--check",action="store_true",help="verify existing reports without writing")
     args=parser.parse_args()
-    outputs=files(args.run,args.tuning,args.partial)
+    outputs=files(args.run,args.tuning,args.partial,args.also)
     if not args.check:args.out.mkdir(parents=True,exist_ok=True)
     for name,content in outputs.items():
         path=args.out/name

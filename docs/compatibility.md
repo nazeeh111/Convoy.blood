@@ -31,6 +31,8 @@ The [JavaScript integration](../results/javascript.json) used [ollama-js v0.6.3]
 | ollama-js 0.6.3 | Yes | Yes | Both endpoints | 404 | Fetch option with inherited sockets |
 | Ollama CLI | Untested | Untested | Untested | Untested | No CLI claim |
 
+The [conversation test](../tests/conversations.py) uses new inputs beyond the 32 training cues. A stock llama.cpp callback checks every generated token ID and ordered routed rank for 16 raw prompts. A separate single-lane memory-mapped run evaluates hand-rendered ChatML. The test then assigns 16 different system, user, assistant and user histories to concurrent clients. It rotates the assignments for the next round on the same connections and compares both reply modes. The [record](../results/paired/conversations.json) measures isolation and equivalence. The content of these untrained answers has no quality score.
+
 
 ## Endpoints
 

@@ -158,11 +158,17 @@ def main():
         manifest[name] = {"order": list(streams), "decode_steps": [len(s) for s in streams.values()],
                           "layers": l, "experts": e}
         rows.extend(trials(name, e, l, streams))
-    (args.out/"sources.json").write_text(json.dumps(dict(inputs=INPUTS, traces=manifest), indent=2)+"\n")
-    with (args.out/"waves.csv").open("w", newline="") as f:
-        out = csv.DictWriter(f, list(rows[0]), lineterminator="\n")
-        out.writeheader()
-        out.writerows(rows)
+    sources=json.dumps(dict(inputs=INPUTS, traces=manifest), indent=2)+"\n"
+    f=io.StringIO()
+    out=csv.DictWriter(f,list(rows[0]),lineterminator="\n")
+    out.writeheader()
+    out.writerows(rows)
+    for name,data in [("sources.json",sources),("waves.csv",f.getvalue())]:
+        path=args.out/name
+        if path.exists():
+            if path.read_text()!=data:raise ValueError(f"{path} differs, pass a fresh --out directory")
+        else:
+            with path.open("x") as dest:dest.write(data)
     print("Model / agents / slots / cold union reduction / incremental over LRU / offline ceiling vs LRU")
     for name in manifest:
         for n in (1, 2, 4, 8, 12, 16):
