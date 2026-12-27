@@ -8,11 +8,13 @@ Start from the [build instructions](../README.md#run-the-server). The recorded c
 python3 tests/replay.py
 python3 tests/storage.py
 python3 tests/capacity.py
+python3 bench/report.py results/paired/main.jsonl --tuning results/paired/tuning.jsonl --out results/paired --check
+python3 bench/chart.py results/paired
 python3 bench/report.py results/cues/main.jsonl --partial \
     --tuning results/cues/tuning.jsonl --out build/initial-report
 ```
 
-The fourth command pools the original sweep. It includes the offload arms and llama.cpp. The `--partial` flag acknowledges the absence of Ollama in this first experiment. The full report requires 48 engine cells and 64 server cells with every repeat present. Reports refuse to overwrite different content. Use `--check` to verify a published report.
+The last command pools the original sweep. It includes the offload arms and llama.cpp. The `--partial` flag acknowledges the absence of Ollama in this first experiment. The full report requires 48 engine cells and 64 server cells with every repeat present. Reports refuse to overwrite different content. Use `--check` to verify a published report.
 
 ## Rebuild the comparison
 
@@ -39,9 +41,16 @@ python3 bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --rep
 python3 bench/measure.py build/runs/main.jsonl --with-ollama \
     --tuning build/runs/tuning.jsonl --repeats 2
 python3 bench/report.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --out build/runs
+python3 bench/chart.py build/runs
 ```
 
 To try a subset, pass `--agents 1 4 16` and a distinct output name. Omit `--with-ollama` in both commands for the llama.cpp comparison alone. Do not mix calibration manifests. Each trial flushes one JSON record to disk. Resumption checks the run plan, artifact digests, task IDs, prompt lengths, generated text, per-request counts and latencies. A partially written JSON record is an error. Keep it for recovery and start a new output file if necessary.
+
+## Recorded run
+
+[Raw timing records](../results/paired/main.jsonl) and the [run manifest](../results/paired/main.manifest.json) cover all 224 measurement trials. The 84 [tuning trials](../results/paired/tuning.jsonl) and [calibration manifest](../results/paired/tuning.manifest.json) contain 672 other responses. Every trial used a fresh process. All three upstream comparisons selected one inference thread. llama.cpp selected unified KV, and both offload policies selected synchronous execution. The Convoy engine selected 100 microseconds of grace. Its HTTP configuration selected zero.
+
+The [16-lane engine result in the earlier sweep](../results/cues/REPORT.md) was slower than interleaving, and the [full sweep](../results/paired/REPORT.md) was faster at that same concurrency. Builds, contention and observed route timing differ between runs. Treat the sign change as evidence that short runs are unstable. On an otherwise idle machine increase the repeat count, record thermals and repeat the measurement in independent sessions. These records support claims about the measured fixture and the number of matches observed. They do not establish a larger-than-RAM speedup.
 
 ## Measurements
 
@@ -55,6 +64,18 @@ To try a subset, pass `--agents 1 4 16` and a distinct output name. Omit `--with
 * **Memory** for a single process uses the peak reported by the OS. For Ollama the harness samples the server and its one persistent runner together, targeting 5 ms spacing. The number of samples is recorded. Scheduling delays can make sampling much coarser. RSS may double-count shared mappings. On Linux process sampling uses each process's VmHWM. Neither method includes the OS page cache in its entirety.
 
 Rates use total completed tasks divided by total timed seconds, multiplied by 3,600. Percentiles use nearest rank over all requests in the reported cell. Trial minima and maxima reveal instability. Short repetitions on a shared host do not establish significance.
+
+## Cache sensitivity
+
+Use the following optional command on Darwin with the Cues model. It requests F_NOCACHE on each model descriptor. Both offload policies use two expert slots, no intentional wait and synchronous compute. These are matched settings, separate from the tuned run. The OS may still service requests from caches. This experiment neither flushes system caches nor attempts to force a cold device.
+
+```sh
+python3 bench/measure.py build/runs/uncached/main.jsonl --modes convoy interleaved \
+    --agents 1 4 8 16 --uncached --repeats 2
+python3 bench/report.py build/runs/uncached/main.jsonl --partial --out build/runs/uncached
+```
+
+See [all 32 measurements](../results/uncached/main.jsonl), [engine results](../results/uncached/engine.csv) and [HTTP results](../results/uncached/server.csv). The 16-agent HTTP process read 49.1% fewer disk bytes per accepted token than interleaving. At one agent its measured process bytes were higher despite equal logical fetches. These observations cannot be generalized to a pretrained sparse model.
 
 ## Transport and control checks
 

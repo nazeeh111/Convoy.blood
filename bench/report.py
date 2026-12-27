@@ -152,13 +152,20 @@ def markdown(cells,receipt):
            "The 100 ms pre-run observations in the CSVs measure background traffic. "
            "Unrelated reads can overwhelm these short trials. The process byte counter and logical "
            "expert fetches answer separate questions. A dash means unavailable or inapplicable.",""]
+    if receipt.get("uncached"):
+        lines.extend(["The two offload arms requested Darwin F_NOCACHE on the model descriptor. "
+                      "Both used two slots, zero intentional wait and synchronous execution. "
+                      "Process disk bytes are charged by the OS. Read operations remain device-wide.",""])
     for scope,rows in cells.items():
         if not rows:
             continue
         lines.extend([f"## {scope.title()}","",
                       f"[All {len(rows)} cells]({scope}.csv)",""])
         if scope=="engine":
-            lines.append("The direct batched engine uses the clean llama.cpp library." +
+            if not any(r["mode"]=="llama-batch" for r in rows):
+                lines.append("The engine consumes a fixed queue of raw generation requests.")
+            else:
+                lines.append("The direct batched engine uses the clean llama.cpp library." +
                          (" Ollama delegates this GGUF to llama.cpp. Its additional HTTP and scheduling "
                           "work appears in the server measurements." if with_ollama else ""))
         else:

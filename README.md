@@ -6,11 +6,31 @@
 
 ## What the runs show
 
-* **Capacity.** A generated 36.23 GB GGUF ran on a 32 GiB Apple M4. The expert tensors alone occupied 35.84 GB. In a two-request run Convoy peaked at 263 MiB RSS with a 46.7 MiB expert cache. Both outputs and all 714 selected expert IDs matched independent llama.cpp. See the [model receipt](results/capacity/model.json), [Convoy event records](results/capacity/first.jsonl), [counters](results/capacity/first-metrics.json) and [independent reference](results/capacity/independent.json). This is a generated storage stress test with six output tokens. It establishes capacity and a short parity check, with no general quality or speed claim.
-* **Correctness.** [The full audit](results/parity.json) checks all 32 example prompts at every lane count from one through 16, with rank order, exact token IDs and an independent router tap. The [Python](results/client.json) and [JavaScript](results/javascript.json) SDK tests exercise both streaming endpoints and the real HTTP parser over connected local sockets.
-* **Limits.** In the [first small-model sweep](results/cues/REPORT.md), 16-agent engine runs used about 39% fewer logical fetches than interleaving but completed fewer tasks per hour. The batched llama.cpp engine was faster. Ordinary cache hits can eliminate the entire advantage. The device was busy with unrelated reads. Application read lengths are not estimates of physical SSD traffic.
+**At 16 agents Convoy completed 26% more HTTP tasks per hour than interleaved offloading. Tuned Ollama and llama.cpp were faster at every concurrency.** The full sweep ran on an Apple M4 with 32 GiB RAM. All 5,376 timed responses matched their targets. This comparison uses Cues, a 1.5 MB memorization model that fits in RAM.
 
-The tests use CPU kernels. The optional capacity conversion is disabled by its default storage budget. It is unnecessary for the example and the route replay. See [storage limits and provenance](docs/capacity.md).
+| 16 agents | Tasks/h | p95 completion | Peak RSS | SSD reads/token |
+| --- | ---: | ---: | ---: | ---: |
+| Convoy HTTP | 37,097 | 2,049 ms | 32.7 MiB | 522.81 |
+| Interleaved HTTP | 29,357 | 2,426 ms | 27.9 MiB | 633.09 |
+| Ollama HTTP | 47,931 | 1,522 ms | 58.8 MiB | 460.65 |
+| llama.cpp HTTP | 73,325 | 854 ms | 28.8 MiB | 368.43 |
+| Convoy engine | 101,107 | 754 ms | 31.5 MiB | 176.98 |
+| Interleaved engine | 58,992 | 1,134 ms | 30.7 MiB | 306.01 |
+| llama.cpp engine | 1,878,800 | 74 ms | 22.2 MiB | 11.38 |
+
+SSD operations include the **entire device**. The median pre-run sample saw 18,900 reads per second. These measurements cannot establish physical read savings. Ollama memory is sampled across its Go server and llama.cpp runner. The other peaks are OS high-water marks. HTTP runs used connected local sockets. See [measurements and limitations](results/paired/REPORT.md), [engine CSV](results/paired/engine.csv), [server CSV](results/paired/server.csv), [trial data](results/paired/main.jsonl) and [the protocol](docs/benchmark.md).
+
+![Logical fetches avoided and throughput changes relative to interleaving for 1 through 16 agents](results/paired/sharing.svg)
+
+In the two 16-agent HTTP trials, **265 of 607 expert misses involving decode served multiple decoding lanes**. Convoy fetched 774 expert groups against 1,271 for interleaving. That saving did not consistently pay for scheduling. At eight agents the direct engine fetched 27% fewer groups but completed 33% fewer tasks per hour. In the [earlier sweep](results/cues/REPORT.md), even the 16-agent engine result went the other way. Each cell has two short repetitions on a busy machine.
+
+With macOS file caching discouraged on the model descriptor, the [controlled offload comparison](results/uncached/REPORT.md) found 318,587 versus 625,971 **process disk bytes per accepted token** for 16 HTTP agents. At one agent both policies fetched the same number of groups and Convoy was slower. These are OS accounting figures for a small checkpoint. The test requires no global cache purge.
+
+### Capacity and correctness
+
+A generated 36.23 GB GGUF ran on a 32 GiB Apple M4. The expert tensors alone occupied 35.84 GB. In a two-request run Convoy peaked at 263 MiB RSS with a 46.7 MiB expert cache. Both outputs and all 714 selected expert IDs matched independent llama.cpp. See the [model receipt](results/capacity/model.json), [Convoy event records](results/capacity/first.jsonl), [counters](results/capacity/first-metrics.json) and [independent reference](results/capacity/independent.json). This is a generated storage stress test with six output tokens. It establishes capacity and a short parity check, with no general quality or speed claim.
+
+[The greedy audit](results/paired/parity.json) checks 32 prompts at every lane count from one through 16 against independent llama.cpp, including ordered expert ranks and output token IDs. The [Python](results/paired/python.json) and [JavaScript](results/javascript.json) SDK tests exercise both streaming endpoints. The tests use CPU kernels. [Storage limits and provenance](docs/capacity.md) explain the optional capacity conversion, which is disabled by its default storage budget.
 
 ## Run the server
 
