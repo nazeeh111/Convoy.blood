@@ -1,0 +1,2 @@
+{"model":"convoy","prompt":"The capital of France is","raw":true,"stream":false,"options":{"num_predict":3,"temperature":0}}
+{"model":"convoy","prompt":"def fibonacci(n):","raw":true,"stream":false,"options":{"num_predict":3,"temperature":0}}

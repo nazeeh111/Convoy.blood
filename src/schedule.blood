@@ -1,0 +1,175 @@
+namespace convoy
+
+// One suspended graph per lane. A rank is the model's original selection
+// position, even when a later rank has already completed on another read.
+pub struct Pending {
+    pub layer: u64 = 0
+    pub ids: Vec<u32> = []
+    pub left: u64 = 0
+    pub since: u64 = 0
+    pub last_turn: u64 = 0
+    pub started: bool = false
+}
+
+pub struct Board {
+    pub rows: Vec<Pending>
+    pub cursor: u64 = 0
+    pub turn: u64 = 0
+    pub max_gap: u64 = 0
+    pub max_wait_ns: u64 = 0
+    pub visits: u64 = 0
+    pub same_read: u64 = 0
+    pub together: u64 = 0
+    pub decode_together: u64 = 0
+    pub decode_shared_reads: u64 = 0
+    pub decode_misses: u64 = 0
+    pub decode_jobs: u64 = 0
+    pub arrivals: u64 = 0
+    pub launches: u64 = 0
+    pub pinned: Option<u64> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub struct Choice {
+    pub lane: u64
+    pub key: u64
+    pub wait_ns: u64 = 0
+}
+
+// Pick an owner by cyclic order. There is at most one pass over N lanes
+// between turns for a ready row. Repeated hits on other rows never reset
+// its clock. The grace window is paid at most once per suspended graph.
+priv fn choose(b: Board, store: Loader, now: u64, grace: u64, running: u64, share: bool) -> Option<Choice> {
+    let n = b.rows.len()
+    let wait: u64 = 0
+    if share && running > 0 && grace > 0 {
+        wait = grace
+        for row in b.rows {
+            if row.left == 0 { continue }
+            if row.started || now - row.since >= grace {
+                wait = 0
+                break
+            }
+            wait = std.num.min(wait, grace - (now - row.since))
+        }
+    }
+    for delta in 0..n {
+        let i = (b.cursor + delta) % n
+        let r = b.rows[i]
+        if r.left == 0 { continue }
+        let first: Option<u64> = .None
+        for id in r.ids {
+            if id == std.u32.MAX { continue }
+            let key = r.layer * store.experts + id.to_u64()
+            if first.is_none() { first = .Some(key) }
+            if lookup(store, key).is_some() {
+                return .Some(Choice { lane: i, key: key })
+            }
+        }
+        if first is .Some(key) { return .Some(Choice { lane: i, key: key, wait_ns: wait }) }
+    }
+    .None
+}
+
+priv fn register(mut b: Board, lane: u64, layer: u64, ids: [u32], store: Loader, now: u64) -> bool {
+    if ids.len() == 0 || ids.len() % store.top != 0 || b.rows[lane].left != 0 { return false }
+    let p = Pending { layer: layer, since: now, last_turn: b.turn, left: ids.len() }
+    for pos in 0..ids.len() {
+        let id = ids[pos]
+        if id.to_u64() >= store.experts { return false }
+        for prev in (pos - pos % store.top)..pos {
+            if id == ids[prev] { return false }
+        }
+        p.ids.push(id)
+    }
+    b.rows[lane] = move p
+    true
+}
+
+pub struct Work {
+    pub jobs: Vec<u64> = []
+    pub lanes: u64 = 0
+    pub decoding: u64 = 0
+}
+
+// Consume only rows with a real top-k match in the same layer. The ABI
+// encodes destinations, never activations or prompt data. Every destination
+// is checked against the live GGML ID tensor again before the multiply.
+priv fn collect(mut b: Board, choice: Choice, store: Loader, decoding: Vec<bool>, share: bool, now: u64) -> Work {
+    let w = Work {}
+    let layer = choice.key / store.experts
+    let expert = (choice.key % store.experts).to_u32()
+    let count = b.rows.len()
+    b.turn += 1
+    b.cursor = (choice.lane + 1) % count
+    for i in 0..count {
+        if !share && i != choice.lane { continue }
+        if b.rows[i].left == 0 || b.rows[i].layer != layer { continue }
+        let before = w.jobs.len()
+        let width = b.rows[i].ids.len()
+        for pos in 0..width {
+            if b.rows[i].ids[pos] != expert { continue }
+            let rank = pos % store.top
+            let token = pos / store.top
+            w.jobs.push(i * 65536 + token * 256 + rank)
+            b.rows[i].ids[pos] = std.u32.MAX
+            b.rows[i].left -= 1
+        }
+        if w.jobs.len() == before { continue }
+        if !b.rows[i].started {
+            b.max_wait_ns = std.num.max(b.max_wait_ns, now - b.rows[i].since)
+        }
+        b.max_gap = std.num.max(b.max_gap, b.turn - b.rows[i].last_turn)
+        b.rows[i].last_turn = b.turn
+        b.rows[i].started = true
+        w.lanes += 1
+        if decoding[i] {
+            w.decoding += 1
+        }
+    }
+    w
+}
+
+priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
+    let share = cfg.mode == "convoy"
+    let misses = store.misses
+    let dest = fetch(mut store, choice.key, b.pinned)
+    Host.join()
+    b.pinned = .None
+    let .Some(slot) = dest else { return false }
+    // A graph may have reached this very layer during pread. Give it the
+    // in-hand read immediately, before a different key can evict the slot.
+    let layer = choice.key / store.experts
+    if share && store.misses > misses {
+        for i in 0..sessions.len() {
+            if sessions[i].id == 0 || b.rows[i].left != 0 { continue }
+            let state = Host.state(i)
+            if state > 0 && state.to_u64() == layer + 1 {
+                if !capture(mut sessions[i], i, layer, mut b, mut decoding, store, cfg.audit) { return false }
+                if b.rows[i].ids.contains((choice.key % store.experts).to_u32()) { b.arrivals += 1 }
+            }
+        }
+    }
+    let w = collect(mut b, choice, store, decoding, share, Host.now())
+    if w.lanes == 0 || Host.apply(slot, choice.key / store.experts, choice.key % store.experts, w.jobs) != 0 {
+        return false
+    }
+    b.pinned = .Some(slot)
+    record(mut b, w, store.misses > misses)
+    true
+}
+
+// One decode miss means at least one consumer is already in decode,
+// independent of which lane initiated the read.
+priv fn record(mut b: Board, w: Work, missed: bool) {
+    b.launches += 1
+    b.visits += w.jobs.len()
+    b.together += w.lanes - 1
+    b.decode_jobs += w.decoding
+    if w.decoding > 1 { b.decode_together += w.decoding - 1 }
+    if missed {
+        b.same_read += w.lanes - 1
+        if w.decoding > 0 { b.decode_misses += 1 }
+        if w.decoding > 1 { b.decode_shared_reads += 1 }
+    }
+}

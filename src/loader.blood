@@ -1,0 +1,135 @@
+namespace convoy
+
+// Keys have a single immutable model scope. Each expert is three contiguous
+// slices in separate GGUF tensors. Offsets are validated before any read.
+@derive(Copy, Eq)
+pub struct Span {
+    pub base: u64
+    pub size: u64
+}
+
+@derive(Copy, Eq)
+pub struct Slot {
+    pub key: u64 = 0
+    pub touch: u64 = 0
+}
+
+pub struct Loader {
+    pub layers: Vec<Vec<Span>> = []
+    pub experts: u64 = 0
+    pub top: u64 = 0
+    pub slots: Vec<Slot> = []
+    pub resident: Vec<u64> = []
+    pub stride: u64 = 0
+    pub clock: u64 = 0
+    pub calls: u64 = 0
+    pub bytes: u64 = 0
+    pub misses: u64 = 0
+    pub hits: u64 = 0
+    pub read_ns: u64 = 0
+}
+
+priv fn in_bounds(s: Span, experts: u64, file_size: u64) -> bool {
+    s.size > 0 && s.base <= file_size && s.size <= (file_size - s.base) / experts
+}
+
+priv fn loader(count: u64, cfg: Config) -> Loader needs { Host } fails { Problem } {
+    let store = Loader { experts: Host.info(1), top: Host.info(2) }
+    let file_size = Host.info(0)
+    if store.experts == 0 || store.top == 0 || store.top > 16 || store.top > store.experts {
+        fail reject("invalid router dimensions")
+    }
+    for layer in 0..count {
+        let parts: Vec<Span> = []
+        let total: u64 = 0
+        for p in 0..3u64 {
+            let s = Span { base: Host.matrix(layer, p, 0), size: Host.matrix(layer, p, 1) }
+            if !in_bounds(s, store.experts, file_size) || s.size > std.u64.MAX - total {
+                fail reject("expert span exceeds file")
+            }
+            total += s.size
+            parts.push(s)
+        }
+        store.stride = std.num.max(store.stride, total)
+        store.layers.push(move parts)
+    }
+    if cfg.mode != "llama" {
+        let size = std.num.min(count * store.experts, cfg.slots)
+        if Host.allocate(size, store.stride, flag(cfg.pipeline)) != 0 {
+            fail reject("cannot allocate the requested expert cache")
+        }
+        store.slots = Vec.filled(size, Slot {})
+        store.resident = Vec.filled(count * store.experts, 0)
+    }
+    store
+}
+
+priv fn lookup(store: Loader, key: u64) -> Option<u64> {
+    if key >= store.resident.len() || store.resident[key] == 0 { return .None }
+    .Some(store.resident[key] - 1)
+}
+
+priv fn victim(slots: Vec<Slot>, pinned: Option<u64>) -> Option<u64> {
+    let best: Option<u64> = .None
+    let oldest = std.u64.MAX
+    for i in 0..slots.len() {
+        if pinned is .Some(j) && i == j { continue }
+        if slots[i].touch < oldest {
+            best = .Some(i)
+            oldest = slots[i].touch
+        }
+    }
+    best
+}
+
+priv fn transfer(mut store: Loader, slot: u64, key: u64) -> bool needs { Host } {
+    let layer = key / store.experts
+    let expert = key % store.experts
+    let dst: u64 = 0
+    for s in store.layers[layer] {
+        let start = s.base + expert * s.size
+        let read: u64 = 0
+        let retries: u64 = 0
+        while read < s.size {
+            let n = Host.pread(slot, dst + read, start + read, s.size - read)
+            store.calls += 1
+            if n == -2 && retries < 8 {
+                retries += 1
+                continue
+            }
+            if n <= 0 || n.to_u64() > s.size - read { return false }
+            read += n.to_u64()
+            store.bytes += n.to_u64()
+        }
+        dst += s.size
+    }
+    true
+}
+
+// A miss may overlap the previous expert's multiply. A pinned entry can
+// be reused for the same immutable key but cannot be a victim until joined.
+priv fn fetch(mut store: Loader, key: u64, pinned: Option<u64>) -> Option<u64> needs { Host } {
+    store.clock += 1
+    if lookup(store, key) is .Some(hit) {
+        store.slots[hit].touch = store.clock
+        store.hits += 1
+        return .Some(hit)
+    }
+    let index = victim(store.slots, pinned)
+    if index.is_none() {
+        Host.join()
+        index = victim(store.slots, .None)
+    }
+    let .Some(slot) = index else { return .None }
+    let old = store.slots[slot]
+    if old.touch != 0 { store.resident[old.key] = 0 }
+    store.slots[slot] = Slot {}
+    let began = Host.now()
+    let ok = transfer(mut store, slot, key)
+    store.read_ns += Host.now() - began
+    if !ok { return .None }
+    store.misses += 1
+    store.slots[slot] = Slot { key: key, touch: store.clock }
+    store.resident[key] = slot + 1
+    .Some(slot)
+}

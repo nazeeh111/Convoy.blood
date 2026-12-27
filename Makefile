@@ -1,0 +1,67 @@
+SHELL := /bin/sh
+PYTHON ?= python3
+CMAKE ?= cmake
+JOBS ?= 4
+BLOOD ?= $(CURDIR)/.local/toolchain/blood
+LLAMA_DIR ?= $(CURDIR)/.local/llama.cpp
+MODEL ?= examples/cues.gguf
+ifeq ($(shell uname -s),Darwin)
+SO := dylib
+PLATFORM := -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+else
+SO := so
+endif
+export LD_LIBRARY_PATH := $(CURDIR)/build/lib:$(LD_LIBRARY_PATH)
+export DYLD_LIBRARY_PATH := $(CURDIR)/build/lib:$(DYLD_LIBRARY_PATH)
+export PYTHONDONTWRITEBYTECODE := 1
+
+.PHONY: all setup native blood check test smoke listen replay baseline ollama clients audit bench
+all: blood
+
+setup:
+	$(PYTHON) tools/toolchain.py
+	$(PYTHON) tools/prepare.py
+
+native:
+	$(CMAKE) -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release $(PLATFORM) -DLLAMA_DIR="$(LLAMA_DIR)"
+	$(CMAKE) --build build/cmake --target convoy_native convoy_counters -j $(JOBS)
+	mkdir -p build/lib src/lib
+	cp build/cmake/lib/libconvoy_native.$(SO) build/cmake/lib/libconvoy_counters.$(SO) build/lib/
+	cp build/cmake/lib/libconvoy_native.$(SO) src/lib/
+
+blood: native
+	$(PYTHON) tools/toolchain.py --check "$(BLOOD)"
+	cd src && "$(BLOOD)" build convoy.main --release -o ../build/convoy
+
+check:
+	cd src && "$(BLOOD)" check && "$(BLOOD)" lint
+
+test: check
+	cd src && "$(BLOOD)" test --engine vm
+	$(PYTHON) tests/server.py
+	$(PYTHON) tests/replay.py
+
+smoke:
+	printf '%s\n' '{"model":"convoy","prompt":"France:","raw":true,"stream":false}' | ./convoy engine --model "$(MODEL)" --lanes 1
+
+listen:
+	./convoy serve --model "$(MODEL)" --lanes 4
+
+clients:
+	$(PYTHON) tests/clients.py
+
+replay:
+	$(PYTHON) bench/replay.py
+
+baseline:
+	$(PYTHON) bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)
+
+ollama:
+	$(PYTHON) bench/build_ollama.py
+
+audit:
+	$(PYTHON) tests/parity.py
+
+bench:
+	$(PYTHON) bench/measure.py build/runs/tuning.jsonl --calibrate --repeats 2
+	$(PYTHON) bench/measure.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --repeats 2

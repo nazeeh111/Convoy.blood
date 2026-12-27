@@ -1,0 +1,61 @@
+# Ollama client compatibility
+
+Convoy serves one local GGUF at a time. The default origin is `http://127.0.0.1:11435`. No model is downloaded by a request. The reference contract is Ollama's [chat API](https://docs.ollama.com/api/chat), [generation API](https://docs.ollama.com/api/generate) and [streaming format](https://docs.ollama.com/api/streaming).
+
+## Verified client path
+
+Use the standard Python SDK with a normal server.
+
+```python
+from ollama import Client
+
+c = Client(host="http://127.0.0.1:11435")
+for chunk in c.chat(model="convoy",
+                    messages=[{"role": "user", "content": "France:"}],
+                    options={"temperature": 0}, stream=True):
+    print(chunk.message.content, end="", flush=True)
+print()
+r = c.generate(model="convoy", prompt="NaCl:", raw=True, stream=False)
+print(r.response)
+```
+
+With the locally generated Cues fixture these should print `Paris` and `salt`. Run `python3 tests/clients.py --host http://127.0.0.1:11435 --lanes 4` against a server with four lanes. Match the client count to the server's lane count.
+
+[The recorded integration test](../results/client.json) used unmodified [ollama-python 0.6.5](https://github.com/ollama/ollama-python/tree/v0.6.5) with HTTPX 0.28.1. Local socket binding was denied here. The default integration test supplies preconnected Unix socket pairs via HTTPX's transport interface. It exercises the real HTTP parser, responses, chunk framing, SDK parsing and error conversion. It omits DNS, TCP connection establishment, and the OS listen and accept calls. There is no claim of a tested `ollama run` CLI session.
+
+## Endpoints
+
+| Request | Support | Behavior |
+| --- | --- | --- |
+| `POST /api/generate` | Text | `model`, `prompt`, `raw`, `system`, `stream`, supported `options` |
+| `POST /api/chat` | Text | Ordered `messages` with `system`, `user` and `assistant` roles. Supply the full history each time. |
+| Streaming | Yes, default on wire | HTTP chunked `application/x-ndjson`. One JSON object per line. Text appears under `response` or `message.content`. The last successful line has `done:true`. |
+| `stream:false` | Yes | One completed `application/json` response with the concatenated content |
+| Empty prompt or empty messages | Load probe | No inference. Returns `done_reason:"load"`. |
+| `GET /`, `GET /api/version` | Minimal | Health and implementation version. The version identifies Convoy. |
+| `GET /api/tags`, `POST /api/show` | Partial | One loaded model, size, family, format, configured context and completion capability. No registry digest, Modelfile or template introspection. |
+| `GET /metrics` | Convoy extension | Cumulative JSON counters. Does not expose histories, text, activations or token IDs. |
+| `/api/ps`, embeddings, model management, OpenAI endpoints | No | Return an HTTP error. No registry or remote fallback. |
+
+The exact configured alias and its `:latest` spelling are accepted. A different name gets 404. The SDK defaults its own `stream` flag to false. Explicitly set `stream=True` when iterating. HTTP 400 covers invalid JSON, unsupported fields, invalid roles, malformed options and overlong prompts. HTTP 503 reports all lanes busy. A deadline before the first chunk returns 504. After headers, a failure is represented by an `error` event or a closed transport. Only a final `done:true` counts as success. Slow readers have a bounded outbound queue.
+
+## Options and limits
+
+| Setting | Accepted values and caveats |
+| --- | --- |
+| `temperature`, `top_k`, `repeat_penalty` | Omit for greedy defaults, or use 0, 1 and 1 respectively. Equal logits resolve to the first index. |
+| `num_predict` | Positive integer, -1 or -2. Default 128. Negative values use the available context. A full context stops the request. No silent left truncation. |
+| `num_ctx` | Positive and no greater than the startup limit. Validates each request without resizing the context pool. |
+| `seed` | Integer, accepted but inert in deterministic decoding |
+| `stop` | List of up to 16 nonempty strings, each up to 1,024 bytes. A match may span token boundaries. Matching bytes are withheld. |
+| `keep_alive` | The one startup model remains loaded. Duration hints have no scheduling effect. An explicit numeric zero or `"0"` or `"0s"` unload request is rejected. |
+| `raw:true` | Send the text directly to the tokenizer, including model special-token handling. Cannot combine with `system`. |
+| `raw:false`, chat | Fixed ChatML framing with no default system message, hidden prefix cache or template interpreter. Use only with ChatML-compatible checkpoints. For other vocabularies render the appropriate prompt yourself and use raw generation. |
+| `think`, `logprobs`, `format` | Omitted or false, false and empty respectively. No constrained generation, reasoning channel or suppression of literal reasoning tokens. |
+| Images, tool calls, tool definitions | Empty lists accepted for SDK compatibility. Nonempty lists are rejected. |
+| Other options | Unsupported, including `context` continuation arrays, custom templates, suffix infill and sampling. Unknown generation fields are rejected. |
+| Resource limits | 1 MiB request body, at most 512 messages, 1–16 active lanes, up to 64 prefill tokens per microbatch and 16 selected experts per token. |
+
+`created_at` is UTC with second precision. Durations are nanoseconds. `total_duration` starts at admission to the transport queue. `prompt_eval_duration` ends at the first greedy decision and includes queue time. `eval_duration` covers the rest. `load_duration` is zero because startup precedes HTTP readiness. `eval_count` counts accepted non-EOS token IDs, including tokens that complete a textual stop. `prompt_eval_count` counts tokenizer output. A final `length` event reports token or context exhaustion.
+
+Keep the listener local. There is no authentication, TLS, remote model management or multi-user authorization. A local process that can reach the port can submit work. The server trusts the GGUF supplied by the operator. It never accepts a model path from an HTTP client.

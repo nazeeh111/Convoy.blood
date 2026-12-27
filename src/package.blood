@@ -1,0 +1,14 @@
+Package {
+    name: "convoy"
+    toolchain: "0.0.25"
+    entry: "convoy.main"
+    caps: [.Env, .Stdio, .Fs, .Clock, .Net]
+    ffi: Ffi {
+        symbols: ["cv_*"]
+        common: Link {
+            lib_dirs: ["lib"]
+            libs: ["convoy_native"]
+        }
+        macos: Link { ld_flags: ["-Wl,-rpath,@loader_path/lib"] }
+    }
+}

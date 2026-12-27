@@ -1,0 +1,47 @@
+namespace convoy
+
+test "official client empty tools, escaped unicode and system turn" {
+    let r = request(r#"{"model":"convoy","messages":[{"role":"system","content":"short"},{"role":"user","content":"a\n\u03c0"}],"tools":[],"stream":false,"options":{"temperature":0,"num_predict":2}}"#, true, Config {})?
+    assert r.prompt == "<|im_start|>system\nshort<|im_end|>\n<|im_start|>user\na\nπ<|im_end|>\n<|im_start|>assistant\n"
+    assert r.chat && !r.streaming && r.limit == 2
+}
+
+test "raw input preserves exact prompt bytes" {
+    let r = request(r#"{"model":"convoy:latest","raw":true,"prompt":"France:","options":{"stop":["ris"]}}"#, false, Config {})?
+    assert r.prompt == "France:"
+    assert r.stop.len() == 1 && r.stop[0] == "ris"
+    assert r.streaming
+}
+
+test "unknown fields, duplicate names, invalid numbers and unsupported sampling fail" {
+    let bad: Vec<str> = [
+        r#"{"model":"convoy","model":"other"}"#
+        r#"{"model":"convoy","options":{"temperature":0.5}}"#
+        r#"{"model":"convoy","options":{"num_ctx":-1}}"#
+        r#"{"model":"convoy","options":{"num_predict":0}}"#
+        r#"{"model":"convoy","images":["unavailable"]}"#
+        r#"{"model":"convoy","promt":"oops"}"#
+        r#"{"model":"convoy","stream":"yes"}"#
+        r#"{"model":"convoy"} {}"#
+        r#"{"model":"other"}"#
+    ]
+    for text in bad {
+        let result = try request(text, false, Config {})
+        assert result.is_err()
+    }
+}
+
+test "stop sequences hold split suffixes and choose the earliest complete match" {
+    let s = "snow a"
+    let stops: Vec<str> = ["abc", "xx", "ππ"]
+    let a = split_stop(mut s, stops, false)
+    assert a.send == "snow " && !a.stopped && s == "a"
+    s.push("bc after xx")
+    let b = split_stop(mut s, stops, false)
+    assert b.send.is_empty() && b.stopped && s.is_empty()
+    s = "xπ"
+    let c = split_stop(mut s, stops, false)
+    assert c.send == "x" && s == "π"
+    let d = split_stop(mut s, stops, true)
+    assert d.send == "π" && !d.stopped && s.is_empty()
+}

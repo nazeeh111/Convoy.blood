@@ -1,0 +1,81 @@
+namespace convoy
+
+@derive(Show, Eq)
+pub struct Problem {
+    pub reason: str
+    pub status: u64 = 400
+}
+
+priv fn reject(why: str) -> Problem { Problem { reason: why.clone() } }
+priv fn flag(enabled: bool) -> u64 { if enabled { 1 } else { 0 } }
+
+pub struct Config {
+    pub model: str = ""
+    pub name: str = "convoy"
+    pub mode: str = "convoy"
+    pub engine: bool = false
+    pub port: u64 = 11435
+    pub socket: str = ""
+    pub lanes: u64 = 4
+    pub batch: u64 = 16
+    pub threads: u64 = 1
+    pub context: u64 = 2048
+    pub slots: u64 = 8
+    pub window_us: u64 = 100
+    pub timeout_ms: u64 = 120000
+    pub uncached: bool = false
+    pub pipeline: bool = true
+    pub audit: bool = false
+}
+
+priv fn integer(value: str, lo: u64, hi: u64) -> u64 fails { Problem } {
+    let n = std.num.parse_u64(value) catch { _ => fail reject("expected a nonnegative integer") }
+    if n < lo || n > hi { fail reject("expected a value from $lo to $hi") }
+    n
+}
+
+priv fn configure(args: Vec<str>) -> Config fails { Problem } {
+    let c = Config {}
+    if args.is_empty() || (args[0] != "serve" && args[0] != "engine") {
+        fail reject("choose serve or engine")
+    }
+    c.engine = args[0] == "engine"
+    let i: u64 = 1
+    while i < args.len() {
+        let opt = args[i].clone()
+        i += 1
+        if opt == "--uncached" { c.uncached = true
+            continue }
+        if opt == "--sync" { c.pipeline = false
+            continue }
+        if opt == "--audit" { c.audit = true
+            continue }
+        if i >= args.len() { fail reject("missing value for $opt") }
+        let v = args[i].clone()
+        i += 1
+        match opt {
+            "--model" => c.model = v.clone()
+            "--name" => c.name = v.clone()
+            "--mode" => c.mode = v.clone()
+            "--port" => c.port = integer(v, 1, 65535)?
+            "--socket" => c.socket = v.clone()
+            "--lanes" => c.lanes = integer(v, 1, 16)?
+            "--batch" => c.batch = integer(v, 1, 64)?
+            "--threads" => c.threads = integer(v, 1, 32)?
+            "--ctx" => c.context = integer(v, 32, 131072)?
+            "--slots" => c.slots = integer(v, 1, 65536)?
+            "--window-us" => c.window_us = integer(v, 0, 10000)?
+            "--timeout-ms" => c.timeout_ms = integer(v, 1, 3600000)?
+            _ => fail reject("unknown option $opt")
+        }
+    }
+    if c.model.is_empty() { fail reject("--model FILE is required") }
+    if c.name.is_empty() || c.name.len() > 128 { fail reject("invalid model name") }
+    if c.batch > c.context { fail reject("batch exceeds context") }
+    if c.mode != "convoy" && c.mode != "interleaved" && c.mode != "llama" {
+        fail reject("--mode must be convoy, interleaved or llama")
+    }
+    if c.mode == "llama" && c.uncached { fail reject("mmap reference cannot honor --uncached") }
+    if c.audit && !c.engine { fail reject("--audit is restricted to offline engine runs") }
+    c
+}

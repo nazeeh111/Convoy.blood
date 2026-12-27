@@ -1,0 +1,62 @@
+{
+  "client": "ollama-python",
+  "api": [
+    "generate",
+    "chat"
+  ],
+  "transport": "inherited",
+  "streams": 16,
+  "answers": [
+    "Paris",
+    "five",
+    "salt",
+    "revert",
+    "blue",
+    "flour",
+    "cat",
+    "chip",
+    "water",
+    "chess",
+    "leaf",
+    "planet",
+    "bow",
+    "south",
+    "TLS",
+    "bee"
+  ],
+  "error_codes": [
+    400,
+    404
+  ],
+  "metrics": {
+    "mode": "convoy",
+    "started_ns": 14360610655833,
+    "elapsed_ns": 6447414750,
+    "accepted_tokens": 80,
+    "completed": 19,
+    "failures": 0,
+    "cancelled": 0,
+    "rejected": 2,
+    "peak_rss_bytes": 27115520,
+    "device_read_bytes": 3231748096,
+    "device_read_ops": 124260,
+    "process_disk_read_bytes": 2150400,
+    "expert_bytes": 18235392,
+    "cache_bytes": 98304,
+    "pread_calls": 1113,
+    "read_ns": 152387756,
+    "fetches": 371,
+    "hits": 2,
+    "rank_outputs": 1734,
+    "dispatches": 373,
+    "joined_during_read": 17,
+    "additional_lanes": 521,
+    "additional_lanes_on_miss": 521,
+    "decode_rank_outputs": 468,
+    "decode_misses": 259,
+    "decode_shared_reads": 108,
+    "decode_additional_lanes": 207,
+    "max_turn_gap": 16,
+    "max_first_dispatch_ns": 315156958
+  }
+}

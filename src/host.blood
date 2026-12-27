@@ -1,0 +1,35 @@
+namespace convoy
+
+// Each import accepts borrowed slices only for the duration of its call.
+// No C++ object may retain a pointer to a Blood-managed buffer.
+pub extern service Host {
+    fn open(file: [u8], lanes: u64, context: u64, batch: u64, threads: u64, reference: u64, uncached: u64) -> i32 = "cv_open"
+    fn close() = "cv_close"
+    fn info(which: u64) -> u64 = "cv_info"
+    fn matrix(layer: u64, part: u64, bytes: u64) -> u64 = "cv_matrix"
+    fn allocate(slots: u64, size: u64, pipeline: u64) -> i32 = "cv_allocate"
+    fn pread(slot: u64, dst: u64, offset: u64, size: u64) -> i64 = "cv_pread"
+    fn apply(slot: u64, layer: u64, expert: u64, jobs: [u64]) -> i32 = "cv_apply"
+    fn join() = "cv_join"
+    fn start(lane: u64, prompt: [u8], cap: u64) -> i32 = "cv_start"
+    fn state(lane: u64) -> i32 = "cv_state"
+    fn ids(lane: u64, mut dest: [u32]) -> u64 = "cv_ids"
+    fn resume(lane: u64) = "cv_resume"
+    fn sample(lane: u64) -> i32 = "cv_sample"
+    fn piece(id: i32, mut dest: [u8]) -> i32 = "cv_piece"
+    fn advance(lane: u64, id: i32) = "cv_advance"
+    fn abort(lane: u64) = "cv_abort"
+    fn listen(port: u64, path: [u8], engine: u64) -> i32 = "cv_listen"
+    fn take(mut dest: [u8], mut meta: [u64]) -> i64 = "cv_take"
+    fn emit(id: u64, status: u64, stream: u64, final: u64, body: [u8]) -> i32 = "cv_emit"
+    fn connected(id: u64) -> u64 = "cv_connected"
+    fn stopping() -> u64 = "cv_stopping"
+    fn shutdown() = "cv_shutdown"
+    fn epoch() -> u64 = "cv_epoch"
+    fn wait(before: u64, micros: u64) = "cv_wait"
+    fn now() -> u64 = "cv_now"
+    fn stamp(mut dest: [u8]) -> u64 = "cv_stamp"
+    fn device(ops: u64) -> i64 = "cv_device"
+    fn disk() -> i64 = "cv_disk"
+    fn peak() -> u64 = "cv_peak"
+}

@@ -1,0 +1,241 @@
+namespace convoy
+
+priv fn help() -> str {
+    """
+Convoy.blood • local greedy MoE inference
+
+  convoy serve  --model MODEL.gguf [--name convoy] [--port 11435]
+  convoy engine --model MODEL.gguf [--audit] < requests.jsonl
+
+Serve listens on 127.0.0.1. Use --socket PATH for a private Unix socket.
+Engine reads one /api/generate JSON body per line and numbers replies from 1.
+
+  --mode convoy|interleaved|llama   sharing, offload control, mmap reference
+  --lanes 4                         active requests, 1 through 16
+  --slots 8                         maximum resident expert groups
+  --ctx 2048                        private context tokens per lane
+  --batch 16                        prefill chunk, 1 through 64
+  --threads 1                       graph threads per lane
+  --window-us 100                   maximum intentional wait per router visit
+  --timeout-ms 120000               per-request deadline, checked between jobs
+  --uncached                        request Darwin F_NOCACHE on expert reads
+  --sync                            disable read and compute overlap
+  --audit                           engine only, include token IDs and routes
+"""
+}
+
+priv fn idle(sessions: Vec<Session>) -> Option<u64> {
+    for i in 0..sessions.len() {
+        if sessions[i].id == 0 { return .Some(i) }
+    }
+    .None
+}
+
+priv fn intake(mut sessions: Vec<Session>, mut metrics: Metrics, mut input: Vec<u8>, cfg: Config, b: Board, store: Loader, disk: i64) -> bool needs { Host } {
+    // Bound the admission work per turn so a stream of bad requests cannot
+    // starve accepted decodes. Engine input waits for a free lane.
+    for _ in 0..16u64 {
+        let free = idle(sessions)
+        if cfg.engine && free.is_none() { return false }
+        let meta: [u64; 3] = [0, 0, 0]
+        let cap = input.len()
+        let handle = Host.take(mut input.items.slice_mut(0, cap), mut meta)
+        if handle == 0 { return false }
+        if handle < 0 { return true }
+        let id = handle.to_u64()
+        let raw = input.view_of()[0..meta[1]]
+        if meta[0] == 5 {
+            let _ = Host.emit(id, 200, 0, 1, snapshot(metrics, b, store, disk))
+            continue
+        }
+        if meta[0] >= 3 {
+            catalog(id, meta[0], raw, cfg)
+            continue
+        }
+        let .Some(lane) = free else {
+            error(id, 503, "all lanes busy")
+            metrics.rejected += 1
+            continue
+        }
+        let start = try {
+            let req = request(raw, meta[0] == 2, cfg)?
+            begin(id, lane, meta[2], move req)?
+        }
+        match move start {
+            .Ok(s) => sessions[lane] = move s
+            .Err(e) => {
+                metrics.rejected += 1
+                error(id, e.status, e.reason)
+            }
+        }
+    }
+    false
+}
+
+priv fn retire(mut b: Board, mut sessions: Vec<Session>, i: u64) needs { Host } {
+    if b.pinned.is_some() {
+        Host.join()
+        b.pinned = .None
+    }
+    Host.abort(i)
+    b.rows[i] = Pending {}
+    sessions[i] = Session {}
+}
+
+priv fn capture(mut s: Session, i: u64, layer: u64, mut b: Board, mut decoding: Vec<bool>, store: Loader, audit: bool) -> bool needs { Host } {
+    let ids = Vec.filled<u32>(1024, 0)
+    let n = Host.ids(i, mut ids.items.slice_mut(0, 1024))
+    if !register(mut b, i, layer, ids.view_of()[0..n], store, Host.now()) { return false }
+    decoding[i] = s.tokens > 0
+    if audit {
+        s.routes.push(ids.slice(0, n))
+        s.layers.push(layer)
+    }
+    true
+}
+
+priv fn poll_lanes(mut sessions: Vec<Session>, mut b: Board, mut decoding: Vec<bool>, mut metrics: Metrics, store: Loader, cfg: Config) -> u64 needs { Host } {
+    let running: u64 = 0
+    for i in 0..sessions.len() {
+        let id = sessions[i].id
+        if id == 0 { continue }
+        if Host.connected(id) == 0 {
+            metrics.cancelled += 1
+            failed(sessions[i], 499, "disconnected")
+            retire(mut b, mut sessions, i)
+            continue
+        }
+        if Host.now() - sessions[i].began >= cfg.timeout_ms * 1000000 {
+            metrics.failures += 1
+            failed(sessions[i], 504, "inference deadline exceeded")
+            retire(mut b, mut sessions, i)
+            continue
+        }
+        if b.rows[i].left > 0 { continue }
+        let phase = Host.state(i)
+        if phase == 0 {
+            running += 1
+        } else if phase == -2 {
+            let end = accept(mut sessions[i], i, cfg.audit) catch {
+                Problem { reason, .. } => {
+                    metrics.failures += 1
+                    failed(sessions[i], 500, reason)
+                    retire(mut b, mut sessions, i)
+                    continue
+                }
+            }
+            if end {
+                metrics.completed += 1
+                metrics.accepted_tokens += sessions[i].tokens
+                sessions[i] = Session {}
+            } else {
+                running += 1
+            }
+        } else if phase > 0 && phase.to_u64() <= store.layers.len() {
+            if capture(mut sessions[i], i, phase.to_u64() - 1, mut b, mut decoding, store, cfg.audit) { continue }
+            failed(sessions[i], 500, "invalid model route")
+            metrics.failures += 1
+            retire(mut b, mut sessions, i)
+        } else {
+            failed(sessions[i], 500, "decoder failed")
+            metrics.failures += 1
+            retire(mut b, mut sessions, i)
+        }
+    }
+    running
+}
+
+// A graph cannot advance while a destination still points into its scratch
+// buffers. Only the issuing thread releases the barrier, after the final join.
+priv fn release_rows(mut b: Board) needs { Host } {
+    for i in 0..b.rows.len() {
+        if b.rows[i].started && b.rows[i].left == 0 {
+            if b.pinned.is_some() {
+                Host.join()
+                b.pinned = .None
+            }
+            b.rows[i] = Pending {}
+            Host.resume(i)
+        }
+    }
+}
+
+priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio } {
+    let sessions = Vec.filled(cfg.lanes, Session {})
+    let decoding = Vec.filled(cfg.lanes, false)
+    let board = Board { rows: Vec.filled(cfg.lanes, Pending {}) }
+    let input = Vec.filled<u8>(1048576, 0)
+    let share = cfg.mode == "convoy"
+    let device = Host.device(0)
+    let ops = Host.device(1)
+    let disk = Host.disk()
+    let m = Metrics { mode: cfg.mode.clone(), started_ns: Host.now(), device_read_bytes: device, device_read_ops: ops }
+    let eof = false
+    let fault = false
+    while Host.stopping() == 0 {
+        let epoch = Host.epoch()
+        if !eof { eof = intake(mut sessions, mut m, mut input, cfg, board, store, disk) }
+        let running = poll_lanes(mut sessions, mut board, mut decoding, mut m, store, cfg)
+        if choose(board, store, Host.now(), cfg.window_us * 1000, running, share) is .Some(next) {
+            if next.wait_ns > 0 {
+                Host.wait(epoch, (next.wait_ns + 999) / 1000)
+                continue
+            }
+            if !issue(mut board, next, mut store, mut sessions, mut decoding, cfg) {
+                fault = true
+                break
+            }
+            release_rows(mut board)
+        } else {
+            if eof && running == 0 { break }
+            if cfg.engine && !eof && idle(sessions).is_some() { continue }
+            Host.wait(epoch, 10000)
+        }
+    }
+    Host.join()
+    for i in 0..sessions.len() {
+        if sessions[i].id > 0 {
+            let message = if fault { "expert read or computation failed" } else { "server stopping" }
+            failed(sessions[i], 503, message)
+            retire(mut board, mut sessions, i)
+            m.failures += 1
+        }
+    }
+    std.sys.Stdio.eprintln(snapshot(m, board, store, disk))
+    if fault || (cfg.engine && (m.rejected > 0 || m.failures > 0)) { 1 } else { 0 }
+}
+
+priv fn run(cfg: Config) -> u8 needs { Host, std.sys.Stdio } fails { Problem } {
+    let count = Host.open(cfg.model, cfg.lanes, cfg.context, cfg.batch, cfg.threads, flag(cfg.mode == "llama"), flag(cfg.uncached))
+    defer Host.close()
+    if count <= 0 { fail reject("could not open model") }
+    let store = loader(count.to_u64(), cfg)?
+    defer Host.shutdown()
+    if Host.listen(cfg.port, cfg.socket, flag(cfg.engine)) != 0 {
+        fail reject("listener unavailable or invalid engine input")
+    }
+    if !cfg.engine {
+        let addr = if cfg.socket.is_empty() { "127.0.0.1:${cfg.port}" } else { cfg.socket.clone() }
+        std.sys.Stdio.eprintln("convoy ready on $addr • ${cfg.name} • ${cfg.lanes} lanes • ${store.slots.len()} slots")
+    }
+    serve(cfg, mut store)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Host } {
+        let args = std.os.args()
+        if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+            std.sys.Stdio.eprintln(help())
+            return 0
+        }
+        try {
+            let cfg = configure(args)?
+            run(cfg)?
+        } catch {
+            Problem { reason, .. } => {
+                std.sys.Stdio.eprintln("convoy: $reason")
+                2
+            }
+        }
+    }
+}

@@ -1,0 +1,194 @@
+namespace convoy
+
+pub struct Session {
+    pub id: u64 = 0
+    pub req: Request = Request {}
+    pub began: u64 = 0
+    pub first: u64 = 0
+    pub prompt_tokens: u64 = 0
+    pub tokens: u64 = 0
+    pub sent: bool = false
+    pub pieces: Vec<u8> = []
+    pub pending: str = ""
+    pub answer: str = ""
+    pub token_ids: Vec<i32> = []
+    pub routes: Vec<Vec<u32>> = []
+    pub layers: Vec<u64> = []
+}
+
+@derive(std.Json)
+pub struct Metrics {
+    pub mode: str
+    pub started_ns: u64
+    pub elapsed_ns: u64 = 0
+    pub accepted_tokens: u64 = 0
+    pub completed: u64 = 0
+    pub failures: u64 = 0
+    pub cancelled: u64 = 0
+    pub rejected: u64 = 0
+    pub peak_rss_bytes: u64 = 0
+    pub device_read_bytes: i64 = -1
+    pub device_read_ops: i64 = -1
+    pub process_disk_read_bytes: i64 = -1
+    pub expert_bytes: u64 = 0
+    pub cache_bytes: u64 = 0
+    pub pread_calls: u64 = 0
+    pub read_ns: u64 = 0
+    pub fetches: u64 = 0
+    pub hits: u64 = 0
+    pub rank_outputs: u64 = 0
+    pub dispatches: u64 = 0
+    pub joined_during_read: u64 = 0
+    pub additional_lanes: u64 = 0
+    pub additional_lanes_on_miss: u64 = 0
+    pub decode_rank_outputs: u64 = 0
+    pub decode_misses: u64 = 0
+    pub decode_shared_reads: u64 = 0
+    pub decode_additional_lanes: u64 = 0
+    pub max_turn_gap: u64 = 0
+    pub max_first_dispatch_ns: u64 = 0
+}
+
+priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str needs { Host } {
+    let report = m.clone()
+    report.elapsed_ns = Host.now() - m.started_ns
+    report.peak_rss_bytes = Host.peak()
+    let device = Host.device(0)
+    let ops = Host.device(1)
+    report.device_read_bytes = if m.device_read_bytes >= 0 && device >= m.device_read_bytes { device - m.device_read_bytes } else { -1 }
+    report.device_read_ops = if m.device_read_ops >= 0 && ops >= m.device_read_ops { ops - m.device_read_ops } else { -1 }
+    let disk = Host.disk()
+    if disk >= disk_start && disk_start >= 0 { report.process_disk_read_bytes = disk - disk_start }
+    report.expert_bytes = store.bytes
+    report.cache_bytes = store.stride * store.slots.len()
+    report.pread_calls = store.calls
+    report.read_ns = store.read_ns
+    report.fetches = store.misses
+    report.hits = store.hits
+    report.rank_outputs = b.visits
+    report.dispatches = b.launches
+    report.joined_during_read = b.arrivals
+    report.additional_lanes = b.together
+    report.additional_lanes_on_miss = b.same_read
+    report.decode_rank_outputs = b.decode_jobs
+    report.decode_misses = b.decode_misses
+    report.decode_shared_reads = b.decode_shared_reads
+    report.decode_additional_lanes = b.decode_together
+    report.max_turn_gap = b.max_gap
+    report.max_first_dispatch_ns = b.max_wait_ns
+    std.json.encode(report)
+}
+
+priv fn flush_text(mut s: Session, end: bool) -> Fragment {
+    let n = if end { s.pieces.len() } else { std.bytes.utf8_safe_prefix_len(s.pieces, s.pieces.len()) }
+    if n > 0 {
+        s.pending.push(std.text.from_utf8_lossy(s.pieces.view_of()[0..n]))
+        s.pieces = s.pieces.slice(n, s.pieces.len())
+    }
+    split_stop(mut s.pending, s.req.stop, end)
+}
+
+priv fn reply(mut s: Session, text: str) -> bool needs { Host } {
+    if text.is_empty() { return true }
+    if s.req.streaming {
+        let body = payload(s.req, text, false, "")
+        s.sent = true
+        return Host.emit(s.id, 200, 1, 0, body) == 0
+    }
+    s.answer.push(text)
+    s.answer.len() <= 1048576
+}
+
+priv fn finish(s: Session, reason: str, audit: bool) -> bool needs { Host } {
+    let now = Host.now()
+    let first = if s.first == 0 { now } else { s.first }
+    let extra = ",\"done_reason\":${std.json.encode(reason)},\"total_duration\":${now - s.began},\"load_duration\":0"
+    extra.push(",\"prompt_eval_count\":${s.prompt_tokens},\"prompt_eval_duration\":${first - s.began}")
+    extra.push(",\"eval_count\":${s.tokens},\"eval_duration\":${now - first}")
+    if audit {
+        extra.push(",\"token_ids\":${std.json.encode(s.token_ids)},\"layers\":${std.json.encode(s.layers)},\"routes\":${std.json.encode(s.routes)}")
+    }
+    let body = payload(s.req, s.answer, true, extra)
+    Host.emit(s.id, 200, flag(s.req.streaming), 1, body) == 0
+}
+
+priv fn failed(s: Session, code: u64, why: str) needs { Host } {
+    if s.sent {
+        let body = "{\"error\":${std.json.encode(why)}}"
+        let _ = Host.emit(s.id, 200, 1, 1, body)
+    } else {
+        error(s.id, code, why)
+    }
+}
+
+// Only target argmax tokens enter the count. The EOS decision is not a
+// generated content token. Assemble byte fallback pieces before UTF-8 output.
+priv fn accept(mut s: Session, lane: u64, audit: bool) -> bool needs { Host } fails { Problem } {
+    if s.first == 0 { s.first = Host.now() }
+    if s.prompt_tokens + s.tokens >= s.req.context {
+        if !finish(s, "length", audit) { fail reject("client disconnected") }
+        return true
+    }
+    let token = Host.sample(lane)
+    let end = token < 0
+    if !end {
+        let buf = Vec.filled<u8>(8192, 0)
+        let size = Host.piece(token, mut buf.items.slice_mut(0, 8192))
+        if size < 0 || size > 8192 { fail reject("invalid token piece") }
+        for i in 0..size.to_u64() { s.pieces.push(buf[i]) }
+        s.tokens += 1
+        if audit { s.token_ids.push(token) }
+    }
+    let limit = s.tokens >= s.req.limit || s.prompt_tokens + s.tokens >= s.req.context
+    let f = flush_text(mut s, end || limit)
+    if !reply(mut s, f.send) { fail reject("client disconnected or output limit exceeded") }
+    if end || limit || f.stopped {
+        let reason = if end || f.stopped { "stop" } else { "length" }
+        if !finish(s, reason, audit) { fail reject("client disconnected") }
+        return true
+    }
+    Host.advance(lane, token)
+    false
+}
+
+priv fn begin(id: u64, lane: u64, began: u64, move req: Request) -> Session needs { Host } fails { Problem } {
+    if req.prompt.is_empty() {
+        let warm = Session { id: id, began: began, req: move req }
+        if !finish(warm, "load", false) { fail reject("client disconnected") }
+        return Session {}
+    }
+    let count = Host.start(lane, req.prompt, req.context)
+    if count <= 0 { fail reject("invalid prompt or context exceeded") }
+    Session { id: id, req: move req, began: began, prompt_tokens: count.to_u64() }
+}
+
+priv fn show_name(raw: [u8], cfg: Config) -> str fails { Problem, std.json.Bad } {
+    let doc = std.json.Cursor.new(raw)
+    let .Some(c) = doc.next_doc()? else { fail reject("empty JSON request") }
+    if !doc.at_end() { fail reject("trailing JSON data") }
+    fields(c, ["model", "verbose"])?
+    model_name(c, cfg)?
+}
+
+priv fn catalog(id: u64, endpoint: u64, raw: [u8], cfg: Config) needs { Host } {
+    let family = match Host.info(3) { 1 => "qwen3moe", 2 => "olmoe", _ => "llama" }
+    let details = "{\"format\":\"gguf\",\"family\":\"$family\",\"families\":[\"$family\"]}"
+    let name = std.json.encode(cfg.name)
+    if endpoint == 3 {
+        let body = "{\"models\":[{\"name\":$name,\"model\":$name,\"size\":${Host.info(0)},\"details\":$details}]}"
+        let _ = Host.emit(id, 200, 0, 1, body)
+    } else {
+        let _ = show_name(raw, cfg) catch {
+            Problem { reason, status } => {
+                error(id, status, reason)
+                return
+            }
+            std.json.Bad { .. } => {
+                error(id, 400, "invalid JSON request")
+                return
+            }
+        }
+        let body = "{\"details\":$details,\"capabilities\":[\"completion\"],\"model_info\":{\"general.architecture\":\"$family\",\"$family.context_length\":${cfg.context}}}"
+        let _ = Host.emit(id, 200, 0, 1, body)
+    }
+}

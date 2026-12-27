@@ -1,0 +1,15 @@
+{
+  "source": "7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa",
+  "model": "76dec6251c0e5c71d43baa9d44c10bbf0e9938983e1fa0cd532721aaaed201d5",
+  "bytes": 1003071104,
+  "allocated_bytes": 1009631232,
+  "expert_bytes": 639959040,
+  "experts": 4,
+  "used": 2,
+  "seed": 35681,
+  "layers": 28,
+  "numpy": "2.5.5",
+  "llama_cpp": "aa16847d7c49c1094d076dc8e1cdd2413b485a98",
+  "physical_ram": 34359738368,
+  "provenance": "generated capacity test, no sparse fine tuning"
+}

@@ -1,0 +1,42 @@
+# Why share an expert read?
+
+A router selects *K* experts per token and layer. Two prompts can have unrelated tokens, KV caches, outputs and router probabilities yet require the same immutable `(model, layer, expert)` weights. That is the only equivalence Convoy uses.
+
+## Relevant work and design choices
+
+* [FlashMoE](https://arxiv.org/abs/2601.17063) studies SSD traffic through expert cache replacement. The [Transformers expert-streaming implementation](https://huggingface.co/blog/moe-expert-streaming) also treats weight residency as a first-class resource. Convoy holds the replacement policy fixed across its two offload arms so a better eviction algorithm cannot masquerade as cross-request sharing.
+* [Bevy, Yu et al., revision 2](https://arxiv.org/html/2611.04794v2) lets ready requests run ahead as other requests wait for weights, then groups requests and gives priority to laggards. It is the closest comparison here. Convoy's unit of joint execution is one already selected expert, even if that expert has different top-k ranks for the waiting requests. The interleaved control shares the cache, allows independent progress and overlaps one compute with the next transfer when pipelining is enabled. It issues one request's work per dispatch. It is an ablation, not a reproduction of Bevy's GPU system or its scheduling results.
+* [Expert-aware batching](https://github.com/aeilot/expert-aware-batching) also studies the union of selected experts across requests. The CPU replay below deliberately includes a global cache and misaligned layers. Counting overlaps without a realistic control overstates the benefit.
+* [Exact speculative decoding](https://arxiv.org/abs/2211.17192) verifies proposals against a target. For an offloaded MoE, a rejected branch can still require its own expert reads. [SpecFit](https://arxiv.org/abs/2610.15417) treats transfer cost as a reason to choose the verification subtree carefully. [MoE-Spec](https://arxiv.org/abs/2602.16052) budgets experts during verification. Convoy has no draft model, router prediction, expert substitution or pruning. Every decoded token comes from the original target's greedy decision. Speculation is a research comparison. There is no claim of a speculative decoding speedup.
+* The [llama.cpp MoE cache](https://github.com/ggml-org/llama.cpp/blob/master/docs/moe-cache.md) addresses CPU/GPU placement. A page-cache hit, a resident CPU slot, a shared device transfer and an avoided SSD operation are different events. This study records them separately where observable.
+
+## Replay before native expert execution
+
+The first CPU replay used route traces from two independent collection efforts. No model was invoked by the replay. Exact upstream revisions, input SHA-256s, request order, available decode lengths and dimensions are in [sources.json](../results/trace/sources.json).
+
+| Source | Requests | Layers | Routing | Suffix per request |
+| --- | ---: | ---: | ---: | ---: |
+| [OLMoE-1B-7B-0924](https://github.com/yodablocks/moe-expert-locality/tree/f5e051748a6c5d60f72d6ebc33695b3ce88e8e53) | 36 code, math and chat prompts | 16 | 8 of 64 | 32 generated steps |
+| [Granite 3.1 1B-A400M Instruct](https://github.com/dutch1710/moe-cache-lab/tree/33c4a17374c381b271c17f7f1ad92eaeb50708cc) | 12 distinct prompts, first repetition only | 24 | 8 of 32 | 12 generated steps |
+
+Drop all prompt steps and four early generated steps. Never duplicate a request to reach a larger batch. At each concurrency take disjoint complete groups in the recorded order and drop the incomplete tail. Aligned replay presents the same decode step and layer for each request. Skew replay offsets each request by `(5 × index) mod layers` waves, then drains the entire trace. The sequences and counts of requested keys per agent are unchanged. These are generated-token selections after distinct prompts. Textual divergence at every position is not assumed.
+
+For the ready set at one wave, let D count all demanded ranks and U count distinct layer/expert keys. With no retained slots, the largest possible saving **within those waves** is `1 − ΣU / ΣD`. This is conditional on alignment and equal-size weights. It is not a universal upper bound on a scheduler allowed to rearrange time. With a cache compare two LRU traversals, one visiting all ranks in request order and one retaining the first occurrence of each key per wave. The offline floor knows the next use of every key, consumes resident hits first, and allows bypass. Keeping the earliest future uses is optimal in this simplified model by the usual exchange argument. It ignores deadlines, compute, prefetch opportunities, unequal byte sizes, read amplification and per-request completion times.
+
+### Aligned CPU results
+
+Ratios pool counts across complete groups. Each percentage after the cold column uses *interleaved LRU misses* at that capacity as its own denominator.
+
+| Dataset | Agents | Cold union saving | Extra with 8 slots | Offline ceiling, 8 slots | Extra with 64 slots |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OLMoE | 1 | 0% | 0% | 6.04% | 0% |
+| OLMoE | 4 | 24.34% | 18.48% | 20.11% | 0% |
+| OLMoE | 8 | 43.35% | 37.09% | 37.93% | 0% |
+| OLMoE | 16 | 62.20% | 57.36% | 57.79% | 0% |
+| Granite | 4 | 42.91% | 26.05% | 27.29% | 0% |
+| Granite | 8 | 62.34% | 46.33% | 47.01% | 0% |
+| Granite | 12 | 71.77% | 61.39% | 61.83% | 0% |
+
+64 slots can cover every key within one aligned layer on these models. A large cold-union saving therefore coexists with **zero extra fetch reduction** over the shared LRU. The fixed skew case largely removes same-layer coincidence. A scheduler that waits for distant future routes risks spending latency for no realized gain. These findings justified a short, bounded opportunity for reuse, rank-preserving grouped execution and a separate interleaved baseline. They did not justify an approximate router or a custom GPU path.
+
+Run `python3 bench/replay.py` with NumPy installed. The script downloads only pinned public trace files, verifies them before parsing, and emits [all wave counts](../results/trace/waves.csv). No network is needed once `.local/traces` contains the matching files. The live engine has independent, asynchronous frontiers and uses cache hits first within a chosen request. These replay policies estimate an opportunity, not event-for-event live execution.

@@ -1,0 +1,188 @@
+namespace convoy
+
+pub struct Request {
+    pub name: str = ""
+    pub chat: bool = false
+    pub streaming: bool = true
+    pub prompt: str = ""
+    pub limit: u64 = 128
+    pub context: u64 = 0
+    pub stop: Vec<str> = []
+}
+
+priv fn fields(c: std.json.Cursor, allowed: Vec<str>) fails { Problem, std.json.Bad } {
+    let seen: Vec<str> = []
+    let obj = c
+    while obj.next_field()? is .Some(f) {
+        let k = f.key_str()?
+        if seen.contains(k) { fail reject("duplicate field") }
+        if k.len() > 64 || !allowed.contains(k) { fail reject("unsupported request field") }
+        seen.push(k.clone())
+    }
+}
+
+priv fn empty_list(c: std.json.Cursor, key: str) fails { Problem, std.json.Bad } {
+    if c.opt_field(key)? is .Some(v) {
+        let a = v
+        if a.next_elem()?.is_some() { fail reject("$key is unsupported") }
+    }
+}
+
+priv fn model_name(c: std.json.Cursor, cfg: Config) -> str fails { Problem, std.json.Bad } {
+    let name = c.str_or("model", "")?
+    if name.is_empty() { fail reject("model is required") }
+    if name != cfg.name && name != "${cfg.name}:latest" {
+        fail Problem { status: 404, reason: "unknown model" }
+    }
+    name
+}
+
+priv fn options(mut r: Request, c: std.json.Cursor) fails { Problem, std.json.Bad } {
+    fields(c, ["temperature", "num_predict", "stop", "seed", "num_ctx", "repeat_penalty", "top_k"])?
+    if c.f64_or("temperature", 0.0)? != 0.0 || c.f64_or("repeat_penalty", 1.0)? != 1.0 || c.i64_or("top_k", 1)? != 1 {
+        fail reject("only unpenalized greedy decoding is supported")
+    }
+    if c.opt_i64("seed")? is .Some(_) {
+        // Greedy decoding does not consume random numbers.
+    }
+    let cap = c.u64_or("num_ctx", r.context)?
+    if cap == 0 || cap > r.context { fail reject("num_ctx exceeds this server's context or is zero") }
+    r.context = cap
+    let count = c.i64_or("num_predict", 128)?
+    if count < -2 || count == 0 { fail reject("num_predict must be positive, -1 or -2") }
+    r.limit = if count < 0 { cap } else { std.num.min(count.to_u64(), cap) }
+    if c.opt_field("stop")? is .Some(a) {
+        let items = a
+        while items.next_elem()? is .Some(item) {
+            let s = item.as_str()?
+            if s.is_empty() || s.len() > 1024 || r.stop.len() >= 16 {
+                fail reject("expected at most 16 nonempty stop strings up to 1024 bytes each")
+            }
+            r.stop.push(move s)
+        }
+    }
+}
+
+// Bare completions preserve the caller's exact bytes. ChatML is explicit,
+// with no implicit hidden system instruction and no shared prefix state.
+priv fn turn(mut prompt: str, role: str, body: str) fails { Problem } {
+    if role != "user" && role != "assistant" && role != "system" { fail reject("unsupported role") }
+    prompt.push("<|im_start|>$role\n$body<|im_end|>\n")
+}
+
+priv fn messages(c: std.json.Cursor) -> str fails { Problem, std.json.Bad } {
+    let result = ""
+    let items = c
+    let count: u64 = 0
+    while items.next_elem()? is .Some(item) {
+        fields(item, ["role", "content", "images", "tool_calls"])?
+        empty_list(item, "images")?
+        empty_list(item, "tool_calls")?
+        turn(mut result, item.field("role")?.as_str()?, item.field("content")?.as_str()?)?
+        count += 1
+        if count > 512 { fail reject("too many messages") }
+    }
+    if count != 0 { result.push("<|im_start|>assistant\n") }
+    result
+}
+
+priv fn parse_request(body: [u8], chat: bool, cfg: Config) -> Request fails { Problem, std.json.Bad } {
+    let doc = std.json.Cursor.new(body)
+    let .Some(c) = doc.next_doc()? else { fail reject("empty JSON request") }
+    if !doc.at_end() { fail reject("trailing JSON data") }
+    let keys: Vec<str> = ["model", "stream", "options", "keep_alive", "format", "think", "logprobs"]
+    if chat {
+        keys.push("messages")
+        keys.push("tools")
+    } else {
+        keys.push("prompt")
+        keys.push("system")
+        keys.push("raw")
+        keys.push("images")
+    }
+    fields(c, keys)?
+    let name = model_name(c, cfg)?
+    let r = Request { name: move name, chat: chat, streaming: c.bool_or("stream", true)?, context: cfg.context }
+    if c.bool_or("think", false)? || c.bool_or("logprobs", false)? || c.str_or("format", "")? != "" {
+        fail reject("thinking control, logprobs and constrained decoding are unsupported")
+    }
+    if c.opt_field("keep_alive")? is .Some(keep) {
+        if !(keep.kind()? is .Number | .Str) { fail reject("invalid keep_alive") }
+        if keep.kind()? is .Number && keep.as_f64()? == 0.0 { fail reject("unloading is unsupported") }
+        if keep.kind()? is .Str && (keep.as_str()? == "0" || keep.as_str()? == "0s") {
+            fail reject("unloading is unsupported")
+        }
+    }
+    if c.opt_field("options")? is .Some(opts) { options(mut r, opts)? }
+    if chat {
+        empty_list(c, "tools")?
+        r.prompt = messages(c.field("messages")?)?
+    } else {
+        empty_list(c, "images")?
+        let prompt = c.str_or("prompt", "")?
+        let system = c.str_or("system", "")?
+        if c.bool_or("raw", false)? {
+            if !system.is_empty() { fail reject("raw cannot include system") }
+            r.prompt = move prompt
+        } else if !prompt.is_empty() || !system.is_empty() {
+            if !system.is_empty() { turn(mut r.prompt, "system", system)? }
+            turn(mut r.prompt, "user", prompt)?
+            r.prompt.push("<|im_start|>assistant\n")
+        }
+    }
+    r
+}
+
+priv fn request(body: [u8], chat: bool, cfg: Config) -> Request fails { Problem } {
+    parse_request(body, chat, cfg) catch {
+        std.json.Bad { at, .. } => fail reject("invalid JSON at byte $at")
+        Problem { status, reason } => fail Problem { status: status, reason: reason }
+    }
+}
+
+// Do not emit a stop prefix until no following token can complete the match.
+pub struct Fragment {
+    pub send: str
+    pub stopped: bool
+}
+
+priv fn split_stop(mut pending: str, stops: Vec<str>, end: bool) -> Fragment {
+    let cut = pending.len()
+    let hold: u64 = 0
+    for stop in stops {
+        let at = pending.find(stop) ?? pending.len()
+        cut = std.num.min(cut, at)
+        if !end {
+            let n = std.num.min(stop.len() - 1, pending.len())
+            while n > hold {
+                if stop.is_char_boundary(n) && pending.ends_with(stop[0..n]) {
+                    hold = n
+                    break
+                }
+                n -= 1
+            }
+        }
+    }
+    let stopped = cut < pending.len()
+    let count = if stopped { cut } else { pending.len() - hold }
+    let text = pending[0..count].clone()
+    if stopped { pending = "" } else { pending = pending[count..].clone() }
+    Fragment { send: move text, stopped: stopped }
+}
+
+priv fn timestamp() -> str needs { Host } {
+    let dst = Vec.filled<u8>(40, 0)
+    let n = Host.stamp(mut dst.items.slice_mut(0, 40))
+    std.text.from_utf8_lossy(dst.view_of()[0..n])
+}
+
+priv fn error(id: u64, code: u64, reason: str) needs { Host } {
+    let body = "{\"error\":${std.json.encode(reason)}}"
+    let _ = Host.emit(id, code, 0, 1, body)
+}
+
+priv fn payload(r: Request, content: str, final: bool, extra: str) -> str needs { Host } {
+    let value = std.json.encode(content)
+    let data = if r.chat { "\"message\":{\"role\":\"assistant\",\"content\":$value}" } else { "\"response\":$value" }
+    "{\"model\":${std.json.encode(r.name)},\"created_at\":\"${timestamp()}\",$data,\"done\":$final$extra}"
+}
