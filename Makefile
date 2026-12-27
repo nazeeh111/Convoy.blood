@@ -15,7 +15,7 @@ export LD_LIBRARY_PATH := $(CURDIR)/build/lib:$(LD_LIBRARY_PATH)
 export DYLD_LIBRARY_PATH := $(CURDIR)/build/lib:$(DYLD_LIBRARY_PATH)
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients audit bench
+.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench
 all: blood
 
 setup:
@@ -56,6 +56,10 @@ listen:
 
 clients:
 	$(PYTHON) tests/clients.py
+
+js-clients: example
+	$(PYTHON) tools/js_client.py
+	$(PYTHON) tests/javascript.py
 
 replay:
 	$(PYTHON) bench/replay.py

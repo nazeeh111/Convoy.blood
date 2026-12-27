@@ -23,6 +23,15 @@ With the locally generated Cues fixture these should print `Paris` and `salt`. R
 
 [The recorded integration test](../results/client.json) used unmodified [ollama-python 0.6.5](https://github.com/ollama/ollama-python/tree/v0.6.5) with HTTPX 0.28.1. Local socket binding was denied here. The default integration test supplies preconnected Unix socket pairs via HTTPX's transport interface. It exercises the real HTTP parser, responses, chunk framing, SDK parsing and error conversion. It omits DNS, TCP connection establishment, and the OS listen and accept calls. There is no claim of a tested `ollama run` CLI session.
 
+The [JavaScript integration](../results/javascript.json) used [ollama-js v0.6.3](https://github.com/ollama/ollama-js/tree/a667d4d651db01489ab6dfcd9537ef34c940cfd1) on Node 24.14.0. Its public fetch option connects the same unmodified client to four preconnected HTTP channels. The test checks simultaneous chat and generation streams, non-streaming replies, stop text, a token limit, model listing and a missing model. Run `make js-clients` with Node 24 and TypeScript 7 on PATH. The setup compiles the verified upstream source without installing global packages. Use `python3 tests/javascript.py --host http://127.0.0.1:11435` for the standard fetch path with a live four-lane Cues server.
+
+| Client | Streamed chat | Streamed generate | Non-streaming | Error responses | Connection tested |
+| --- | --- | --- | --- | --- | --- |
+| ollama-python 0.6.5 | Yes | Yes | Both endpoints | 400, 404 | HTTPX with inherited sockets |
+| ollama-js 0.6.3 | Yes | Yes | Both endpoints | 404 | Fetch option with inherited sockets |
+| Ollama CLI | Untested | Untested | Untested | Untested | No CLI claim |
+
+
 ## Endpoints
 
 | Request | Support | Behavior |
