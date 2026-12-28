@@ -1,6 +1,6 @@
 // Independent engine harness. Link to a clean, unmodified libllama.
-// Standard input contains one raw single-line prompt per task. A route
-// audit may opt into hex lines to preserve newlines and exact UTF-8 bytes.
+// Standard input contains one raw single-line prompt per task. Opt into
+// hex lines to transport multiline prompts before the timing boundary.
 #include "llama.h"
 #include "../native/counters.hpp"
 #include <algorithm>
@@ -86,7 +86,6 @@ std::string decode_line(const std::string & line) {
 int main(int argc,char ** argv) try {
     const bool hex=argc==9 && std::string(argv[8])=="--hex-prompts";
     require(argc==8 || hex,"llama-batch MODEL AGENTS THREADS BATCH CONTEXT LIMIT UNIFIED [--hex-prompts]");
-    require(!hex || std::getenv("CONVOY_TRACE_ROUTES"),"hex prompts require a route audit");
     int n=std::stoi(argv[2]), threads=std::stoi(argv[3]), batch=std::stoi(argv[4]),
         ctx=std::stoi(argv[5]), limit=std::stoi(argv[6]), unified=std::stoi(argv[7]);
     require(n>=1 && n<=16 && threads>0 && threads<=64 && batch>=n && batch<=8192 &&

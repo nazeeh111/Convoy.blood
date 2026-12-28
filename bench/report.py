@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 import statistics
 
+import chat_workload
 from fixtures import F32, Q4, checkpoint
 from measure import args_for, candidates, digest, p95, result, settings, verify
 
@@ -29,6 +30,8 @@ def check_run(path, *, calibration=False):
     """Rebuild the advertised rates from the raw, per-request observations."""
     receipt = json.loads(path.with_suffix(".manifest.json").read_text())
     model=checkpoint(receipt["model"])
+    chat=bool(receipt.get("chat"))
+    if chat:require(receipt.get("range_tuning") and len(receipt["chat"])==64,"unexpected chat manifest")
     if model==Q4:
         require(receipt.get("range_tuning") and receipt.get("converter"),"incomplete quantized receipt")
     require(receipt["workload"] == digest(ROOT/"examples/cues.json"), "workload changed")
@@ -46,13 +49,14 @@ def check_run(path, *, calibration=False):
         require(sorted(ids) == (list(range(24,32)) if calibration else list(range(len(ids)))),
                 "unexpected evaluation partition")
         if receipt.get("range_tuning"):
-            require(key in candidates(mode,True),"unscheduled tuning candidate")
-            argv=args_for(mode,n,settings(mode,key),model.label,receipt["uncached"])
+            require(key in candidates(mode,True,chat=chat),"unscheduled tuning candidate")
+            argv=args_for(mode,n,settings(mode,key),model.label,receipt["uncached"],chat=chat,scope=scope)
             if scope=="server" and mode in ("convoy","interleaved"):argv[1]="serve"
             require(row["cmd"]==list(map(str,argv)), "wrong invocation")
         stats = row["stats"]
         samples = row["samples"]
-        verify(ids,samples)
+        verify(ids,samples,chat=chat)
+        if chat:chat_workload.verify_stats(scope,mode,n,stats,samples,row["cmd"])
         require(len(ids) == stats["completed"] >= n, "missing completed task")
         require(sum(s["tokens"] for s in samples) == stats["accepted_tokens"], "token total changed")
         require(not any(stats.get(k,0) for k in ("failures","cancelled","rejected")), "failed task")
@@ -108,7 +112,7 @@ def pooled(rows):
     idle_ops = [r["device_ops"] for r in idle]
     background = (sum(idle_ops)*1e9/sum(r["duration_ns"] for r in idle)
                   if all(x is not None and x>=0 for x in idle_ops) else None)
-    return dict(agents=n,mode=mode,tuning=next(iter(keys)),trials=len(rows),
+    cell=dict(agents=n,mode=mode,tuning=next(iter(keys)),trials=len(rows),
                 completed=len(requests),accepted_tokens=tokens,seconds=seconds,
                 tasks_per_hour=len(requests)*3600/seconds,
                 p95_ms=p95([s["elapsed_ns"] for s in requests])/1e6,
@@ -125,6 +129,14 @@ def pooled(rows):
                 idle_device_ops_per_sec=background,
                 slowest_trial_tasks_per_hour=min(r["tasks_per_hour"] for r in rows),
                 fastest_trial_tasks_per_hour=max(r["tasks_per_hour"] for r in rows))
+    if any("cached" in s for s in requests):
+        cell.update(prompt_tokens=sum(s["prefill"] for s in requests),
+                    cached_prompt_tokens=sum(s["cached"] for s in requests),
+                    reported_eval_count=sum(s["reported_eval"] for s in requests),
+                    peak_active_requests=max((s.get("peak_active_requests",0) for s in data),default=0) or None,
+                    max_decoders_on_miss=max((s.get("max_decoders_on_miss",0) for s in data),default=0)
+                        if mode in ("convoy","interleaved") else None)
+    return cell
 
 
 def aggregate(rows, *, require_all=True):
@@ -174,6 +186,23 @@ def markdown(cells,receipt):
            "The 100 ms pre-run observations in the CSVs measure background traffic. "
            "Unrelated reads can overwhelm these short trials. The process byte counter and logical "
            "expert fetches answer separate questions. A dash means unavailable or inapplicable.",""]
+    if receipt.get("chat"):
+        lines[0]="# Cues chat on CPU"
+        lines.extend(["Each server received one user message per request. Convoy and Ollama used "
+                      "`/api/chat`. The llama.cpp server used `/v1/chat/completions`. The direct engines "
+                      "received matching, already formatted ChatML. The [study design](../../docs/chat-benchmark.md) "
+                      "explains timing, EOS accounting, prompt caching and the tuning grid.","",
+                      "The following counts pool all server concurrency levels. The accepted token denominator "
+                      "excludes EOS. The two upstream servers include EOS in their own evaluation counts. "
+                      "Prefix reuse concerns prompt tokens. A shared expert load concerns immutable weights.","",
+                      "| Server | Input tokens | Cached input tokens | Reported output count | Accepted tokens |",
+                      "| --- | ---: | ---: | ---: | ---: |"])
+        for mode in BACKENDS["server"]:
+            matching=[r for r in cells["server"] if r["mode"]==mode]
+            if not matching:continue
+            keys=("prompt_tokens","cached_prompt_tokens","reported_eval_count","accepted_tokens")
+            lines.append("| "+mode+" | "+" | ".join(f"{sum(c[k] for c in matching):,}" for k in keys)+" |")
+        lines.append("")
     if receipt.get("range_tuning"):
         lines.extend([f"Each offload arm used four {model.stride/1024:g} KiB expert slots. Calibration chose settings for "
                       "each scope separately on eight other prompts at one and eight agents. "
@@ -256,14 +285,14 @@ def files(path,tuning=None,partial=False,also=None):
         cal,training=check_run(tuning,calibration=True)
         for field in ("model","workload","cpu","system","os_version","mem_bytes","device",
                       "binaries","uncached","harness","wire","sampling","ollama","range_tuning",
-                      "reserve_gib","min_free_percent","converter"):
+                      "reserve_gib","min_free_percent","converter","chat"):
             require(receipt.get(field)==cal.get(field),f"calibration differs on {field}")
         scores=defaultdict(list)
         for r in training:
             scores[r["scope"],r["mode"],r["tuning"]].append(r["tasks_per_hour"])
         if receipt.get("range_tuning"):
             expected={(scope,mode,key) for scope,mode in {(r["scope"],r["mode"]) for r in rows}
-                      for key in candidates(mode,True)}
+                      for key in candidates(mode,True,chat=bool(receipt.get("chat")))}
             require(set(scores)==expected,"missing or extra calibration candidate")
             groups=defaultdict(set)
             for r in training:

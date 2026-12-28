@@ -148,7 +148,7 @@ def main():
     if sys.version_info<(3,11):raise SystemExit("Use Python 3.11 or newer")
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout",
-                   "storage","capacity","capacity_runner","benchmark","evidence",
+                   "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
                    "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]

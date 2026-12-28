@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 
+import chat_workload
 from wire import server
 from sampling import measure_http
 from fixtures import F32, digest, fixture
@@ -77,6 +78,10 @@ def guard(folder,gib,percent):
 
 
 def settings(mode, key):
+    if key.endswith("-b64") and mode in ("convoy","interleaved"):
+        return dict(settings(mode,key.removesuffix("-b64")),batch=64)
+    if key.endswith("-reuse") and mode=="llama-server":
+        return dict(settings(mode,key.removesuffix("-reuse")),reuse=True)
     if mode=="ollama": return {"threads":int(key)}
     if mode in ("llama-batch","llama-server"):
         return {"threads":int(key.split("-")[0]),"unified":key.endswith("-unified"),"batch":128}
@@ -90,7 +95,20 @@ def settings(mode, key):
             "window":int(parts[1]),"sync":parts[2]=="sync","policy":policy}
 
 
-def args_for(mode,n,params,model,uncached):
+def args_for(mode,n,params,model,uncached,*,chat=False,scope=None):
+    cmd=base_args(mode,n,params,model,uncached)
+    if not chat:return cmd
+    if scope not in ("engine","server"):raise ValueError("chat requires a scope")
+    if mode=="llama-batch":cmd.append("--hex-prompts")
+    if mode=="llama-server":
+        cmd.extend(["--chat-template","chatml"])
+        if params.get("reuse"):cmd[cmd.index("--no-cache-prompt")]="--cache-prompt"
+    if mode in ("convoy","interleaved") and scope=="server":
+        cmd.extend(["--chat-template","model"])
+    return cmd
+
+
+def base_args(mode,n,params,model,uncached):
     if mode=="ollama": return ["build/ollama-fd",model,params["threads"]]
     if mode=="llama-batch":
         return ["build/llama-batch",model,n,params["threads"],params["batch"],CTXT,LIMIT,int(params["unified"])]
@@ -115,20 +133,28 @@ def request(cue,stream):
                 options={"temperature":0,"num_predict":LIMIT,"repeat_penalty":1.0})
 
 
-def verify(task_ids, samples):
+def verify(task_ids, samples,*,chat=False):
     if sorted(task_ids)!=sorted(s["task"] for s in samples):
         raise ValueError("dropped, duplicated or unexpected task")
     for s in samples:
         cue,target=INPUTS[s["task"]]
-        if s["text"]!=target or s["tokens"]!=len(target.encode()) or s["prefill"]!=len(cue.encode())+1:
+        prompt_tokens=chat_workload.length(cue) if chat else len(cue.encode())+1
+        if s["text"]!=target or s["tokens"]!=len(target.encode()) or s["prefill"]!=prompt_tokens:
             raise ValueError((cue,s))
         if s["elapsed_ns"]<=0 or s["first_ns"]<0 or s["first_ns"]>s["elapsed_ns"]:
             raise ValueError("invalid latency")
 
 
-def engine(cmd,task_ids):
+def engine(cmd,task_ids,*,chat=False):
     batched=cmd[0].endswith("llama-batch")
-    rows=[INPUTS[i][0]+":" if batched else json.dumps(request(INPUTS[i][0],False)) for i in task_ids]
+    rows=[]
+    for i in task_ids:
+        cue=INPUTS[i][0]
+        prompt=chat_workload.render(cue) if chat else cue+":"
+        if batched:
+            rows.append(prompt.encode().hex() if chat else prompt)
+        else:
+            rows.append(json.dumps(dict(request(cue,False),prompt=prompt)))
     p=subprocess.run(list(map(str,cmd)),input="\n".join(rows)+"\n",text=True,capture_output=True,timeout=900)
     if p.returncode:
         raise RuntimeError((cmd,p.returncode,p.stdout[-1200:],p.stderr[-1600:]))
@@ -148,7 +174,9 @@ def engine(cmd,task_ids):
             tokens=body["eval_count"]
         samples.append(dict(task=task_ids[row["id"]-1],text=text,tokens=tokens,prefill=body["prompt_eval_count"],
                             elapsed_ns=body["total_duration"],first_ns=body["prompt_eval_duration"]))
-    verify(task_ids,samples)
+    if chat:
+        for sample in samples:sample.update(cached=0,reported_eval=sample["tokens"])
+    verify(task_ids,samples,chat=chat)
     if stats["completed"]!=len(task_ids) or stats["accepted_tokens"]!=sum(s["tokens"] for s in samples):
         raise ValueError("count mismatch")
     return samples,stats
@@ -194,7 +222,7 @@ def stream(c,cue,kind):
     return dict(text=text,tokens=len(text.encode()),prefill=prefill,first_ns=first-start,elapsed_ns=end-start)
 
 
-def exercise(channels,task_ids,kind):
+def exercise(channels,task_ids,kind,*,chat=False,reuse=False):
     # Closed-loop, work-conserving refill. No artificial barrier between waves.
     n=len(channels)
     todo=iter(task_ids[n:])
@@ -208,7 +236,10 @@ def exercise(channels,task_ids,kind):
         rows=[]
         gate.wait(timeout=60)
         while k is not None:
-            sample=stream(c,INPUTS[k][0],kind)
+            if chat:
+                sample=chat_workload.stream(c,INPUTS[k][0],kind,LIMIT,reuse)
+            else:
+                sample=stream(c,INPUTS[k][0],kind)
             rows.append(dict(task=k,**sample))
             with lock: k=next(todo,None)
         return rows,time.perf_counter_ns()
@@ -216,11 +247,11 @@ def exercise(channels,task_ids,kind):
         results=list(pool.map(run,range(n)))
     duration=max(t for _,t in results)-start[0]
     samples=[s for rows,_ in results for s in rows]
-    verify(task_ids,samples)
+    verify(task_ids,samples,chat=chat)
     return samples,duration
 
 
-def http(cmd,task_ids,mode,n,counters,*,model_sha=MODEL_SHA,store=None):
+def http(cmd,task_ids,mode,n,counters,*,model_sha=MODEL_SHA,store=None,chat=False):
     runner=mode=="ollama"
     if runner:
         from ollama_fd import ollama
@@ -232,9 +263,10 @@ def http(cmd,task_ids,mode,n,counters,*,model_sha=MODEL_SHA,store=None):
         if mode!="llama-server": cmd[1]="serve"
         service=server(cmd,n,service=mode=="llama-server")
     with service as (channels,ctrl,p):
+        if chat:chat_workload.probe(ctrl,mode)
         # Count the server and any child runner after loading, excluding the client.
         with measure_http(p,counters,runner) as observed:
-            samples,duration=exercise(channels,task_ids,mode)
+            samples,duration=exercise(channels,task_ids,mode,chat=chat,reuse="--cache-prompt" in cmd)
         stats={}
         if mode in ("convoy","interleaved"):
             stats=ctrl.json("/metrics")
@@ -272,12 +304,26 @@ def calibrated(path):
     receipt=json.loads(path.with_suffix(".manifest.json").read_text())
     rows=[json.loads(line) for line in path.read_text().splitlines()]
     if not rows or len(rows)!=len(receipt["plan"]):raise ValueError("incomplete tuning run")
+    if receipt.get("chat"):
+        # Validate the entire candidate grid before choosing a winner.
+        groups={}
+        for scope,mode,n,key,rep,ids in receipt["plan"]:
+            if mode not in variants(scope,True) or key not in candidates(mode,True,chat=True):
+                raise ValueError("unknown chat candidate")
+            visits=groups.setdefault((scope,mode),{}).setdefault(key,set())
+            if (n,rep) in visits:raise ValueError("duplicate chat calibration")
+            visits.add((n,rep))
+        for (_,mode),tested in groups.items():
+            if set(tested)!=set(candidates(mode,True,chat=True)) or len({frozenset(s) for s in tested.values()})!=1:
+                raise ValueError("incomplete chat calibration")
     times={}
     for r,planned in zip(rows,receipt["plan"],strict=True):
         actual=[r[k] for k in ("scope","mode","agents","tuning","repeat","order")]
         if planned!=actual or sorted(r["order"])!=list(range(24,32)):
             raise ValueError("wrong tuning partition or measurement plan")
-        verify(r["order"],r["samples"])
+        verify(r["order"],r["samples"],chat=bool(receipt.get("chat")))
+        if receipt.get("chat"):
+            validate_chat_row(r,receipt)
         expected=len(r["samples"])*3600*NS/r["stats"]["elapsed_ns"]
         if not math.isclose(r["tasks_per_hour"],expected):raise ValueError("invalid calibration rate")
         k=r["scope"],r["mode"],r["tuning"]
@@ -290,7 +336,27 @@ def calibrated(path):
     return {k:v[1] for k,v in choices.items()}
 
 
-def candidates(mode,range_tuning):
+def validate_chat_row(row,manifest):
+    from fixtures import checkpoint
+    scope,mode,n,key=(row[k] for k in ("scope","mode","agents","tuning"))
+    cmd=args_for(mode,n,settings(mode,key),checkpoint(manifest["model"]).label,
+                 manifest["uncached"],chat=True,scope=scope)
+    if scope=="server" and mode in ("convoy","interleaved"):cmd[1]="serve"
+    samples,stats=row["samples"],row["stats"]
+    if row["cmd"]!=list(map(str,cmd)):raise ValueError("different chat invocation")
+    if stats["completed"]!=len(samples) or stats["accepted_tokens"]!=sum(s["tokens"] for s in samples):
+        raise ValueError("different completed chat work")
+    if stats["elapsed_ns"]<=0 or not math.isclose(len(samples)*3.6e12/stats["elapsed_ns"],row["tasks_per_hour"]):
+        raise ValueError("inconsistent chat timing")
+    chat_workload.verify_stats(scope,mode,n,stats,samples,row["cmd"])
+
+
+def candidates(mode,range_tuning,*,chat=False):
+    if chat:
+        base=candidates(mode,range_tuning)
+        if mode=="llama-server":return base+[k+"-reuse" for k in base]
+        if mode in ("convoy","interleaved"):return base+[k+"-b64" for k in base]
+        return base
     if mode=="ollama":
         return ["1","2","4"]
     if mode.startswith("llama"):
@@ -324,7 +390,7 @@ def plan(a):
             for scope in a.scopes:
                 for mode in variants(scope,a.with_ollama):
                     if a.modes and mode not in a.modes: continue
-                    keys=candidates(mode,a.range_tuning)
+                    keys=candidates(mode,a.range_tuning,chat=getattr(a,"chat",False))
                     if not a.calibrate: keys=[choices.get((scope,mode),keys[0])]
                     for key in keys:
                         todo.append((scope,mode,n,key,rep,ids))
@@ -338,6 +404,7 @@ def main():
     ap.add_argument("--model",default=F32.label)
     ap.add_argument("--experts-q4",action="store_true",help="quantize only the pinned Cues expert rows in a temporary directory")
     ap.add_argument("--calibrate",action="store_true")
+    ap.add_argument("--chat",action="store_true",help="ChatML inputs and streaming chat endpoints")
     ap.add_argument("--with-ollama",action="store_true",help="include the pinned Ollama HTTP baseline")
     ap.add_argument("--tuning",type=Path)
     ap.add_argument("--scopes",nargs="+",choices=["engine","server"],default=["engine","server"])
@@ -364,6 +431,7 @@ def main():
     if a.calibrate and a.tuning:ap.error("calibration cannot consume its own results")
     if a.experts_q4 and not a.range_tuning:
         ap.error("--experts-q4 requires --range-tuning")
+    if a.chat and not a.range_tuning:ap.error("--chat requires --range-tuning")
     a.output.parent.mkdir(parents=True,exist_ok=True)
     guard(a.output.parent,a.reserve_gib,a.min_free_percent)
     with fixture(a.model,a.experts_q4) as (info,path,store):
@@ -374,9 +442,10 @@ def run(a,info,model,store):
     counters=Counters()
     cases=list(plan(a))
     if not cases:raise ValueError("empty measurement plan")
+    chat=getattr(a,"chat",False)
     binaries=set()
     for scope,mode,n,key,rep,ids in cases:
-        binaries.add(args_for(mode,n,settings(mode,key),model,a.uncached)[0])
+        binaries.add(args_for(mode,n,settings(mode,key),model,a.uncached,chat=chat,scope=scope)[0])
     if "build/ollama-fd" in binaries: binaries.add("build/llama-server-fd")
     suffix=".dylib" if sys.platform=="darwin" else ".so"
     binaries.update("build/lib/libconvoy_"+lib+suffix for lib in ("native","counters"))
@@ -392,12 +461,13 @@ def run(a,info,model,store):
                   wire=digest(Path(__file__).with_name("wire.py")),
                   sampling=digest(Path(__file__).with_name("sampling.py")),
                   ollama=digest(Path(__file__).with_name("ollama_fd.py")) if a.with_ollama else None)
+    if chat:manifest["chat"]=digest(Path(chat_workload.__file__))
     if a.tuning:
         prior=json.loads(a.tuning.with_suffix(".manifest.json").read_text())
         for key in ("model","workload","cpu","system","os_version","mem_bytes","device","binaries",
                     "uncached","harness","wire","sampling","ollama","range_tuning",
-                    "reserve_gib","min_free_percent","converter"):
-            if manifest[key]!=prior.get(key): raise ValueError(f"tuning input changed: {key}")
+                    "reserve_gib","min_free_percent","converter","chat"):
+            if manifest.get(key)!=prior.get(key): raise ValueError(f"tuning input changed: {key}")
         winners=calibrated(a.tuning)
         if any(winners.get((scope,mode))!=key for scope,mode,_,key,*_ in cases):
             raise ValueError("missing tuning result for selected implementation")
@@ -413,18 +483,22 @@ def run(a,info,model,store):
             if done>=len(cases): raise ValueError("excess measurements")
             if tuple(row[k] for k in ("scope","mode","agents","tuning","repeat","order"))!=cases[done]:
                 raise ValueError("inconsistent run prefix")
-            verify(row["order"],row["samples"])
+            verify(row["order"],row["samples"],chat=chat)
+            if chat:
+                validate_chat_row(row,manifest)
             done+=1
     with a.output.open("a") as f:
         for ix,(scope,mode,n,key,rep,ids) in enumerate(cases[done:],done+1):
             guard(a.output.parent,a.reserve_gib,a.min_free_percent)
             params=settings(mode,key)
-            cmd=args_for(mode,n,params,model,a.uncached)
+            cmd=args_for(mode,n,params,model,a.uncached,chat=chat,scope=scope)
             idle=counters.environment()
-            if scope=="engine": samples,stats=engine(cmd,ids)
-            else: samples,stats=http(cmd,ids,mode,n,counters,model_sha=info.sha,store=store)
+            if scope=="engine": samples,stats=engine(cmd,ids,chat=chat)
+            else: samples,stats=http(cmd,ids,mode,n,counters,model_sha=info.sha,store=store,chat=chat)
+            if chat:chat_workload.verify_stats(scope,mode,n,stats,samples,cmd)
             public_cmd=[info.label if arg==model else arg for arg in cmd]
             row=result(scope,mode,n,key,rep,ids,stats,samples,idle,public_cmd)
+            if chat:validate_chat_row(row,manifest)
             f.write(json.dumps(row,separators=(",",":"),allow_nan=False)+"\n")
             f.flush()
             os.fsync(f.fileno())

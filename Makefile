@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 control-q4 ranges verify-ranges sweep verify-sweep graphs
+.PHONY: all setup example native blood check test evidence smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat control-q4 ranges verify-ranges sweep verify-sweep graphs
 all: blood
 
 setup:
@@ -112,7 +112,9 @@ bench: example
 compare: RUN_DIR := build/runs/guarded
 compare-q4: RUN_DIR := build/runs/q4
 compare-q4: FORMAT_FLAG := --experts-q4
-compare compare-q4: example
+compare-chat: RUN_DIR := build/runs/chat
+compare-chat: FORMAT_FLAG := --chat
+compare compare-q4 compare-chat: example
 	"$(PYTHON)" bench/measure.py $(RUN_DIR)/tuning.jsonl $(FORMAT_FLAG) --with-ollama --range-tuning --calibrate --repeats 2 $(BENCH_GUARD)
 	"$(PYTHON)" bench/measure.py $(RUN_DIR)/main.jsonl $(FORMAT_FLAG) --with-ollama --range-tuning --tuning $(RUN_DIR)/tuning.jsonl --repeats 4 $(BENCH_GUARD)
 	"$(PYTHON)" bench/report.py $(RUN_DIR)/main.jsonl --tuning $(RUN_DIR)/tuning.jsonl --out $(RUN_DIR)
