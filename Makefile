@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 control-q4 ranges verify-ranges sweep verify-sweep
+.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 control-q4 ranges verify-ranges sweep verify-sweep graphs
 all: blood
 
 setup:
@@ -61,6 +61,7 @@ test: check example
 	$(PYTHON) tests/evidence.py
 	$(PYTHON) bench/sensitivity.py results/paired --check
 	$(PYTHON) tests/benchmark.py
+	$(PYTHON) tests/graph_evidence.py
 	$(PYTHON) tests/control_results.py
 	$(PYTHON) tests/sweep_replay.py
 	$(PYTHON) bench/sweep_report.py results/trace/sweep.csv --out results/trace/SWEEP.md
@@ -134,6 +135,9 @@ verify-ranges: example
 control-q4: example
 	$(PYTHON) bench/q4_control.py build/runs/q4-control $(BENCH_GUARD)
 	$(PYTHON) bench/control_report.py build/runs/q4-control
+
+graphs: example
+	$(PYTHON) tests/architectures.py $(BENCH_GUARD)
 
 verify-sweep: example
 	$(PYTHON) tests/span_parity.py --cache-layout planes --sweep-turns 32

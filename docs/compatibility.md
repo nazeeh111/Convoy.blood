@@ -1,6 +1,6 @@
 # Ollama client compatibility
 
-Convoy serves one local GGUF at a time. The default origin is `http://127.0.0.1:11435`. No model is downloaded by a request. The reference contract is Ollama's [chat API](https://docs.ollama.com/api/chat), [generation API](https://docs.ollama.com/api/generate) and [streaming format](https://docs.ollama.com/api/streaming).
+Convoy serves one local GGUF at a time. See [model and precision coverage](model-coverage.md) for the supported graph layouts and their test evidence. The default origin is `http://127.0.0.1:11435`. No model is downloaded by a request. The reference contract is Ollama's [chat API](https://docs.ollama.com/api/chat), [generation API](https://docs.ollama.com/api/generate) and [streaming format](https://docs.ollama.com/api/streaming).
 
 ## Verified client path
 

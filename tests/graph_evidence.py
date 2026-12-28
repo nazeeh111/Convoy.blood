@@ -1,0 +1,81 @@
+"""Recompute model payload sizes, independent oracle fingerprints and route shapes."""
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"tests"))
+from architectures import CASES, KINDS, prompts
+
+# Independent block accounting. Each value is (elements, bytes) per GGML block.
+BLOCKS={"F32":(1,4),"F16":(1,2),"BF16":(1,2),"Q4_0":(32,18),"Q4_1":(32,20),
+        "Q5_0":(32,22),"Q5_1":(32,24),"Q8_0":(32,34),"Q2_K":(256,84),
+        "Q3_K":(256,110),"Q4_K":(256,144),"Q5_K":(256,176),"Q6_K":(256,210)}
+
+
+def fingerprint(value):
+    payload=json.dumps(value,sort_keys=True,separators=(",",":")).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def check(folder):
+    records=folder/"cases.routes.jsonl"
+    doc=json.loads((folder/"cases.json").read_text())
+    assert doc["routes"]==hashlib.sha256(records.read_bytes()).hexdigest()
+    cases=doc["cases"]
+    assert len(cases)==len(CASES)==15
+    assert set(BLOCKS)==set(KINDS)=={row["shape"]["precision"] for row in cases}
+    assert {row["shape"]["arch"] for row in cases}=={"qwen3moe","olmoe","llama"}
+    assert {row["shape"]["top"] for row in cases}=={1,2,4,8,16}
+    assert len({row["sha256"] for row in cases})==len(cases)
+    questions=prompts()
+    assert len(set(questions))==doc["prompts"]==16 and doc["limit"]==6
+    assert doc["input_sha256"]==fingerprint(questions)
+    counts=Counter()
+    for model,case,truth in zip(CASES,cases,map(json.loads,records.read_text().splitlines()),strict=True):
+        assert case["shape"]==model._asdict() and case["sha256"]==truth["model"]
+        block,size=BLOCKS[model.precision]
+        assert model.width%block==model.hidden%block==0
+        stride=3*model.width*model.hidden//block*size
+        assert case["expert_bytes"]==stride*model.experts*model.layers
+        assert case["expert_bytes"]<case["file_bytes"]<=4*2**20
+        assert case["kv_per_token"]==128*model.layers*model.kv
+        k=model.top
+        ref=truth["rows"]
+        assert case["reference"]==fingerprint(ref)
+        ranks=tokens=0
+        for prompt,r in zip(questions,ref,strict=True):
+            ids=r["token_ids"]
+            assert len(ids)<=6 and all(0<=t<260 for t in ids)
+            tokens+=len(ids)
+            # One prefill graph is followed by one graph per accepted input.
+            # A hard length cap skips the last decode graph.
+            steps=min(6,len(ids)+1)
+            assert r["layers"]==list(range(model.layers))*steps
+            for j,(layer,row) in enumerate(zip(r["layers"],r["routes"],strict=True)):
+                positions=len(prompt.encode()) if j<model.layers-1 else 1
+                assert len(row)==k*positions,(model,prompt,layer,len(row),positions)
+                ranks+=len(row)
+                for off in range(0,len(row),k):
+                    selected=row[off:off+k]
+                    assert len(set(selected))==k and all(0<=e<model.experts for e in selected)
+        assert ranks==case["ranks"] and tokens==case["accepted"]
+        assert case["http"]==2
+        counts.update(tokens=tokens,ranks=ranks,http=case["http"])
+        for run,layout in zip(case["trials"],((1,1,1,0),(16,4,4,32)),strict=True):
+            assert tuple(run[key] for key in ("lanes","slots","span","sweep_turns"))==layout
+            assert run["fingerprint"]==case["reference"]
+            assert run["cache_bytes"]==run["slots"]*stride
+            assert 0<run["gap"]<=run["lanes"]+run["sweep_turns"]
+            assert 0<=run["shared"]<=run["fetches"]<=ranks
+            assert 0<=run["merged"]<run["fetches"]
+            if run["lanes"]==1:assert run["merged"]==run["shared"]==0
+            else:assert run["merged"]>0 and run["shared"]>0
+    assert counts==Counter(ranks=40325,tokens=644,http=30)
+    print(len(cases),"GGUF fixtures, 30 engine trials, 30 streams, 40,325 ranks and 644 IDs per policy")
+
+
+if __name__=="__main__":
+    check(ROOT/"results/graphs")

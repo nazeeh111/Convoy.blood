@@ -82,7 +82,7 @@ make
 ./convoy serve --model /path/to/model.gguf --name convoy --lanes 4 --slots 8 --kv-mib 2048
 ```
 
-Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The Qwen3MoE path has measured coverage. OLMoE and Mixtral-style Llama are experimental. The dense backbone, KV caches, scratch and configured expert slots must fit. The loader takes the smaller of the slot count and the number of complete expert buffers fitting in `--cache-mib` (default 512 MiB). This budget covers the expert buffers alone. [Inspect the model](docs/preflight.md) before allocating any contexts. The optional `--kv-mib` limit applies to the estimated KV payload across all lanes. Reduce `--lanes` and `--ctx` to shrink the private KV allocation. Use ChatML-compatible weights for chat or supply a rendered prompt with `raw:true`.
+Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The [model coverage matrix](docs/model-coverage.md) covers Qwen3MoE plus synthetic OLMoE and Mixtral-style Llama graphs. Fifteen small GGUF variants exercise all 13 supported expert tensor formats. Each policy matched 40,325 ordered ranks and 644 output IDs against independent llama.cpp. The dense backbone, KV caches, scratch and configured expert slots must fit. The loader takes the smaller of the slot count and the number of complete expert buffers fitting in `--cache-mib` (default 512 MiB). This budget covers the expert buffers alone. [Inspect the model](docs/preflight.md) before allocating any contexts. The optional `--kv-mib` limit applies to the estimated KV payload across all lanes. Reduce `--lanes` and `--ctx` to shrink the private KV allocation. Use ChatML-compatible weights for chat or supply a rendered prompt with `raw:true`.
 
 ```sh
 curl -N http://127.0.0.1:11435/api/generate \
@@ -116,6 +116,7 @@ python3 tests/range_results.py
 python3 tests/layout_results.py
 python3 tests/order_results.py
 python3 tests/control_results.py
+python3 tests/graph_evidence.py
 make replay
 ```
 

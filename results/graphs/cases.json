@@ -1,0 +1,702 @@
+{
+  "source": "4ca9db950fa8fbfeb421a987d7f1bb1fee15558f7e375c7c6f60116a24c86c22",
+  "engine": "8be8fad0047021fadc302a9eff3cf756b8689291d9d9f6a6a4ef5e01132fb299",
+  "library": "d1856d0a2cb9d685269d3585d61bf8d9e5ad5890b9bd1b56365e39a7c6d41fc7",
+  "oracle": "1b65eef5776f4b8ada84c0ddddbb0b2cca6f3cd1e260d3aa81e16269a450e92a",
+  "prompts": 16,
+  "limit": 6,
+  "cases": [
+    {
+      "shape": {
+        "arch": "llama",
+        "precision": "F32",
+        "width": 64,
+        "hidden": 64,
+        "layers": 3,
+        "experts": 8,
+        "top": 2,
+        "kv": 1
+      },
+      "sha256": "5f82cf711570a025dbc7ef8a1c13f27e7414bf8402b9387ebfe53f237a84d188",
+      "file_bytes": 1475040,
+      "expert_bytes": 1179648,
+      "kv_per_token": 384,
+      "reference": "3beda7be0a848a8bf77a8f684a46d8b2a5d81c23a81f2a0a7a892a450181910d",
+      "accepted": 30,
+      "ranks": 1536,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "3beda7be0a848a8bf77a8f684a46d8b2a5d81c23a81f2a0a7a892a450181910d",
+          "fetches": 429,
+          "merged": 0,
+          "cache_bytes": 49152,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "3beda7be0a848a8bf77a8f684a46d8b2a5d81c23a81f2a0a7a892a450181910d",
+          "fetches": 96,
+          "merged": 53,
+          "cache_bytes": 196608,
+          "shared": 40,
+          "gap": 4
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "olmoe",
+        "precision": "F32",
+        "width": 64,
+        "hidden": 64,
+        "layers": 3,
+        "experts": 8,
+        "top": 2,
+        "kv": 2
+      },
+      "sha256": "99a325fe35143869016c9e875db18caf85d755bcb5a71eac379a636734f4e8c5",
+      "file_bytes": 1526080,
+      "expert_bytes": 1179648,
+      "kv_per_token": 768,
+      "reference": "4696e825d9889a26773325cc72e1ab656f65c009cb13da367b51b56e5c0de934",
+      "accepted": 55,
+      "ranks": 1680,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "4696e825d9889a26773325cc72e1ab656f65c009cb13da367b51b56e5c0de934",
+          "fetches": 560,
+          "merged": 0,
+          "cache_bytes": 49152,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "4696e825d9889a26773325cc72e1ab656f65c009cb13da367b51b56e5c0de934",
+          "fetches": 122,
+          "merged": 75,
+          "cache_bytes": 196608,
+          "shared": 64,
+          "gap": 4
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "qwen3moe",
+        "precision": "F32",
+        "width": 64,
+        "hidden": 64,
+        "layers": 3,
+        "experts": 8,
+        "top": 2,
+        "kv": 2
+      },
+      "sha256": "dab2f233335557e9a4f5b53735cd6ea6d0c05b59f99acbf4f80913e9bc6fb6c1",
+      "file_bytes": 1525408,
+      "expert_bytes": 1179648,
+      "kv_per_token": 768,
+      "reference": "cb6f544aaa12a87e29d1d3b1b37867f662646267a4b405e826ca431eeed70fab",
+      "accepted": 46,
+      "ranks": 1626,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "cb6f544aaa12a87e29d1d3b1b37867f662646267a4b405e826ca431eeed70fab",
+          "fetches": 509,
+          "merged": 0,
+          "cache_bytes": 49152,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "cb6f544aaa12a87e29d1d3b1b37867f662646267a4b405e826ca431eeed70fab",
+          "fetches": 118,
+          "merged": 71,
+          "cache_bytes": 196608,
+          "shared": 64,
+          "gap": 6
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "llama",
+        "precision": "F16",
+        "width": 64,
+        "hidden": 96,
+        "layers": 3,
+        "experts": 8,
+        "top": 1,
+        "kv": 1
+      },
+      "sha256": "eea8668cd6c62b1fa52d54bab2d5741e8cb9992f342b305a5b759b3dcf82f570",
+      "file_bytes": 1180128,
+      "expert_bytes": 884736,
+      "kv_per_token": 384,
+      "reference": "86b137fbfbe0bd92d46f9ef594ae958d00b5cc0bddcbbc21216557c16f7d32e3",
+      "accepted": 31,
+      "ranks": 771,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "86b137fbfbe0bd92d46f9ef594ae958d00b5cc0bddcbbc21216557c16f7d32e3",
+          "fetches": 279,
+          "merged": 0,
+          "cache_bytes": 36864,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "86b137fbfbe0bd92d46f9ef594ae958d00b5cc0bddcbbc21216557c16f7d32e3",
+          "fetches": 64,
+          "merged": 29,
+          "cache_bytes": 147456,
+          "shared": 25,
+          "gap": 4
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "olmoe",
+        "precision": "BF16",
+        "width": 64,
+        "hidden": 96,
+        "layers": 3,
+        "experts": 8,
+        "top": 4,
+        "kv": 2
+      },
+      "sha256": "fc8cdb5165fd8de5845dad468b09ad93d9948f0de31ac4065134a6c6489c9a82",
+      "file_bytes": 1231168,
+      "expert_bytes": 884736,
+      "kv_per_token": 768,
+      "reference": "b98632bf8b01c1f4f89cd1812b4ed5fb5e07500b16b862f586c5880c9d38fa28",
+      "accepted": 53,
+      "ranks": 3336,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "b98632bf8b01c1f4f89cd1812b4ed5fb5e07500b16b862f586c5880c9d38fa28",
+          "fetches": 929,
+          "merged": 0,
+          "cache_bytes": 36864,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "b98632bf8b01c1f4f89cd1812b4ed5fb5e07500b16b862f586c5880c9d38fa28",
+          "fetches": 143,
+          "merged": 100,
+          "cache_bytes": 147456,
+          "shared": 100,
+          "gap": 9
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "llama",
+        "precision": "Q4_0",
+        "width": 64,
+        "hidden": 128,
+        "layers": 3,
+        "experts": 8,
+        "top": 2,
+        "kv": 1
+      },
+      "sha256": "76799c9a08ca2ad2acc34058a5c240fbd14b5e2d7ffe68a1e787b8a7f0aa6e88",
+      "file_bytes": 627168,
+      "expert_bytes": 331776,
+      "kv_per_token": 384,
+      "reference": "4fcb2b254d0802107041e954e559a8294d75dddd580136ea4713ae8b7507cf56",
+      "accepted": 31,
+      "ranks": 1542,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "4fcb2b254d0802107041e954e559a8294d75dddd580136ea4713ae8b7507cf56",
+          "fetches": 436,
+          "merged": 0,
+          "cache_bytes": 13824,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "4fcb2b254d0802107041e954e559a8294d75dddd580136ea4713ae8b7507cf56",
+          "fetches": 95,
+          "merged": 49,
+          "cache_bytes": 55296,
+          "shared": 37,
+          "gap": 4
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "qwen3moe",
+        "precision": "Q4_1",
+        "width": 64,
+        "hidden": 96,
+        "layers": 3,
+        "experts": 8,
+        "top": 4,
+        "kv": 2
+      },
+      "sha256": "ae0ebd6fe2a182d537961536dfd79f777fb6563ca64958157f3ad25895405d14",
+      "file_bytes": 622240,
+      "expert_bytes": 276480,
+      "kv_per_token": 768,
+      "reference": "7fae212dca490c588813999dcd2cc24fcdea4c7b7db21b2a5a6823c9c39debf0",
+      "accepted": 51,
+      "ranks": 3312,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "7fae212dca490c588813999dcd2cc24fcdea4c7b7db21b2a5a6823c9c39debf0",
+          "fetches": 906,
+          "merged": 0,
+          "cache_bytes": 11520,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "7fae212dca490c588813999dcd2cc24fcdea4c7b7db21b2a5a6823c9c39debf0",
+          "fetches": 140,
+          "merged": 99,
+          "cache_bytes": 46080,
+          "shared": 106,
+          "gap": 3
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "llama",
+        "precision": "Q5_0",
+        "width": 64,
+        "hidden": 96,
+        "layers": 3,
+        "experts": 8,
+        "top": 4,
+        "kv": 1
+      },
+      "sha256": "5078e08b4d304bc1855ea4bcc96913f004bacf80b7422e41339318f046213ccf",
+      "file_bytes": 599520,
+      "expert_bytes": 304128,
+      "kv_per_token": 384,
+      "reference": "6ffacfd4be4de4da967e26265b46b80647cdf4535b023d9e305af05a85cf5141",
+      "accepted": 30,
+      "ranks": 3072,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "6ffacfd4be4de4da967e26265b46b80647cdf4535b023d9e305af05a85cf5141",
+          "fetches": 671,
+          "merged": 0,
+          "cache_bytes": 12672,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "6ffacfd4be4de4da967e26265b46b80647cdf4535b023d9e305af05a85cf5141",
+          "fetches": 125,
+          "merged": 84,
+          "cache_bytes": 50688,
+          "shared": 79,
+          "gap": 2
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "olmoe",
+        "precision": "Q5_1",
+        "width": 64,
+        "hidden": 128,
+        "layers": 3,
+        "experts": 8,
+        "top": 8,
+        "kv": 2
+      },
+      "sha256": "3c41cfa47decd98ebf1bb8c5c6898c276055dc858d3e241ec58890e52c4a3aaa",
+      "file_bytes": 788800,
+      "expert_bytes": 442368,
+      "kv_per_token": 768,
+      "reference": "07f7c50487aad70b32295fc2655f2a55c165ba0a7e5cabd5fe32986ce05215e4",
+      "accepted": 54,
+      "ranks": 6696,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "07f7c50487aad70b32295fc2655f2a55c165ba0a7e5cabd5fe32986ce05215e4",
+          "fetches": 1656,
+          "merged": 0,
+          "cache_bytes": 18432,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "07f7c50487aad70b32295fc2655f2a55c165ba0a7e5cabd5fe32986ce05215e4",
+          "fetches": 144,
+          "merged": 108,
+          "cache_bytes": 73728,
+          "shared": 120,
+          "gap": 1
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "qwen3moe",
+        "precision": "Q8_0",
+        "width": 64,
+        "hidden": 32,
+        "layers": 3,
+        "experts": 16,
+        "top": 16,
+        "kv": 1
+      },
+      "sha256": "ecb32edce902c4f44ad90592f755e200983942010b93b2810d4dd6a25004363f",
+      "file_bytes": 616096,
+      "expert_bytes": 313344,
+      "kv_per_token": 384,
+      "reference": "79bb0db5703a67957262a242559430d4ee97ed51da2e0e23974724ace6987ad2",
+      "accepted": 33,
+      "ranks": 12432,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "79bb0db5703a67957262a242559430d4ee97ed51da2e0e23974724ace6987ad2",
+          "fetches": 2352,
+          "merged": 0,
+          "cache_bytes": 6528,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "79bb0db5703a67957262a242559430d4ee97ed51da2e0e23974724ace6987ad2",
+          "fetches": 240,
+          "merged": 180,
+          "cache_bytes": 26112,
+          "shared": 192,
+          "gap": 3
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "qwen3moe",
+        "precision": "Q2_K",
+        "width": 256,
+        "hidden": 256,
+        "layers": 2,
+        "experts": 4,
+        "top": 2,
+        "kv": 2
+      },
+      "sha256": "65697dddb21d42a80d91a039e2f11d451cc414465129f17da5e88d7b0bcad2dc",
+      "file_bytes": 2379680,
+      "expert_bytes": 516096,
+      "kv_per_token": 512,
+      "reference": "ae6949dc543f66989a639b842536e04b30e544c20b4cf67623aac5928b5c1712",
+      "accepted": 28,
+      "ranks": 802,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "ae6949dc543f66989a639b842536e04b30e544c20b4cf67623aac5928b5c1712",
+          "fetches": 201,
+          "merged": 0,
+          "cache_bytes": 64512,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "ae6949dc543f66989a639b842536e04b30e544c20b4cf67623aac5928b5c1712",
+          "fetches": 42,
+          "merged": 27,
+          "cache_bytes": 258048,
+          "shared": 19,
+          "gap": 3
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "llama",
+        "precision": "Q3_K",
+        "width": 256,
+        "hidden": 256,
+        "layers": 2,
+        "experts": 4,
+        "top": 2,
+        "kv": 2
+      },
+      "sha256": "db201f54f923a9679a7bd97ea3cf8903fd38b48fd74f2db514cc5c196022e4aa",
+      "file_bytes": 2538624,
+      "expert_bytes": 675840,
+      "kv_per_token": 512,
+      "reference": "8a2d503b62e69fe2596d177f366483b066a0b557ddb6bc3d3f40305026a4cb55",
+      "accepted": 55,
+      "ranks": 898,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "8a2d503b62e69fe2596d177f366483b066a0b557ddb6bc3d3f40305026a4cb55",
+          "fetches": 299,
+          "merged": 0,
+          "cache_bytes": 84480,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "8a2d503b62e69fe2596d177f366483b066a0b557ddb6bc3d3f40305026a4cb55",
+          "fetches": 45,
+          "merged": 27,
+          "cache_bytes": 337920,
+          "shared": 33,
+          "gap": 3
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "olmoe",
+        "precision": "Q4_K",
+        "width": 256,
+        "hidden": 256,
+        "layers": 2,
+        "experts": 4,
+        "top": 2,
+        "kv": 8
+      },
+      "sha256": "e3ace271ac1ee26cfbd5a003850a3adbeccabf494bcc527413fd738981c6a8e1",
+      "file_bytes": 3538272,
+      "expert_bytes": 884736,
+      "kv_per_token": 2048,
+      "reference": "dc413721b5e908a9047cb22b71304919f094a0a7998a823248244274bf3ae90a",
+      "accepted": 59,
+      "ranks": 902,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "dc413721b5e908a9047cb22b71304919f094a0a7998a823248244274bf3ae90a",
+          "fetches": 298,
+          "merged": 0,
+          "cache_bytes": 110592,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "dc413721b5e908a9047cb22b71304919f094a0a7998a823248244274bf3ae90a",
+          "fetches": 48,
+          "merged": 34,
+          "cache_bytes": 442368,
+          "shared": 38,
+          "gap": 4
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "qwen3moe",
+        "precision": "Q5_K",
+        "width": 256,
+        "hidden": 256,
+        "layers": 2,
+        "experts": 4,
+        "top": 2,
+        "kv": 2
+      },
+      "sha256": "4e2fb7b16f78e32bce87f2d342f83c16a4be2c9d87c9d782dd5738bbbe8b8af7",
+      "file_bytes": 2944928,
+      "expert_bytes": 1081344,
+      "kv_per_token": 512,
+      "reference": "50da397316e4da549dca97c9582e5f07f52d521a5b18b6f33d820bc86f0b011e",
+      "accepted": 36,
+      "ranks": 826,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "50da397316e4da549dca97c9582e5f07f52d521a5b18b6f33d820bc86f0b011e",
+          "fetches": 225,
+          "merged": 0,
+          "cache_bytes": 135168,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "50da397316e4da549dca97c9582e5f07f52d521a5b18b6f33d820bc86f0b011e",
+          "fetches": 44,
+          "merged": 24,
+          "cache_bytes": 540672,
+          "shared": 23,
+          "gap": 4
+        }
+      ],
+      "http": 2
+    },
+    {
+      "shape": {
+        "arch": "llama",
+        "precision": "Q6_K",
+        "width": 256,
+        "hidden": 256,
+        "layers": 2,
+        "experts": 4,
+        "top": 2,
+        "kv": 2
+      },
+      "sha256": "a089278c051cfa0c78ba9d56dc9b963b53387a45abdc260c603ad8a22605d156",
+      "file_bytes": 3153024,
+      "expert_bytes": 1290240,
+      "kv_per_token": 512,
+      "reference": "4e988ec6e7c018ff896230b5ca796aba48552f97c4502f11c03da5cad265f6f7",
+      "accepted": 52,
+      "ranks": 894,
+      "trials": [
+        {
+          "lanes": 1,
+          "slots": 1,
+          "span": 1,
+          "sweep_turns": 0,
+          "fingerprint": "4e988ec6e7c018ff896230b5ca796aba48552f97c4502f11c03da5cad265f6f7",
+          "fetches": 295,
+          "merged": 0,
+          "cache_bytes": 161280,
+          "shared": 0,
+          "gap": 1
+        },
+        {
+          "lanes": 16,
+          "slots": 4,
+          "span": 4,
+          "sweep_turns": 32,
+          "fingerprint": "4e988ec6e7c018ff896230b5ca796aba48552f97c4502f11c03da5cad265f6f7",
+          "fetches": 48,
+          "merged": 36,
+          "cache_bytes": 645120,
+          "shared": 38,
+          "gap": 4
+        }
+      ],
+      "http": 2
+    }
+  ],
+  "routes": "9a08f5ea6e64d622d58a720a0c6e8911cb1bb88fe4d2d6fb62d69ebfd274d63b",
+  "input_sha256": "56da9618c7bf179cb46a71cee2cb13234d0c0deceabc16a06f31d7fbd622ac55"
+}
