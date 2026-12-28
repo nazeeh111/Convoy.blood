@@ -66,6 +66,16 @@ def check():
         assert "cannot verify" in invoke("engine",cap,2,bad).stderr
         bad.write_bytes(raw[:8192])
         assert not invoke("inspect", [], 2, bad).stdout
+        # Cues ends with a dense projection. All expert banks are complete,
+        # but even one missing dense byte must fail preflight.
+        bad.write_bytes(raw[:-1])
+        for mode in ("inspect","serve","engine"):
+            error=invoke(mode,[],2,bad)
+            assert not error.stdout and "truncated GGUF tensor output.weight" in error.stderr
+        bad.write_bytes(raw+b"extra")
+        extra=json.loads(invoke("inspect",[],path=bad).stdout)
+        assert extra["expert_bytes"]==plan["expert_bytes"]
+        assert extra["other_file_bytes"]==plan["other_file_bytes"]+5
     print("GGUF metadata, cache allocation, context padding, KV refusal and malformed input passed")
 
 

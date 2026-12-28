@@ -7,7 +7,7 @@ Run the inspector with the same options you intend to serve. This example limits
   --slots 8 --cache-mib 512 --kv-mib 2048 --read-span 4
 ```
 
-The command opens a trusted local file, parses GGUF metadata and validates the expert tensor spans. It allocates no inference contexts or expert buffers, loads no tensor payloads for computation, starts no listener and writes no model copy. It does allocate the metadata parser and may cause filesystem readahead. The result is one JSON object on standard output.
+The command opens a trusted local file, parses GGUF metadata and checks that every declared tensor is within the file and does not overlap another tensor. It separately validates expert shapes and supported row types. It allocates no inference contexts or expert buffers, loads no tensor payloads for computation, starts no listener and writes no model copy. It does allocate the metadata parser and may cause filesystem readahead. The result is one JSON object on standard output.
 
 | Exit | Meaning |
 | ---: | --- |
@@ -32,7 +32,7 @@ The command opens a trusted local file, parses GGUF metadata and validates the e
 
 For the supported conventional attention shapes, the [pinned runtime](https://github.com/ggml-org/llama.cpp/blob/aa16847d7c49c1094d076dc8e1cdd2413b485a98/src/llama-context.cpp) rounds each context up to a multiple of 256. With default 16-bit keys and values, multiply two bytes by the layer count, KV head count, sum of key and value head dimensions, padded context and number of lanes. Missing optional scalar dimensions use the pinned [model defaults](https://github.com/ggml-org/llama.cpp/blob/aa16847d7c49c1094d076dc8e1cdd2413b485a98/src/llama-model.cpp). Unsupported dimensions leave the estimate unknown. An explicit `--kv-mib` refuses that case.
 
-**This check cannot guarantee that a machine has enough memory.** Keep headroom for dense weights, metadata, graph workspaces, threads, activations, tokenizer and OS memory. A metadata pass cannot certify all tensors or the model's chat template. Stop if memory pressure is high. Avoid creating a new checkpoint to test capacity on a machine short on disk.
+**This check cannot guarantee that a machine has enough memory.** Keep headroom for dense weights, metadata, graph workspaces, threads, activations, tokenizer and OS memory. The metadata pass does not validate numerical payload contents or the model’s chat template. Stop if memory pressure is high. Avoid creating a new checkpoint to test capacity on a machine short on disk.
 
 ### Small reproducible check
 

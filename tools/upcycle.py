@@ -13,8 +13,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from output_guard import capacity_budget, check_space, staged_weights
+from output_guard import capacity_budget, staged_weights
 import sys
+import signal
 import time
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -33,6 +34,7 @@ def sha256(path):
 
 
 def new_weights(t, layer, expert, part):
+    import numpy as np
     rng=np.random.Generator(np.random.PCG64([SEED,layer,expert]))
     order=rng.permutation(H//256)
     # In gate and up the permutation applies to rows. In down it applies
@@ -59,9 +61,6 @@ def convert(src, path, count, max_output_mib=256):
     limit=capacity_budget(count,max_output_mib)
     if sha256(src)!=BASE:
         raise ValueError("Use the pinned Qwen3 0.6B Q4_K_M GGUF (see documentation)")
-    global gguf, np
-    import gguf
-    import numpy as np
     with staged_weights(path,limit) as partial:
         receipt=write_model(src,partial,count,limit)
     with path.with_suffix(".json").open("x") as out:
@@ -69,10 +68,42 @@ def convert(src, path, count, max_output_mib=256):
     print(json.dumps(receipt),flush=True)
 
 
+def write_payload(w,stage,plan,count):
+    # The GGUF library normally opens a pathname with "wb". Supply the
+    # existing exclusive stream to its single-file header writer instead.
+    from gguf.gguf_writer import WriterState
+    if w.state is not WriterState.NO_FILE or w.fout is not None or len(w.tensors)!=1:
+        raise ValueError("expected an unopened single-file writer")
+    stage.verify()
+    w.fout=[stage]
+    w.state=WriterState.EMPTY
+    start=time.monotonic()
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_ti_data_to_file()
+    for (data,spec),info in zip(plan,w.tensors[0].values(),strict=True):
+        w.write_padding(stage,stage.tell())
+        begin=stage.tell()
+        if spec is None:
+            stage.write(memoryview(data).cast("B"))
+        else:
+            layer,part=spec
+            for expert in range(count):
+                matrix=new_weights(data,layer,expert,part)
+                stage.write(memoryview(matrix).cast("B"))
+            if part=="up":
+                print(f"layer {layer+1}/28 • {stage.tell():,} bytes • {time.monotonic()-start:.1f}s",flush=True)
+        if stage.tell()-begin!=info.nbytes:
+            raise ValueError("wrong expert byte count")
+        w.write_padding(stage,info.nbytes)
+    return stage.sync()
+
+
 def write_model(src,partial,count,limit):
-    started=time.monotonic()
+    import gguf
+    import numpy as np
     r=gguf.GGUFReader(src)
-    w=gguf.GGUFWriter(partial,"qwen3moe")
+    w=gguf.GGUFWriter(None,"qwen3moe")
     for k,v in r.fields.items():
         if k.startswith("GGUF.") or k in ("general.architecture","general.name","general.size_label",
                                           "general.basename","general.file_type"): continue
@@ -105,34 +136,10 @@ def write_model(src,partial,count,limit):
     size=sum(item.nbytes for item in w.tensors[0].values())
     if size>limit:raise ValueError("unexpected fixture size")
     print(f"writing {len(plan)} tensors, {expert_bytes:,} expert bytes",flush=True)
-    w.write_header_to_file()
-    w.write_kv_data_to_file()
-    w.write_ti_data_to_file()
-    out=w.fout[0]
-    for (data,spec),info in zip(plan,w.tensors[0].values(),strict=True):
-        check_space(partial.parent,limit-out.tell())
-        w.write_padding(out,out.tell())
-        begin=out.tell()
-        if spec is None:
-            out.write(memoryview(data).cast("B"))
-        else:
-            layer,part=spec
-            for expert in range(count):
-                if expert % 16 == 0:check_space(partial.parent,limit-out.tell())
-                matrix=new_weights(data,layer,expert,part)
-                out.write(memoryview(matrix).cast("B"))
-            if part=="up":
-                print(f"layer {layer+1}/28 • {out.tell():,} bytes • {time.monotonic()-started:.1f}s",flush=True)
-        if out.tell()-begin!=info.nbytes:
-            raise ValueError("wrong expert byte count")
-        w.write_padding(out,info.nbytes)
-    out.flush()
-    os.fsync(out.fileno())
-    w.close()
-    stat=partial.stat()
+    stat=write_payload(w,partial,plan,count)
     if stat.st_blocks*512 < size:
         raise ValueError("expected fully materialized weight file")
-    digest=sha256(partial)
+    digest=partial.digest()
     receipt=dict(source=BASE,model=digest,bytes=stat.st_size,allocated_bytes=stat.st_blocks*512,
                  expert_bytes=expert_bytes,experts=count,used=2,seed=SEED,
                  layers=28,numpy=np.__version__,llama_cpp="aa16847d7c49c1094d076dc8e1cdd2413b485a98",
@@ -142,6 +149,8 @@ def write_model(src,partial,count,limit):
 
 
 if __name__=="__main__":
+    # A normal termination unwinds the staging context. SIGKILL cannot.
+    signal.signal(signal.SIGTERM,lambda *_:sys.exit(128+signal.SIGTERM))
     ap=argparse.ArgumentParser()
     ap.add_argument("base",type=Path)
     ap.add_argument("out",type=Path)

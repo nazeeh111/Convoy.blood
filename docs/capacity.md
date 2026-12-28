@@ -51,6 +51,8 @@ python3 bench/capacity_report.py build/runs/check-capacity --out build/runs/chec
 
 The [report generator](../bench/capacity_report.py) includes all planned cells, even when a run stops partway through. Only an exact suffix counts as a successful task. The latency and I/O denominators retain all work. Report generation validates each recorded command, checkpoint, reference, task order and number of matches before pooling repeats. Keep earlier reports and choose a new report directory when resuming a partial run. The trial input directory stays the same.
 
+Use `python3 tests/writer.py` to exercise the same writer without creating a capacity checkpoint. It copies all 39 Cues tensors through the guarded stream and runs a live greedy check. Separate cases verify a single Q4_K gate and Q6_K down projection. No case writes more than 3 MiB. The [unit tests](../tests/storage.py) cover a replaced staging file, a newly created hard link, a competing destination or receipt, and a write larger than the available budget.
+
 ## Optional reproduction on a dedicated host
 
 Ordinary setup, the example, the server and the replay never invoke this conversion. Use a scratch volume and a trusted operator-supplied Qwen3 0.6B Q4_K_M GGUF with SHA-256 `7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa`. Use the pinned llama.cpp Python GGUF library and NumPy 2.5.5. The example below is a template. Specify an explicit storage budget only on a host chosen for the experiment.
@@ -62,7 +64,7 @@ python3 tools/upcycle.py "$INPUT" "$OUTPUT" --experts 224 --max-output-mib "$BUD
 python3 tests/parity.py --model "$OUTPUT" --quant --out build/runs/quant-audit.json
 ```
 
-The 224-expert case requires an explicit budget of at least 34,688 MiB, plus 12 GiB free reserve. A second digest and byte count are recorded alongside the output. The converter checks remaining space as it runs and refuses pre-existing outputs, receipts and partials. A forced process termination can leave a partial. Verify ownership and open readers before removing anything. Never truncate an active mapping.
+The 224-expert case requires an explicit budget of at least 34,688 MiB, plus 12 GiB free reserve. A second digest and byte count are recorded alongside the output. The converter checks free space before writing, at most every 8 MiB while writing, and before publication. Its single-file writer keeps the original exclusive descriptor open. Each write checks the path identity, link count and byte limit. The converter refuses pre-existing outputs, receipts and partials. A normal SIGTERM unwinds the staging context. An uncatchable termination or power loss can still leave a partial. Verify ownership and open readers before removing anything. Never truncate an active mapping.
 
 For a larger comparison the [capacity harness](../bench/capacity.py) runs the selected baselines with the same file. It requires `--large-machine` above 1 GiB. Its default output belongs in `build/runs/capacity`. The memory-mapped reference and the full-load baselines can cause high memory pressure even if their own process RSS looks low. Use a dedicated host with enforced resource limits and record failed cells. A task is successful only when the returned suffix matches the independent reference.
 

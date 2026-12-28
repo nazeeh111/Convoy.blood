@@ -183,12 +183,25 @@ void inspect(Model & m, const char * path) {
     const auto v = dimension("value_length",width);
     if (heads && kv && heads%kv==0 && k && v)
         m.kv_per_token = 2ULL*count*kv*(k+v); // default F16 K and V
+    const u64 base=gguf_get_data_offset(g);
+    if (base>m.size) throw std::runtime_error("truncated GGUF header");
+    std::vector<std::pair<u64,u64>> ranges;
     for (int64_t i=0;i<gguf_get_n_tensors(g);++i) {
         std::string key=gguf_get_tensor_name(g,i);
+        // The last dense projection can follow every expert bank. Validate
+        // the entire data section before llama.cpp maps even a single lane.
+        const u64 off=gguf_get_tensor_offset(g,i), size=gguf_get_tensor_size(g,i);
+        if (off>m.size-base || size>m.size-base-off)
+            throw std::runtime_error("truncated GGUF tensor "+key);
+        if (size) ranges.emplace_back(off,off+size);
         if (key.find("_exps.")!=std::string::npos &&
             (key.find(".scale")!=std::string::npos || key.find(".bias")!=std::string::npos))
             throw std::runtime_error("scaled or biased expert tensors are unsupported");
     }
+    std::sort(ranges.begin(),ranges.end());
+    for (size_t i=1;i<ranges.size();++i)
+        if (ranges[i].first<ranges[i-1].second)
+            throw std::runtime_error("overlapping GGUF tensors");
     for (int l=0; l<count; ++l) {
         Layer layer{};
         int p = 0;
@@ -199,10 +212,8 @@ void inspect(Model & m, const char * path) {
             auto dims = gguf_get_tensor_ne(g,id);
             auto type = gguf_get_tensor_type(g,id);
             auto off = gguf_get_tensor_offset(g,id);
-            auto base = gguf_get_data_offset(g);
             auto total = gguf_get_tensor_size(g,id);
-            if (base>m.size || off>m.size-base || total>m.size-base-off ||
-                dims[2]!=m.experts || dims[3]!=1 || dims[0]<=0 || dims[1]<=0 ||
+            if (dims[2]!=m.experts || dims[3]!=1 || dims[0]<=0 || dims[1]<=0 ||
                 dims[0]>65536 || dims[1]>65536 || !supported(type) ||
                 dims[0]%ggml_blck_size(type) ||
                 total!=ggml_row_size(type,dims[0])*dims[1]*m.experts)
@@ -252,6 +263,9 @@ extern "C" int cv_load(u64 lanes,u64 context,u64 batch,u64 threads,u64 reference
         if (!model || model->weights || !lanes || lanes>max_lanes || !batch || batch>max_chunk)
             throw std::runtime_error("invalid model state or parallelism");
         Model & m = *model;
+        struct stat st{};
+        if (fstat(m.fd,&st) || st.st_size<0 || u64(st.st_size)!=m.size)
+            throw std::runtime_error("GGUF length changed during startup");
         if (uncached) {
 #ifdef __APPLE__
             if (fcntl(m.fd,F_NOCACHE,1)<0) throw std::runtime_error("F_NOCACHE rejected");

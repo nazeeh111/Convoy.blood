@@ -121,6 +121,7 @@ control-q4: example
 	"$(PYTHON)" bench/control_report.py build/runs/q4-control
 
 graphs: example
+	"$(PYTHON)" tests/writer.py
 	"$(PYTHON)" tests/architectures.py $(BENCH_GUARD)
 
 verify-sweep: example
