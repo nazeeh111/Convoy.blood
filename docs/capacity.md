@@ -31,6 +31,26 @@ The [run counters](../results/capacity/first-metrics.json) show 2,585,493,504 lo
 
 A separate [16-prompt reference](../results/capacity/reference.json) collected 48 greedy token IDs using the ordinary memory-mapped graph, one lane and no repacking. It required about 22 minutes on the busy host. The first two responses agree with the router tap. It is a correctness reference, with no matched 16-agent performance claim. The capacity series stops here. See the small-model sweep for comparisons across concurrency levels.
 
+## Check the comparison harness on Cues
+
+Run this after building the [independent baselines](benchmark.md). The integration check never generates a capacity model. It uses the first 16 authored Cues prompts and checks the first three expected bytes of each answer. These runs exercise the harness and have no capacity interpretation.
+
+```sh
+python3 tests/capacity_runner.py --live
+```
+
+The check runs all seven engine and server paths at one, four and 16 simultaneous requests, checks 147 suffixes, forces a restart and verifies rejection of altered history. The direct llama.cpp runner previously inherited the 12-token cap of the main benchmark. The capacity harness now sets three tokens everywhere. The recorded two-request capacity audit used a separate three-token reference path and is unaffected.
+
+For an inspectable run, use the following after building Cues and the upstream binaries. On other systems omit the Darwin memory guard.
+
+```sh
+python3 bench/capacity.py examples/cues.gguf --cue-check --agents 1 4 16 \
+  --out build/runs/check-capacity --reserve-gib 40 --min-free-percent 16
+python3 bench/capacity_report.py build/runs/check-capacity --out build/runs/check-capacity/table
+```
+
+The [report generator](../bench/capacity_report.py) includes all planned cells, even when a run stops partway through. Only an exact suffix counts as a successful task. The latency and I/O denominators retain all work. Report generation validates each recorded command, checkpoint, reference, task order and number of matches before pooling repeats. Keep earlier reports and choose a new report directory when resuming a partial run. The trial input directory stays the same.
+
 ## Optional reproduction on a dedicated host
 
 Ordinary setup, the example, the server and the replay never invoke this conversion. Use a scratch volume and a trusted operator-supplied Qwen3 0.6B Q4_K_M GGUF with SHA-256 `7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa`. Use the pinned llama.cpp Python GGUF library and NumPy 2.5.5. The example below is a template. Specify an explicit storage budget only on a host chosen for the experiment.
@@ -45,3 +65,7 @@ python3 tests/parity.py --model "$OUTPUT" --quant --out build/runs/quant-audit.j
 The 224-expert case requires an explicit budget of at least 34,688 MiB, plus 12 GiB free reserve. A second digest and byte count are recorded alongside the output. The converter checks remaining space as it runs and refuses pre-existing outputs, receipts and partials. A forced process termination can leave a partial. Verify ownership and open readers before removing anything. Never truncate an active mapping.
 
 For a larger comparison the [capacity harness](../bench/capacity.py) runs the selected baselines with the same file. It requires `--large-machine` above 1 GiB. Its default output belongs in `build/runs/capacity`. The memory-mapped reference and the full-load baselines can cause high memory pressure even if their own process RSS looks low. Use a dedicated host with enforced resource limits and record failed cells. A task is successful only when the returned suffix matches the independent reference.
+
+Each comparison checks available disk space and optionally checks macOS free memory before a trial. Supply `--reserve-gib` and, on Darwin, `--min-free-percent`. These are admission checks and cannot cap peak usage during a trial. Keep the original file unchanged. The optional Ollama importer can update timestamps. This harness uses a separate private inode in a temporary directory, verifies removal in the integration test and does not add a persistent registry link to the supplied file. Files larger than 2 MiB require a copy-on-write clone on the same filesystem, using Darwin clonefile or Linux cp with reflink required. Set TMPDIR to private scratch space on that filesystem. If cloning is unavailable the runner refuses the large import. It never falls back to a full copy of a large model.
+
+For an explicit capacity comparison supply the model, `--large-machine`, the desired concurrency list, repeat count, output directory and optional input tuning JSON. The tuning file maps scope and mode to keys such as `{"engine":{"convoy":"8-0-sync-planes"}}`. Capacity settings otherwise use the defaults in [the runner](../bench/capacity.py). This separate protocol uses one distinct task per concurrent agent. Record missing cells and any pauses. The [published 16-agent study](../results/guarded/REPORT.md) is the small Cues comparison.
