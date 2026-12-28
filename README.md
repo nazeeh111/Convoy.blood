@@ -26,6 +26,8 @@ Add `--cache-layout planes` to put adjacent tensor slices together in the same m
 
 `--sweep-turns 32` prioritizes ready work near the current layer. An age limit protects requests that would be passed over. It cut expert loads by 51.1% on [16 staggered OLMoE traces](results/trace/SWEEP.md) and increased them by 6.3% at four agents. The replay uses modeled delays. In [live Cues runs](results/orders/disk/REPORT.md), the engine loaded 12.9% fewer experts over 8–16 agents but ran 5.0% slower. [The full experiment](docs/sweep.md) explains why cyclic service remains the default.
 
+How much can timing buy once requests already line up? With two requests and no cache retention, allowing one position of separation saved at most **2.17% on OLMoE and 2.25% on Granite** beyond aligned sharing. The [exact offline calculation](docs/meeting-bound.md) knows both future routes. Counting each key in isolation suggested 5.10% and 7.93%. At higher concurrency the [bounds](results/trace/MEETINGS.md) are wider.
+
 ## What the runs show
 
 **Convoy fetched fewer expert groups than interleaving and still lost to tuned Ollama and llama.cpp.** In the four-slot CPU study, it beat interleaved offloading on HTTP throughput at 11 of 16 concurrency levels. Its engine won at only two. The upstream servers won at every concurrency. All 10,752 timed responses matched their targets. These tests use Cues, a 1.5 MB memorization model that fits in RAM.

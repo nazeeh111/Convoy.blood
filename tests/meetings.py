@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections import Counter
 from functools import lru_cache
 from itertools import combinations,product
 from pathlib import Path
@@ -11,10 +12,11 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bench"))
-from meeting_bound import cluster,cohort,two,WINDOWS,COUNTS
+from meeting_bound import cluster,cohort,maximize,two,WINDOWS,COUNTS
+from pair_ceiling import ceiling,charge,choose2,price_table,units
 
 
-def brute(rows,layers,window):
+def brute(rows,layers,window,prices=None):
     """Each move can consume one real rank on any compatible subset of lanes."""
     length=len(rows[0])
     n=len(rows)
@@ -42,7 +44,16 @@ def brute(rows,layers,window):
                             pos+=1
                             if pos<length:mask=rows[q][pos]
                         after[q]=pos,mask
-                    best=min(best,1+solve(tuple(after)))
+                    if prices is None:
+                        cost=1
+                    elif count==1:
+                        cost=0
+                    else:
+                        assert count==2
+                        a,b=(state[q][0] for q in members)
+                        assert prices[a][1<<j]==prices[b][1<<j]
+                        cost=-prices[a][1<<j]
+                    best=min(best,cost+solve(tuple(after)))
         return best
 
     answer=solve(tuple((0,r[0]) for r in rows))
@@ -103,9 +114,77 @@ def larger():
             for row in cohort(traces,layers,3):
                 expected=brute(traces,layers,row["window"])
                 assert row["relaxed"]<=expected<=row["feasible"]<=row["aligned"]
-                if n==2:assert expected==row["feasible"]
+                estimate=ceiling(traces,layers,3,row["window"])
+                assert estimate["relaxed"]==row["relaxed"]
+                assert estimate["lower"]<=expected
+                if n==2:assert expected==row["feasible"]==estimate["lower"]
                 count+=1
     return count
+
+
+def prices():
+    # Directly enumerate all compositions, including unbalanced partitions.
+    def partitions(n):
+        if not n:yield ()
+        for first in range(1,n+1):
+            for rest in partitions(n-first):
+                yield (first,)+rest
+
+    total=0
+    for d in range(1,10):
+        sizes=list(partitions(d))
+        for r in range(1,d+1):
+            for p in (0,1,2,5,8):
+                best=min(len(s)*6+p*sum(choose2(i) for i in s) for s in sizes if len(s)>=r)
+                assert best==charge(d,r,p,6)
+                total+=1
+    assert ceiling([[1,2],[2,1]],1,2,1)["lower"]==3
+    rng=random.Random(64077)
+    unequal=0
+    for _ in range(100):
+        rows=[[rng.randint(1,7) for i in range(4)] for j in range(4)]
+        layers=rng.choice([1,2])
+        for window in range(3):
+            table,_=price_table(rows,layers,3,window)
+            unequal+=int(len({v for row in table for v in row.values()})>1)
+            def value(i,mask):
+                return sum(price for bit,price in table[i].items() if bit&mask)
+            left,right=rows[:2]
+            optimum=-brute([left,right],layers,window,table)
+            for a,b in ((left,right),(right,left)):
+                assert maximize(a,b,layers,window,value)[0]==optimum
+            total+=1
+    assert unequal>150
+    return total
+
+
+def paired(path,reference):
+    with reference.open() as f:
+        rows={(r["model"],int(r["agents"])):r for r in csv.DictReader(f) if r["window"]=="1"}
+    seen=set()
+    sums={k:Counter() for k in rows}
+    with path.open() as f:
+        for item in csv.DictReader(f):
+            v={k:int(x) for k,x in item.items() if k!="model"}
+            n,first=v["agents"],v["first"]
+            k=(item["model"],n)
+            assert (k,first) not in seen and first%n==0 and v["window"]==1
+            seen.add((k,first))
+            size=units(n)
+            assert v["pairs"]==choose2(n) and v["scale"]==size
+            assert (v["states"]>0)==(n>1) and 0<v["components"]<=v["relaxed"]
+            assert 0<=v["aligned_credit"]<=v["budget"]
+            assert v["charge"]<=v["aligned"]*size+v["aligned_credit"]
+            assert v["weighted"]==(v["charge"]-v["budget"]+size-1)//size
+            assert v["lower"]==max(v["weighted"],v["relaxed"])<=v["aligned"]
+            sums[k].update(v)
+    assert seen=={(k,i*k[1]) for k,r in rows.items() for i in range(int(r["groups"]))}
+    for k,totals in sums.items():
+        for col in ("tokens","aligned","relaxed"):
+            assert totals[col]==int(rows[k][col])
+        assert totals["lower"]<=int(rows[k]["feasible"])
+        if k[1]<=2:assert totals["lower"]==int(rows[k]["feasible"])
+    print(len(seen),"cohorts and",sum(s["pairs"] for s in sums.values()),"weighted pair solves checked")
 
 
 def stored(path):
@@ -144,10 +223,17 @@ def stored(path):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
-    p.add_argument("--algorithms-only",action="store_true")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--algorithms-only",action="store_true")
+    mode.add_argument("--records-only",action="store_true")
+    p.add_argument("--pairs",type=Path,default=ROOT/"results/trace/pairs.csv")
     p.add_argument("--path",type=Path,default=ROOT/"results/trace/meetings.csv")
     args=p.parse_args()
-    print(unordered(),"single-key groupings checked",flush=True)
-    print(causal(),"exact two-request comparisons",flush=True)
-    print(larger(),"seeded causal comparisons through four lanes",flush=True)
-    if not args.algorithms_only:stored(args.path)
+    if not args.records_only:
+        print(unordered(),"single-key groupings checked",flush=True)
+        print(prices(),"charge and weighted causal comparisons",flush=True)
+        print(causal(),"exact two-request comparisons",flush=True)
+        print(larger(),"seeded causal comparisons through four lanes",flush=True)
+    if not args.algorithms_only:
+        stored(args.path)
+        paired(args.pairs,args.path)

@@ -79,6 +79,9 @@ replay:
 	"$(PYTHON)" bench/draft_replay.py --out results/trace/draft-replay.csv
 	"$(PYTHON)" bench/sweep_replay.py --out results/trace/sweep.csv
 	"$(PYTHON)" bench/sweep_report.py results/trace/sweep.csv --out results/trace/SWEEP.md
+	"$(PYTHON)" bench/meeting_bound.py --out results/trace/meetings.csv
+	"$(PYTHON)" bench/pair_ceiling.py --out results/trace/pairs.csv
+	"$(PYTHON)" bench/meeting_report.py results/trace
 
 baseline:
 	"$(PYTHON)" bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)

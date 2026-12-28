@@ -29,6 +29,7 @@ def stored(folder,expected):
 
 def reports():
     import chart
+    import meeting_report
     import report
     import sensitivity
     import sweep_report
@@ -50,7 +51,8 @@ def reports():
     proof=json.loads((folder/"reads.json").read_text())
     count+=stored(folder,{"load75.svg":witness.draw(proof,75)})
     folder=RESULTS/"trace"
-    count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv")})
+    count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
+                          "MEETINGS.md":meeting_report.report(folder)})
     print(count,"benchmark tables, reports and illustrations regenerated in memory",flush=True)
 
 
@@ -140,7 +142,7 @@ def links():
 def main():
     if sys.version_info<(3,11):raise SystemExit("Use Python 3.11 or newer")
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
-    for script in ("replay","lookahead","draft_replay","extents","sweep_replay",
+    for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings",
                    "storage","capacity","capacity_runner","benchmark","evidence",
                    "range_results","layout_results","order_results","control_results","graph_evidence","sharing"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]

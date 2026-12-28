@@ -99,8 +99,10 @@ def replay_path(left,right,layers,window,answer):
         raise ValueError("witness does not realize the reported objective")
 
 
-def two(left,right,layers,window):
-    """Exact optimum for two requests, or two internally aligned cohorts."""
+def maximize(left,right,layers,window,credit=None):
+    """Maximize shared credit. A key must have equal nonnegative credit
+    at any two positions eligible to meet. The default gives one per key.
+    """
     n=len(left)
     if not n or n!=len(right) or layers<1 or n%layers or window<0:
         raise ValueError("expected equal nonempty traces of complete tokens")
@@ -121,7 +123,7 @@ def two(left,right,layers,window):
             for (a,b),(score,path) in frontier.items():
                 visited+=1
                 common=a&b
-                score+=common.bit_count()
+                score+=common.bit_count() if credit is None else credit(i,common)
                 if score>best:
                     best,moves=score,path
                 # D advances both rows. A and B advance one side a token
@@ -134,6 +136,12 @@ def two(left,right,layers,window):
                     put(i,j+layers,a^common,right[j+layers],score,path+"B")
     if states or best<0:
         raise ValueError("incomplete frontier traversal")
+    return best,moves,visited
+
+
+def two(left,right,layers,window):
+    """Exact optimum for two requests, or two internally aligned cohorts."""
+    best,moves,visited=maximize(left,right,layers,window)
     total=sum(x.bit_count() for x in itertools.chain(left,right))
     answer=Answer(total-best,best,moves,visited)
     replay_path(left,right,layers,window,answer)

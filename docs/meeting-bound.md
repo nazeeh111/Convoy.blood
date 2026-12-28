@@ -4,6 +4,12 @@ An overlap count alone can violate the graph's dependency order. Imagine one sin
 
 The [offline optimizer](../bench/meeting_bound.py) measures that difference on recorded expert choices. It solves a restricted two-request problem exactly. It supplies bounds with more requests. The optimizer has access to the complete trace. The serving scheduler sees only the current parked rows.
 
+## What the traces show
+
+The [complete results](../results/trace/MEETINGS.md) use 95 cohorts, 740 weighted pair problems and 44 pooled configurations. The primary comparison permits one position of separation. In the two-request case, OLMoE fell from 134,090 to 131,181 loads and Granite from 21,799 to 21,308. Those savings of 2.17% and 2.25% are exact under the rules below. Relaxing the order between different keys suggested 5.10% and 7.93%.
+
+At four requests the pair constraints reduce the savings ceiling from 11.91% to 9.19% on OLMoE and from 16.01% to 13.71% on Granite. They do not tighten it at eight requests or more. With 16 OLMoE requests the best tested two-group schedules save 161 loads out of 49,540. With 12 Granite requests they save none. Both results are unchanged at a limit of four positions. The bounds still allow substantially better schedules. These data give no reason to add an intentional delay to every already aligned request.
+
 ## Rules of the experiment
 
 Use the [pinned OLMoE and Granite suffixes](research.md), their original request order, disjoint complete groups and the same excluded prompt and early positions. A row refers to one generated position at one layer. Every rank must be computed once, and ranks in a row can be served in any order. A request can advance only after every rank in its current row has completed. Each load can serve a subset of the pending ranks selecting exactly that layer and expert. Each matching request retains its own rank and output.
@@ -46,6 +52,19 @@ Partition the requests into two groups. Within a group advance in lockstep and t
 
 Try the first half against the second, alternating lanes and each single lane against all remaining lanes. Remove complementary duplicates. Keep the best feasible schedule per cohort. This count is an upper bound on the minimum number of loads. Its saving is a **lower bound** on the best possible saving. There is no claim of an optimal schedule for three or more independent lanes.
 
+## A tighter ceiling from request pairs
+
+A dispatch with seven consumers serves 21 pairs simultaneously. Each of the 21 pairs must be able to meet at that key without violating either request’s order. The [pair calculation](../bench/pair_ceiling.py) uses this constraint for the primary window of one. It needs no assumption that all pairs can realize their individual optima at once.
+
+1. Split each key into components wherever two consecutive uses are more than W positions apart. A valid dispatch lies entirely inside one component. Give that component a nonnegative price per pair. Every possible meeting of two uses of this key has the same price within the component.
+2. A dispatch of size m costs one load plus its price times the number of pairs, m × (m − 1) / 2. To lower-bound that combined cost, let d be the component’s number of uses and g its single-key minimum. For every possible load count r from g through d, distribute d uses as evenly as possible over r loads. Moving one use from a larger load to a smaller one reduces the pair count whenever their sizes differ by two or more. Thus, writing d = qr + s with 0 ≤ s < r, the fewest pairs ignoring all further constraints is r × q × (q − 1) / 2 + qs. Minimize combined cost across r. Sum these minima over components to get a charge C.
+3. Project any real schedule onto two chosen requests. Ignore the other requests and discard loads unused by either. A load used by both earns its component’s price. The projected order is still legal. Its total price cannot exceed the maximum found by the two-request optimizer with those prices as rewards. The earlier exchange proof still works because a displaced match of a key necessarily belongs to the same component and has the same price.
+4. Sum those pairwise maxima to get a budget P. Every real schedule pays at least C in combined cost and spends at most P on pairs. It therefore needs at least the ceiling of C − P loads. Take the larger of this floor and the independent single-key floor in each cohort before pooling counts.
+
+For a component with h uses at a given aligned position, each of those h uses sees h consumers. Average this multiplicity over uses by dividing the sum of squared position counts by d. Choose k as the largest integer strictly below that average, with a minimum of one. The price is 2 / (k × (k + 1)). This makes groups of k and k + 1 consumers equal in combined cost per use. The choice is a heuristic for tightening the bound. Any nonnegative component prices would preserve validity. All charges and pair budgets in [pairs.csv](../results/trace/pairs.csv) are integers in units of 1 / `scale`, with a common denominator per cohort. `weighted` and `lower` are already in whole loads.
+
+With two requests all prices equal one. The combined cost always equals the total demand, and the budget counts the exact maximum number of joint loads. With more requests the independent pair budgets can include incompatible schedules. The result can be loose even with exact pair optimizers.
+
 ## Checks and context
 
 [Independent enumeration](../tests/meetings.py) tries every compatible nonempty subset of current consumers for every key, including executing a matching key for one request alone. It does not assume the three-step recurrence. Tests also solve the one-key relaxation by exhaustive partitions, exercise partially completed rows, compare both lane orders and check the bounds with more than two requests.
@@ -53,6 +72,9 @@ Try the first half against the second, alternating lanes and each single lane ag
 ```sh
 python3 tests/meetings.py --algorithms-only
 python3 bench/meeting_bound.py --out results/trace/meetings.csv
+python3 bench/pair_ceiling.py --out results/trace/pairs.csv
+python3 tests/meetings.py --records-only
+python3 bench/meeting_report.py results/trace
 ```
 
 [Bevy](https://arxiv.org/abs/2611.04794) studies scheduling concurrent offloaded requests and batching available work. [XShare](https://arxiv.org/abs/2602.07265) studies batch-aware expert selection. The question here keeps the complete selected sets fixed and asks how far different token positions can align subject to the causal order. This is a model of read counts. It does not reproduce a GPU implementation or claim priority for a scheduling method.
