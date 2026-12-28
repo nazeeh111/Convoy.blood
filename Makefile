@@ -59,6 +59,7 @@ test: check example
 	$(PYTHON) bench/sensitivity.py results/paired --check
 	$(PYTHON) tests/benchmark.py
 	$(PYTHON) tests/sweep_replay.py
+	$(PYTHON) bench/sweep_report.py results/trace/sweep.csv --out results/trace/SWEEP.md
 	$(PYTHON) tests/sharing.py --check results/sharing/reads.json
 	$(PYTHON) bench/witness.py results/sharing/reads.json --fetch 75 --out results/sharing/load75.svg
 
@@ -84,6 +85,8 @@ replay:
 	$(PYTHON) bench/lookahead.py --out results/trace/lookahead.csv
 	$(PYTHON) bench/extents.py --out results/trace/extents.csv
 	$(PYTHON) bench/draft_replay.py --out results/trace/draft-replay.csv
+	$(PYTHON) bench/sweep_replay.py --out results/trace/sweep.csv
+	$(PYTHON) bench/sweep_report.py results/trace/sweep.csv --out results/trace/SWEEP.md
 
 baseline:
 	$(PYTHON) bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)

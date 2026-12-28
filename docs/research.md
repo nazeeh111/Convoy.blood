@@ -41,6 +41,10 @@ Ratios pool counts across complete groups. Each percentage after the cold column
 
 Run `python3 bench/replay.py` with NumPy installed. The script downloads only pinned public trace files, verifies them before parsing, and emits [all wave counts](../results/trace/waves.csv). No network is needed once `.local/traces` contains the matching files. The live engine has independent, asynchronous frontiers and uses cache hits first within a chosen request. These replay policies estimate an opportunity, not event-for-event live execution.
 
+## Change the order of work after the layers drift
+
+The fixed waves above cannot change when another lane reaches a matching layer. The [event replay](sweep.md) instead allows an online owner policy to advance different ready rows. It keeps the original recorded routes and introduces explicit timing assumptions. At maximum concurrency, the number of expert payload loads fell by about half against cyclic ownership. At four agents it increased for both models. The [counter table](../results/trace/SWEEP.md) includes the costs of urgency overrides, lighter transfers and slower dense work. This comparison concerns the order in which actual selections are served. It needs no draft tokens.
+
 ## Verification sensitivity
 
 A follow-up [CPU experiment](../bench/lookahead.py) asks how many additional transfers speculative verification could afford. It uses the same generated suffixes and same disjoint request groups. The first replay above preceded native expert execution. This follow-up came after the live runs.
