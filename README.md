@@ -4,9 +4,17 @@
 
 [Run the server](#run-the-server) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
 
+## Consecutive expert reads
+
+Convoy can now finish pending work on a cache entry before eviction and read consecutive selected experts together. Use `--read-span 4` with at least four slots. It reads from the original GGUF and never fills gaps with unselected experts. One expert is still the default.
+
+In a separate four-slot study with file caching discouraged on Apple M4, grouping up to four experts improved the HTTP task rate by a median **60.6%** against the original same-key sharing policy at 8–16 agents. It cut positional read calls per token by 65.9%, process disk bytes per token by 19.6% and p95 by 40.7%. It won 34 of 36 paired HTTP trials in that range. These comparisons use Cues. They measure the effect of the scheduling and loader changes within Convoy.
+
+There is a trade-off. With ordinary file caching, the engine lost 15.3% in the median of the two higher-concurrency points tested. These short runs do not establish a benefit on a pretrained model. [Experiment design](docs/range-experiment.md) · [Disk results](results/ranges/disk/REPORT.md) · [Cached results](results/ranges/cache/REPORT.md) · [Correctness](results/ranges/parity.json)
+
 ## What the runs show
 
-**At 16 agents Convoy completed 26% more HTTP tasks per hour than interleaved offloading. Tuned Ollama and llama.cpp were faster at every concurrency.** The full sweep ran on an Apple M4 with 32 GiB RAM. All 5,376 timed responses matched their targets. This comparison uses Cues, a 1.5 MB memorization model that fits in RAM.
+**In the original two-slot study at 16 agents Convoy completed 26% more HTTP tasks per hour than interleaved offloading. Tuned Ollama and llama.cpp were faster at every concurrency.** The full sweep ran on an Apple M4 with 32 GiB RAM. All 5,376 timed responses matched their targets. This comparison uses Cues, a 1.5 MB memorization model that fits in RAM.
 
 | 16 agents | Tasks/h | p95 completion | Peak RSS | SSD reads/token |
 | --- | ---: | ---: | ---: | ---: |
@@ -72,6 +80,8 @@ The smoke test should return `Paris` for `France:`. The recorded artifact digest
 python3 tests/replay.py
 python3 tests/lookahead.py
 python3 tests/evidence.py
+python3 tests/extents.py
+python3 tests/range_results.py
 make replay
 ```
 
@@ -81,7 +91,7 @@ The tests check the recorded counts and brute-force the offline bound with the P
 
 1. A private llama.cpp context per lane handles tokenization, attention, KV state and routing. [Two small graph edits](tools/prepare.py) expose the selected IDs and leave the weighted rank reduction on the original graph.
 2. [Blood](src/schedule.blood) chooses an owner cyclically. It pairs work only when the model, layer and expert match. A lane arriving during a read can join that read. Each token retains its own output destination and rank.
-3. [The Blood loader](src/loader.blood) maps each selected key to three checked file ranges, caches a bounded number of groups and pins the buffer through the native multiply. [Native code](native/engine.cpp) uses GGML vector dot products and SwiGLU. The next transfer can overlap computation.
+3. [The Blood loader](src/loader.blood) and its [range planner](src/extents.blood) map each selected key to three checked file ranges, cache a bounded number of groups and pin the buffer through the native multiply. [Native code](native/engine.cpp) uses GGML vector dot products and SwiGLU. The next transfer can overlap computation.
 4. [The inference loop](src/main.blood) releases a suspended graph only after all of its selected ranks have been written. A deadline and a bounded grace period limit intentional waiting. Time spent inside I/O and compute still counts toward latency.
 
 Use `./convoy --help` for control modes, storage and context settings. The [benchmark sources](bench/) and [audit tests](tests/) are included. Source is MIT licensed. Upstream software, traces and model inputs retain their respective terms. See [third-party notices](NOTICE.md).

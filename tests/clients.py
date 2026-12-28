@@ -88,6 +88,7 @@ def check(clients, cases, errors):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--host")
+    p.add_argument("--read-span",type=int,choices=range(1,17),default=1)
     p.add_argument("--lanes",type=int,default=16)
     a=p.parse_args()
     cases=json.loads((ROOT/"examples/cues.json").read_text())
@@ -95,7 +96,11 @@ def main():
         if a.host:
             clients=[ollama.Client(host=a.host,timeout=180,trust_env=False) for _ in range(a.lanes+2)]
         else:
-            channels, control, _=stack.enter_context(server(convoy_cmd("convoy",a.lanes),a.lanes+2))
+            cmd=convoy_cmd("convoy",a.lanes)
+            if a.read_span>1:
+                cmd[cmd.index("--slots")+1]=str(a.read_span)
+                cmd.extend(["--read-span",str(a.read_span)])
+            channels, control, _=stack.enter_context(server(cmd,a.lanes+2))
             clients=[from_socket(c) for c in channels]
         for client in clients:
             stack.callback(client.close)
@@ -104,6 +109,7 @@ def main():
                 "streams":len(output),"answers":output,"error_codes":[400,404]}
         if not a.host:
             result["metrics"]=control.json("/metrics")
+            if a.read_span>1:assert result["metrics"]["merged_fetches"]>0
         print(json.dumps(result,indent=2))
 
 

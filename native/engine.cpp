@@ -1,4 +1,5 @@
 #include "bridge.hpp"
+#include "range_io.hpp"
 #include "llama.h"
 #include <algorithm>
 #include <array>
@@ -428,6 +429,9 @@ extern "C" int64_t cv_pread(u64 slot,u64 dst,u64 offset,u64 n) {
         offset>model->size || n>model->size-offset) return -1;
     auto res=pread(model->fd,buffers[slot].data()+dst,n,off_t(offset));
     return res<0 && errno==EINTR ? -2 : res;
+}
+extern "C" int64_t cv_preadv(const u64 * slots,size_t count,u64 dst,u64 start,u64 part,u64 done) {
+    return convoy_io::read_span(model->fd,model->size,buffers,slots,count,dst,start,part,done);
 }
 extern "C" void cv_join() {
     lock guard(compute.mu);

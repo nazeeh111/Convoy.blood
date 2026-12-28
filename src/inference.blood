@@ -35,6 +35,12 @@ pub struct Metrics {
     pub pread_calls: u64 = 0
     pub read_ns: u64 = 0
     pub fetches: u64 = 0
+    pub read_batches: u64 = 0
+    pub merged_fetches: u64 = 0
+    pub widest_read: u64 = 0
+    pub eviction_assists: u64 = 0
+    pub owner_turns: u64 = 0
+    pub max_dispatches_per_turn: u64 = 0
     pub hits: u64 = 0
     pub rank_outputs: u64 = 0
     pub dispatches: u64 = 0
@@ -64,6 +70,12 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
     report.pread_calls = store.calls
     report.read_ns = store.read_ns
     report.fetches = store.misses
+    report.read_batches = store.misses - store.merged
+    report.merged_fetches = store.merged
+    report.widest_read = store.widest
+    report.eviction_assists = b.assists
+    report.owner_turns = b.turn
+    report.max_dispatches_per_turn = b.max_jobs_per_turn
     report.hits = store.hits
     report.rank_outputs = b.visits
     report.dispatches = b.launches

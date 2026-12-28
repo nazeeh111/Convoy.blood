@@ -24,15 +24,21 @@ def run(host,fds=()):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--host")
+    ap.add_argument("--read-span",type=int,choices=range(1,17),default=1)
     args=ap.parse_args()
     if args.host:
         data=run(args.host)
     else:
-        with server(convoy_cmd(lanes=4),4) as (clients,control,_):
+        cmd=convoy_cmd(lanes=4)
+        if args.read_span>1:
+            cmd[cmd.index("--slots")+1]=str(args.read_span)
+            cmd.extend(["--read-span",str(args.read_span)])
+        with server(cmd,4) as (clients,control,_):
             data=run("http://127.0.0.1:11435",[c.sock.fileno() for c in clients])
             metrics=control.json("/metrics")
             if metrics["completed"]!=6 or metrics["rejected"]!=1:
                 raise ValueError("unexpected server totals")
+            if args.read_span>1:assert metrics["merged_fetches"]>0
             data["metrics"]=metrics
     print(json.dumps(data,indent=2))
 

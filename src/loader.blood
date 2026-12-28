@@ -26,6 +26,8 @@ pub struct Loader {
     pub bytes: u64 = 0
     pub misses: u64 = 0
     pub hits: u64 = 0
+    pub merged: u64 = 0
+    pub widest: u64 = 0
     pub read_ns: u64 = 0
 }
 
@@ -138,6 +140,7 @@ priv fn fetch(mut store: Loader, key: u64, pinned: Option<u64>) -> Option<u64> n
     store.read_ns += Host.now() - began
     if !ok { return .None }
     store.misses += 1
+    store.widest = std.num.max(store.widest, 1)
     store.slots[slot] = Slot { key: key, touch: store.clock }
     store.resident[key] = slot + 1
     .Some(slot)

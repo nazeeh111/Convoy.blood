@@ -1,0 +1,282 @@
+{
+  "model": "4ca9db950fa8fbfeb421a987d7f1bb1fee15558f7e375c7c6f60116a24c86c22",
+  "page_bytes": 16384,
+  "tile_bytes": 16384,
+  "matrix_starts": [
+    142496,
+    273568,
+    404640,
+    604064,
+    735136,
+    866208,
+    1065632,
+    1196704,
+    1327776
+  ],
+  "trials": [
+    {
+      "width": 2,
+      "repeat": 0,
+      "method": "scatter",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 12812833,
+      "process_bytes": 2359296,
+      "device_ops": 379,
+      "device_bytes": 8744960
+    },
+    {
+      "width": 2,
+      "repeat": 0,
+      "method": "contiguous",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 9097875,
+      "process_bytes": 1769472,
+      "device_ops": 196,
+      "device_bytes": 6160384
+    },
+    {
+      "width": 2,
+      "repeat": 1,
+      "method": "contiguous",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 5033042,
+      "process_bytes": 1769472,
+      "device_ops": 117,
+      "device_bytes": 3678208
+    },
+    {
+      "width": 2,
+      "repeat": 1,
+      "method": "scatter",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 6077000,
+      "process_bytes": 2359296,
+      "device_ops": 196,
+      "device_bytes": 5431296
+    },
+    {
+      "width": 2,
+      "repeat": 2,
+      "method": "contiguous",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 3891125,
+      "process_bytes": 1769472,
+      "device_ops": 132,
+      "device_bytes": 2994176
+    },
+    {
+      "width": 2,
+      "repeat": 2,
+      "method": "scatter",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 7051375,
+      "process_bytes": 2359296,
+      "device_ops": 171,
+      "device_bytes": 4612096
+    },
+    {
+      "width": 2,
+      "repeat": 3,
+      "method": "scatter",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 4545834,
+      "process_bytes": 2359296,
+      "device_ops": 164,
+      "device_bytes": 4677632
+    },
+    {
+      "width": 2,
+      "repeat": 3,
+      "method": "contiguous",
+      "calls": 36,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 2331583,
+      "process_bytes": 1769472,
+      "device_ops": 78,
+      "device_bytes": 2756608
+    },
+    {
+      "width": 4,
+      "repeat": 0,
+      "method": "scatter",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 4269584,
+      "process_bytes": 2359296,
+      "device_ops": 124,
+      "device_bytes": 4083712
+    },
+    {
+      "width": 4,
+      "repeat": 0,
+      "method": "contiguous",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 2040292,
+      "process_bytes": 1474560,
+      "device_ops": 59,
+      "device_bytes": 2351104
+    },
+    {
+      "width": 4,
+      "repeat": 1,
+      "method": "contiguous",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 2649708,
+      "process_bytes": 1474560,
+      "device_ops": 71,
+      "device_bytes": 2953216
+    },
+    {
+      "width": 4,
+      "repeat": 1,
+      "method": "scatter",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 5262125,
+      "process_bytes": 2359296,
+      "device_ops": 163,
+      "device_bytes": 4538368
+    },
+    {
+      "width": 4,
+      "repeat": 2,
+      "method": "contiguous",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 1283625,
+      "process_bytes": 1474560,
+      "device_ops": 55,
+      "device_bytes": 2412544
+    },
+    {
+      "width": 4,
+      "repeat": 2,
+      "method": "scatter",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 3925250,
+      "process_bytes": 2359296,
+      "device_ops": 165,
+      "device_bytes": 4866048
+    },
+    {
+      "width": 4,
+      "repeat": 3,
+      "method": "scatter",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 7970750,
+      "process_bytes": 2359296,
+      "device_ops": 221,
+      "device_bytes": 6344704
+    },
+    {
+      "width": 4,
+      "repeat": 3,
+      "method": "contiguous",
+      "calls": 18,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 1187208,
+      "process_bytes": 1474560,
+      "device_ops": 37,
+      "device_bytes": 1703936
+    },
+    {
+      "width": 8,
+      "repeat": 0,
+      "method": "scatter",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 5633000,
+      "process_bytes": 2359296,
+      "device_ops": 154,
+      "device_bytes": 4538368
+    },
+    {
+      "width": 8,
+      "repeat": 0,
+      "method": "contiguous",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 706125,
+      "process_bytes": 1327104,
+      "device_ops": 10,
+      "device_bytes": 1327104
+    },
+    {
+      "width": 8,
+      "repeat": 1,
+      "method": "contiguous",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 892458,
+      "process_bytes": 1327104,
+      "device_ops": 41,
+      "device_bytes": 2371584
+    },
+    {
+      "width": 8,
+      "repeat": 1,
+      "method": "scatter",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 3465292,
+      "process_bytes": 2359296,
+      "device_ops": 156,
+      "device_bytes": 5361664
+    },
+    {
+      "width": 8,
+      "repeat": 2,
+      "method": "contiguous",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 1150208,
+      "process_bytes": 1327104,
+      "device_ops": 47,
+      "device_bytes": 2195456
+    },
+    {
+      "width": 8,
+      "repeat": 2,
+      "method": "scatter",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 3629542,
+      "process_bytes": 2359296,
+      "device_ops": 124,
+      "device_bytes": 3948544
+    },
+    {
+      "width": 8,
+      "repeat": 3,
+      "method": "scatter",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 3436166,
+      "process_bytes": 2359296,
+      "device_ops": 127,
+      "device_bytes": 3854336
+    },
+    {
+      "width": 8,
+      "repeat": 3,
+      "method": "contiguous",
+      "calls": 9,
+      "logical_bytes": 1179648,
+      "elapsed_ns": 783667,
+      "process_bytes": 1327104,
+      "device_ops": 27,
+      "device_bytes": 1511424
+    }
+  ]
+}

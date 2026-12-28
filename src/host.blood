@@ -9,6 +9,7 @@ pub extern service Host {
     fn matrix(layer: u64, part: u64, bytes: u64) -> u64 = "cv_matrix"
     fn allocate(slots: u64, size: u64, pipeline: u64) -> i32 = "cv_allocate"
     fn pread(slot: u64, dst: u64, offset: u64, size: u64) -> i64 = "cv_pread"
+    fn preadv(slots: [u64], dst: u64, start: u64, part: u64, done: u64) -> i64 = "cv_preadv"
     fn apply(slot: u64, layer: u64, expert: u64, jobs: [u64]) -> i32 = "cv_apply"
     fn join() = "cv_join"
     fn start(lane: u64, prompt: [u8], cap: u64) -> i32 = "cv_start"

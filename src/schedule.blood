@@ -26,6 +26,9 @@ pub struct Board {
     pub decode_jobs: u64 = 0
     pub arrivals: u64 = 0
     pub launches: u64 = 0
+    pub assists: u64 = 0
+    pub turn_base: u64 = 0
+    pub max_jobs_per_turn: u64 = 0
     pub pinned: Option<u64> = .None
 }
 
@@ -92,18 +95,22 @@ pub struct Work {
     pub decoding: u64 = 0
 }
 
+priv fn start_turn(mut b: Board, lane: u64) {
+    b.turn += 1
+    b.turn_base = b.launches
+    b.cursor = (lane + 1) % b.rows.len()
+}
+
 // Consume only rows with a real top-k match in the same layer. The ABI
 // encodes destinations, never activations or prompt data. Every destination
 // is checked against the live GGML ID tensor again before the multiply.
-priv fn collect(mut b: Board, choice: Choice, store: Loader, decoding: Vec<bool>, share: bool, now: u64) -> Work {
+priv fn gather(mut b: Board, key: u64, store: Loader, decoding: Vec<bool>, only: Option<u64>, now: u64) -> Work {
     let w = Work {}
-    let layer = choice.key / store.experts
-    let expert = (choice.key % store.experts).to_u32()
+    let layer = key / store.experts
+    let expert = (key % store.experts).to_u32()
     let count = b.rows.len()
-    b.turn += 1
-    b.cursor = (choice.lane + 1) % count
     for i in 0..count {
-        if !share && i != choice.lane { continue }
+        if only is .Some(lane) && i != lane { continue }
         if b.rows[i].left == 0 || b.rows[i].layer != layer { continue }
         let before = w.jobs.len()
         let width = b.rows[i].ids.len()
@@ -130,8 +137,36 @@ priv fn collect(mut b: Board, choice: Choice, store: Loader, decoding: Vec<bool>
     w
 }
 
+priv fn collect(mut b: Board, choice: Choice, store: Loader, decoding: Vec<bool>, share: bool, now: u64) -> Work {
+    start_turn(mut b, choice.lane)
+    let only: Option<u64> = if share { .None } else { .Some(choice.lane) }
+    gather(mut b, choice.key, store, decoding, only, now)
+}
+
+priv fn join_arrivals(mut b: Board, span: Extent, store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, audit: bool) -> bool needs { Host } {
+    let layer = span.first / store.experts
+    for i in 0..sessions.len() {
+        // A completed eviction assist is still parked until release_rows.
+        if sessions[i].id == 0 || b.rows[i].left != 0 || b.rows[i].started { continue }
+        let state = Host.state(i)
+        if state <= 0 || state.to_u64() != layer + 1 { continue }
+        if !capture(mut sessions[i], i, layer, mut b, mut decoding, store, audit) { return false }
+        for id in b.rows[i].ids {
+            let key = layer * store.experts + id.to_u64()
+            if key >= span.first && key - span.first < span.count {
+                b.arrivals += 1
+                break
+            }
+        }
+    }
+    true
+}
+
 priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
     let share = cfg.mode == "convoy"
+    if cfg.drain_victims && lookup(store, choice.key).is_none() {
+        return issue_span(mut b, choice, mut store, mut sessions, mut decoding, cfg)
+    }
     let misses = store.misses
     let dest = fetch(mut store, choice.key, b.pinned)
     Host.join()
@@ -139,16 +174,9 @@ priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec
     let .Some(slot) = dest else { return false }
     // A graph may have reached this very layer during pread. Give it the
     // in-hand read immediately, before a different key can evict the slot.
-    let layer = choice.key / store.experts
     if share && store.misses > misses {
-        for i in 0..sessions.len() {
-            if sessions[i].id == 0 || b.rows[i].left != 0 { continue }
-            let state = Host.state(i)
-            if state > 0 && state.to_u64() == layer + 1 {
-                if !capture(mut sessions[i], i, layer, mut b, mut decoding, store, cfg.audit) { return false }
-                if b.rows[i].ids.contains((choice.key % store.experts).to_u32()) { b.arrivals += 1 }
-            }
-        }
+        let span = Extent { first: choice.key, count: 1 }
+        if !join_arrivals(mut b, span, store, mut sessions, mut decoding, cfg.audit) { return false }
     }
     let w = collect(mut b, choice, store, decoding, share, Host.now())
     if w.lanes == 0 || Host.apply(slot, choice.key / store.experts, choice.key % store.experts, w.jobs) != 0 {
@@ -163,6 +191,7 @@ priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec
 // independent of which lane initiated the read.
 priv fn record(mut b: Board, w: Work, missed: bool) {
     b.launches += 1
+    b.max_jobs_per_turn = std.num.max(b.max_jobs_per_turn, b.launches - b.turn_base)
     b.visits += w.jobs.len()
     b.together += w.lanes - 1
     b.decode_jobs += w.decoding

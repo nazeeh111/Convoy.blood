@@ -15,7 +15,7 @@ export LD_LIBRARY_PATH := $(CURDIR)/build/lib:$(LD_LIBRARY_PATH)
 export DYLD_LIBRARY_PATH := $(CURDIR)/build/lib:$(DYLD_LIBRARY_PATH)
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench
+.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench ranges verify-ranges
 all: blood
 
 setup:
@@ -46,6 +46,8 @@ test: check example
 	$(PYTHON) tests/server.py
 	$(PYTHON) tests/replay.py
 	$(PYTHON) tests/lookahead.py
+	$(PYTHON) tests/extents.py
+	$(PYTHON) tests/range_results.py
 	$(PYTHON) tests/storage.py
 	$(PYTHON) tests/capacity.py
 	$(PYTHON) tests/evidence.py
@@ -70,6 +72,7 @@ js-clients: example
 replay:
 	$(PYTHON) bench/replay.py
 	$(PYTHON) bench/lookahead.py --out results/trace/lookahead.csv
+	$(PYTHON) bench/extents.py --out results/trace/extents.csv
 
 baseline:
 	$(PYTHON) bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)
@@ -86,3 +89,18 @@ bench: example
 	$(PYTHON) bench/measure.py build/runs/main.jsonl --with-ollama --tuning build/runs/tuning.jsonl --repeats 2
 	$(PYTHON) bench/report.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --out build/runs
 	$(PYTHON) bench/chart.py build/runs
+
+verify-ranges: example
+	$(CXX) -std=c++17 -O1 -Wall -Wextra -Werror tests/range_io.cpp -o build/range-test
+	build/range-test
+	$(PYTHON) tests/span_parity.py
+	$(PYTHON) tests/quantized.py
+	$(PYTHON) tests/clients.py --read-span 4
+	$(PYTHON) tools/js_client.py
+	$(PYTHON) tests/javascript.py --read-span 4
+
+ranges: example
+	$(PYTHON) bench/ranges.py build/runs/disk --uncached
+	$(PYTHON) bench/range_report.py build/runs/disk
+	$(PYTHON) bench/ranges.py build/runs/cache --agents 1 4 8 16
+	$(PYTHON) bench/range_report.py build/runs/cache

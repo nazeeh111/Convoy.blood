@@ -1,0 +1,153 @@
+namespace convoy
+
+// A range is an increasing sequence of cold, currently demanded keys.
+// It may not cross a hole, a cache hit, or the end of the current layer.
+@derive(Copy, Eq, Show)
+pub struct Extent {
+    pub first: u64
+    pub count: u64
+}
+
+priv fn segment(cold: Vec<u8>, anchor: u64, limit: u64) -> Extent {
+    let left = anchor
+    while left > 0 && cold[left - 1] != 0 { left -= 1 }
+    let first = anchor - (anchor - left) % limit
+    let end = first + 1
+    while end < cold.len() && end - first < limit && cold[end] != 0 { end += 1 }
+    Extent { first: first, count: end - first }
+}
+
+priv fn extent(b: Board, store: Loader, owner: u64, requested: u64) -> Extent {
+    // The byte cap limits non-preemptible work even when all 16 keys match.
+    // A single expert is still legal if it fits the configured slot budget.
+    let limit = std.num.min(std.num.min(requested, store.slots.len()), 134217728 / store.stride)
+    if limit < 2 { return Extent { first: owner, count: 1 } }
+    let layer = owner / store.experts
+    let base = layer * store.experts
+    let cold = Vec.filled<u8>(store.experts, 0)
+    for row in b.rows {
+        if row.layer != layer || row.left == 0 { continue }
+        for id in row.ids {
+            if id == std.u32.MAX { continue }
+            let e = id.to_u64()
+            if cold[e] == 0 && lookup(store, base + e).is_none() { cold[e] = 1 }
+        }
+    }
+    let part = segment(cold, owner - base, limit)
+    Extent { first: base + part.first, count: part.count }
+}
+
+// Pick different LRU victims without changing the current map. A slot that is
+// about to be evicted can still satisfy every already parked consumer.
+priv fn reserve(slots: Vec<Slot>, count: u64) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for _ in 0..count {
+        let best = slots.len()
+        let age = std.u64.MAX
+        for i in 0..slots.len() {
+            if slots[i].touch >= age || ids.contains(i) { continue }
+            age = slots[i].touch
+            best = i
+            if age == 0 { break }
+        }
+        if best == slots.len() { break }
+        ids.push(best)
+    }
+    ids
+}
+
+priv fn transfer_span(mut store: Loader, slots: Vec<u64>, first: u64) -> bool needs { Host } {
+    let layer = first / store.experts
+    let expert = first % store.experts
+    if slots.is_empty() || slots.len() > store.experts - expert { return false }
+    if slots.len() == 1 { return transfer(mut store, slots[0], first) }
+    let dst: u64 = 0
+    for s in store.layers[layer] {
+        let start = s.base + expert * s.size
+        let total = s.size * slots.len()
+        let read: u64 = 0
+        let retries: u64 = 0
+        while read < total {
+            let n = Host.preadv(slots, dst, start, s.size, read)
+            store.calls += 1
+            if n == -2 && retries < 8 {
+                retries += 1
+                continue
+            }
+            if n <= 0 || n.to_u64() > total - read { return false }
+            read += n.to_u64()
+            store.bytes += n.to_u64()
+        }
+        dst += s.size
+    }
+    true
+}
+
+// Invalidate before the first write. Publish all the keys only after all
+// three tensor stripes have arrived. No partly loaded slot can be a hit.
+priv fn fill_span(mut store: Loader, slots: Vec<u64>, span: Extent) -> bool needs { Host } {
+    for id in slots {
+        let slot = store.slots[id]
+        if slot.touch != 0 { store.resident[slot.key] = 0 }
+        store.slots[id] = Slot {}
+    }
+    let start = Host.now()
+    let ok = transfer_span(mut store, slots, span.first)
+    store.read_ns += Host.now() - start
+    if !ok { return false }
+    for offset in 0..slots.len() {
+        let key = span.first + offset
+        let id = slots[offset]
+        store.clock += 1
+        store.slots[id] = Slot { key: key, touch: store.clock }
+        store.resident[key] = id + 1
+    }
+    store.misses += slots.len()
+    store.merged += slots.len() - 1
+    store.widest = std.num.max(store.widest, slots.len())
+    true
+}
+
+// The owner is unchanged. Before reusing an LRU slot, complete any parked
+// ranks that already need it. These assists never recursively request I/O.
+priv fn serve_victims(mut b: Board, mut store: Loader, slots: Vec<u64>, decoding: Vec<bool>) -> bool needs { Host } {
+    for id in slots {
+        let old = store.slots[id]
+        if old.touch == 0 { continue }
+        let w = gather(mut b, old.key, store, decoding, .None, Host.now())
+        if w.lanes == 0 { continue }
+        if Host.apply(id, old.key / store.experts, old.key % store.experts, w.jobs) != 0 { return false }
+        Host.join()
+        store.hits += 1
+        b.assists += 1
+        record(mut b, w, false)
+    }
+    true
+}
+
+priv fn issue_span(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
+    let span = extent(b, store, choice.key, cfg.read_span)
+    let slots = reserve(store.slots, span.count)
+    if slots.len() != span.count { return false }
+    Host.join()
+    b.pinned = .None
+    start_turn(mut b, choice.lane)
+    if !serve_victims(mut b, mut store, slots, decoding) { return false }
+    if !fill_span(mut store, slots, span) { return false }
+    if !join_arrivals(mut b, span, store, mut sessions, mut decoding, cfg.audit) { return false }
+    // All keys in the extent are demanded. Compute the original owner's
+    // choice first, then consume the other keys in the same scheduling turn.
+    let layer = span.first / store.experts
+    let start = choice.key - span.first
+    for j in 0..slots.len() {
+        let offset = (start + j) % slots.len()
+        let key = span.first + offset
+        let w = gather(mut b, key, store, decoding, .None, Host.now())
+        if j > 0 { Host.join() }
+        let slot = slots[offset]
+        if w.lanes == 0 || Host.apply(slot, layer, key % store.experts, w.jobs) != 0 { return false }
+        b.pinned = .Some(slot)
+        record(mut b, w, true)
+    }
+    true
+}

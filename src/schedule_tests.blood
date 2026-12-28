@@ -92,3 +92,51 @@ test "the byte budget bounds full groups before allocating a cache" {
     assert slot_count(128, 1048577, cfg) == 0
     assert slot_count(128, 0, cfg) == 0
 }
+
+test "runs split from the low end independently of the cyclic anchor" {
+    let cold: Vec<u8> = [0, 1, 1, 1, 1, 1, 0, 1]
+    for anchor in 1..5u64 {
+        assert segment(cold, anchor, 4) == Extent { first: 1, count: 4 }
+    }
+    assert segment(cold, 5, 4) == Extent { first: 5, count: 1 }
+    assert segment(cold, 7, 4) == Extent { first: 7, count: 1 }
+}
+
+test "a span never fills a gap, consumes a hit, or crosses a layer" {
+    let s = Loader { experts: 8, top: 2, stride: 49, slots: Vec.filled(4, Slot {}), resident: Vec.filled(16, 0) }
+    let b = Board { rows: Vec.filled(4, Pending {}) }
+    assert register(mut b, 0, 0, [5, 7], s, 0)
+    assert register(mut b, 1, 0, [3, 4], s, 0)
+    assert register(mut b, 2, 1, [0, 6], s, 0)
+    assert extent(b, s, 5, 4) == Extent { first: 3, count: 3 }
+    assert extent(b, s, 7, 4) == Extent { first: 7, count: 1 }
+    s.resident[4] = 1
+    assert extent(b, s, 5, 4) == Extent { first: 5, count: 1 }
+    assert register(mut b, 3, 0, [6, 5], s, 0)
+    assert extent(b, s, 7, 4) == Extent { first: 5, count: 3 }
+    s.stride = 67108865
+    assert extent(b, s, 7, 4) == Extent { first: 7, count: 1 }
+}
+
+test "vector victims stay distinct and LRU ordered" {
+    let slots: Vec<Slot> = [Slot { touch: 5 }, Slot {}, Slot { touch: 1 }, Slot {}]
+    assert reserve(slots, 4) == [1u64, 3, 2, 0]
+}
+
+test "an eviction assist cannot advance the cyclic owner twice" {
+    let s = Loader { experts: 8, top: 2 }
+    let b = Board { rows: Vec.filled(3, Pending {}) }
+    assert register(mut b, 0, 0, [3, 1], s, 0)
+    assert register(mut b, 1, 0, [5, 4], s, 0)
+    assert register(mut b, 2, 1, [2, 0], s, 0)
+    start_turn(mut b, 0)
+    for key in [5u64, 3, 4] {
+        let w = gather(mut b, key, s, [true, true, true], .None, 1)
+        assert w.lanes == 1
+        record(mut b, w, key != 5)
+    }
+    assert b.turn == 1 && b.cursor == 1
+    assert b.rows[1].left == 0 && b.rows[1].started
+    assert b.max_jobs_per_turn == 3
+    assert choose(b, s, 2, 0, 0, true) == .Some(Choice { lane: 2, key: 10 })
+}

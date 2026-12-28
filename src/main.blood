@@ -17,6 +17,8 @@ Engine reads one /api/generate JSON body per line and numbers replies from 1.
   --ctx 2048                        private context tokens per lane
   --batch 16                        prefill chunk, 1 through 64
   --threads 1                       graph threads per lane
+  --drain-victims                   serve parked hits before eviction
+  --read-span 1                     join 1 to 16 consecutive cold IDs, implies drain above one
   --window-us 100                   maximum intentional wait per router visit
   --timeout-ms 120000               per-request deadline, checked between jobs
   --uncached                        request Darwin F_NOCACHE on expert reads
