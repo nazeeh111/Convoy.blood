@@ -204,6 +204,30 @@ def counters(m,n,slack,ref,repeats=1):
     assert m["widest_read"]<=(4 if slack else 1)
 
 
+def all_lane_meetings(events,ref,cases):
+    """Stronger than finding one diverged pair at a load.
+
+    The common-width check discards digits beyond the shortest prefix.
+    This is stricter than comparing each pair up to its own shorter prefix.
+    """
+    full=pairs=common=both=0
+    for event in events:
+        members=event["readers"]
+        if len(members)!=16:continue
+        full+=1
+        if len({cases[i].key for i,step,rank in members})!=1:continue
+        if len({cases[i].answer for i,step,rank in members})!=16:continue
+        if not all(step<len(ref[i]["token_ids"]) for i,step,rank in members):continue
+        prefixes=[ref[i]["token_ids"][:step] for i,step,rank in members]
+        if not all(diverged(a,b) for a,b in combinations(prefixes,2)):continue
+        pairs+=1
+        width=min(map(len,prefixes))
+        if len({tuple(p[:width]) for p in prefixes})==16:
+            common+=1
+            both+=len({k for i,step,k in members})==2
+    return dict(full=full,pairwise=pairs,shortest_prefix=common,both_ranks=both)
+
+
 def evidence(doc):
     training(doc["training"])
     cases=inputs()
@@ -233,6 +257,8 @@ def evidence(doc):
         if n>1 and arm!="interleaved":assert same_question>0
         print(arm,m["rank_outputs"],"ranks",m["fetches"],"loads",summary["shared"],"shared",
               summary["diverged"],"diverged",same_question,"same final question and different target",flush=True)
+    all_lanes=all_lane_meetings(doc["engine"]["grouped"]["events"],ref,cases)
+    print("grouped events with 16 consumers",all_lanes,flush=True)
     h=doc["http"]
     assert h["transport"]=="inherited"
     counters(h["metrics"],16,32,ref,2)

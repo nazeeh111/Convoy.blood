@@ -10,6 +10,14 @@
 
 In this [16-lane audit](docs/sharing.md), **189 of 190 fresh expert loads shared by decoders** served at least two requests that had already produced different tokens. Every output token and all 1,582 selected ranks matched an independent llama.cpp run. Check [the record](results/sharing/reads.json) offline with `python3 tests/sharing.py --check results/sharing/reads.json`. The sample uses Cues, the small model below.
 
+### Sixteen different answers to the same question
+
+![One fresh expert load used by sixteen decoders with different four-digit prefixes and original router rank](results/swatch/load69.svg)
+
+In the [Swatch test](docs/swatch.md), 16 histories supplied different pairs of colors. Every client then asked `A?`. After four generated digits, **all 16 output prefixes differed**. One load of expert 6 at layer 1 advanced every request. Fifteen had ranked it first and one had ranked it second. The color values were excluded from training and development. The model answered all 128 histories correctly. Every engine policy matched all 36,096 selections and 768 output IDs. Both streaming endpoints returned all 256 expected replies across reused connections.
+
+The same audit shows why sharing by itself is insufficient. Single-key sharing loaded 1,759 experts versus 1,016 under interleaving, whose cache already had many of the needed weights. Grouping with layer ordering used 1,043. These are logical loads in traced runs. [Inspect the record](results/swatch/recall.json) or run `python3 tests/recall.py --check results/swatch/recall.json` offline.
+
 ## Consecutive expert reads
 
 Convoy can finish pending work on a cache entry before eviction and read consecutive selected experts together. Use `--read-span 4` with at least four slots. It reads from the original GGUF and never fills gaps with unselected experts. One expert is still the default.

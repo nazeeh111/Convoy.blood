@@ -37,6 +37,7 @@ def reports():
     import retention_report
     import sensitivity
     import sweep_report
+    import swatch_figure
     import witness
     count=0
     for name in ("cues","paired","guarded","q4","chat","uncached"):
@@ -56,6 +57,8 @@ def reports():
     folder=RESULTS/"sharing"
     proof=json.loads((folder/"reads.json").read_text())
     count+=stored(folder,{"load75.svg":witness.draw(proof,75)})
+    folder=RESULTS/"swatch"
+    count+=stored(folder,{"load69.svg":swatch_figure.draw(json.loads((folder/"recall.json").read_text()))})
     folder=RESULTS/"trace"
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "MEETINGS.md":meeting_report.report(folder),
@@ -154,12 +157,13 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout",
                    "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates","explore"):
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates","explore","recall","swatch_plan"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
         if script=="churn":args+=["--check","results/sharing/churn.json"]
         if script=="prefill":args+=["--check","results/prefill"]
         if script=="templates":args+=["--check","results/prefill/templates.json"]
+        if script=="recall":args+=["--check","results/swatch/recall.json"]
         subprocess.run(args,check=True,cwd=ROOT)
     reports()
     sdk()

@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" width="1120" height="768" viewBox="0 0 1120 768" aria-labelledby="title desc">
+<title id="title">One expert load, sixteen different answers in progress</title>
+<desc id="desc">Each user asks A after giving a different pair of colors. All sixteen generated prefixes differ after four digits. In layer 1 all requests selected expert 6. Request 11 ranked it second. Every answer matched its own history and independent decoding.</desc>
+<rect width="1120" height="768" fill="#f8f9f6" rx="16"/>
+<g font-family="system-ui, sans-serif" fill="#142f43">
+<text x="36" y="48" text-anchor="start" font-size="32" fill="#142f43" font-weight="620">One load, sixteen answers in progress</text>
+<text x="36" y="81" text-anchor="start" font-size="18" fill="#4c626c" font-weight="450">Each history supplied two unseen colors. All clients asked for A. The first four generated digits already differed.</text>
+<rect x="36" y="108" width="1048" height="68" rx="10" fill="#142f43"/>
+<text x="60" y="150" text-anchor="start" font-size="24" fill="#fff" font-weight="610">Load 69</text>
+<text x="232" y="150" text-anchor="start" font-size="20" fill="#cee4e3" font-weight="500">Layer 1</text>
+<text x="380" y="150" text-anchor="start" font-size="24" fill="#fff" font-weight="610">Expert 6</text>
+<text x="584" y="150" text-anchor="start" font-size="18" fill="#cee4e3" font-weight="500">48 KiB of weights</text>
+<text x="1058" y="150" text-anchor="end" font-size="20" fill="#fff" font-weight="550">16 decoder requests</text>
+<text x="36" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Request</text>
+<text x="136" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Answer so far</text>
+<text x="299" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Rest</text>
+<text x="393" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Router order</text>
+<path d="M36 232h504" stroke="#d3dddd"/>
+<text x="40" y="267" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">01</text>
+<rect x="92" y="244" width="32" height="32" rx="8" fill="#B2278A"/>
+<text x="136" y="268" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">B227</text>
+<path d="M228 260h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="268" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">8A</text>
+<rect x="396" y="244" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="266" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="244" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="266" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M36 288h504" stroke="#d3dddd"/>
+<text x="40" y="323" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">02</text>
+<rect x="92" y="300" width="32" height="32" rx="8" fill="#D34C94"/>
+<text x="136" y="324" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">D34C</text>
+<path d="M228 316h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="324" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">94</text>
+<rect x="396" y="300" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="322" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="300" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="322" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">3</text>
+<path d="M36 344h504" stroke="#d3dddd"/>
+<text x="40" y="379" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">03</text>
+<rect x="92" y="356" width="32" height="32" rx="8" fill="#406367"/>
+<text x="136" y="380" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">4063</text>
+<path d="M228 372h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="380" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">67</text>
+<rect x="396" y="356" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="378" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="356" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="378" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M36 400h504" stroke="#d3dddd"/>
+<text x="40" y="435" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">04</text>
+<rect x="92" y="412" width="32" height="32" rx="8" fill="#826B00"/>
+<text x="136" y="436" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">826B</text>
+<path d="M228 428h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="436" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">00</text>
+<rect x="396" y="412" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="434" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="412" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="434" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">1</text>
+<path d="M36 456h504" stroke="#d3dddd"/>
+<text x="40" y="491" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">05</text>
+<rect x="92" y="468" width="32" height="32" rx="8" fill="#AA96C4"/>
+<text x="136" y="492" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">AA96</text>
+<path d="M228 484h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="492" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">C4</text>
+<rect x="396" y="468" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="490" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="468" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="490" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">3</text>
+<path d="M36 512h504" stroke="#d3dddd"/>
+<text x="40" y="547" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">06</text>
+<rect x="92" y="524" width="32" height="32" rx="8" fill="#06CA6C"/>
+<text x="136" y="548" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">06CA</text>
+<path d="M228 540h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="548" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">6C</text>
+<rect x="396" y="524" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="546" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="524" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="546" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M36 568h504" stroke="#d3dddd"/>
+<text x="40" y="603" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">07</text>
+<rect x="92" y="580" width="32" height="32" rx="8" fill="#247D4B"/>
+<text x="136" y="604" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">247D</text>
+<path d="M228 596h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="604" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">4B</text>
+<rect x="396" y="580" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="602" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="580" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="602" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">1</text>
+<path d="M36 624h504" stroke="#d3dddd"/>
+<text x="40" y="659" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">08</text>
+<rect x="92" y="636" width="32" height="32" rx="8" fill="#B136ED"/>
+<text x="136" y="660" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">B136</text>
+<path d="M228 652h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="299" y="660" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">ED</text>
+<rect x="396" y="636" width="44" height="32" rx="6" fill="#006550"/>
+<text x="418" y="658" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="450" y="636" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="472" y="658" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">3</text>
+<text x="580" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Request</text>
+<text x="680" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Answer so far</text>
+<text x="843" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Rest</text>
+<text x="937" y="222" text-anchor="start" font-size="16" fill="#4c626c" font-weight="540">Router order</text>
+<path d="M580 232h504" stroke="#d3dddd"/>
+<text x="584" y="267" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">09</text>
+<rect x="636" y="244" width="32" height="32" rx="8" fill="#DD096A"/>
+<text x="680" y="268" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">DD09</text>
+<path d="M772 260h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="268" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">6A</text>
+<rect x="940" y="244" width="44" height="32" rx="6" fill="#006550"/>
+<text x="962" y="266" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="994" y="244" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="1016" y="266" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M580 288h504" stroke="#d3dddd"/>
+<text x="584" y="323" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">10</text>
+<rect x="636" y="300" width="32" height="32" rx="8" fill="#79717D"/>
+<text x="680" y="324" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">7971</text>
+<path d="M772 316h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="324" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">7D</text>
+<rect x="940" y="300" width="44" height="32" rx="6" fill="#006550"/>
+<text x="962" y="322" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="994" y="300" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="1016" y="322" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">1</text>
+<path d="M580 344h504" stroke="#d3dddd"/>
+<text x="584" y="379" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">11</text>
+<rect x="636" y="356" width="32" height="32" rx="8" fill="#A9C9FF"/>
+<text x="680" y="380" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">A9C9</text>
+<path d="M772 372h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="380" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">FF</text>
+<rect x="940" y="356" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="962" y="378" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<rect x="994" y="356" width="44" height="32" rx="6" fill="#006550"/>
+<text x="1016" y="378" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<path d="M580 400h504" stroke="#d3dddd"/>
+<text x="584" y="435" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">12</text>
+<rect x="636" y="412" width="32" height="32" rx="8" fill="#0840F7"/>
+<text x="680" y="436" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">0840</text>
+<path d="M772 428h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="436" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">F7</text>
+<rect x="940" y="412" width="44" height="32" rx="6" fill="#006550"/>
+<text x="962" y="434" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="994" y="412" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="1016" y="434" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M580 456h504" stroke="#d3dddd"/>
+<text x="584" y="491" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">13</text>
+<rect x="636" y="468" width="32" height="32" rx="8" fill="#EBAE3C"/>
+<text x="680" y="492" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">EBAE</text>
+<path d="M772 484h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="492" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">3C</text>
+<rect x="940" y="468" width="44" height="32" rx="6" fill="#006550"/>
+<text x="962" y="490" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="994" y="468" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="1016" y="490" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">1</text>
+<path d="M580 512h504" stroke="#d3dddd"/>
+<text x="584" y="547" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">14</text>
+<rect x="636" y="524" width="32" height="32" rx="8" fill="#BD7497"/>
+<text x="680" y="548" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">BD74</text>
+<path d="M772 540h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="548" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">97</text>
+<rect x="940" y="524" width="44" height="32" rx="6" fill="#006550"/>
+<text x="962" y="546" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="994" y="524" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="1016" y="546" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M580 568h504" stroke="#d3dddd"/>
+<text x="584" y="603" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">15</text>
+<rect x="636" y="580" width="32" height="32" rx="8" fill="#1D6A56"/>
+<text x="680" y="604" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">1D6A</text>
+<path d="M772 596h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="604" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">56</text>
+<rect x="940" y="580" width="44" height="32" rx="6" fill="#006550"/>
+<text x="962" y="602" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="994" y="580" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="1016" y="602" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M580 624h504" stroke="#d3dddd"/>
+<text x="584" y="659" text-anchor="start" font-size="18" fill="#4c626c" font-weight="460" font-family="ui-monospace, Menlo, monospace">16</text>
+<rect x="636" y="636" width="32" height="32" rx="8" fill="#4EAF38"/>
+<text x="680" y="660" text-anchor="start" font-size="22" fill="#142f43" font-weight="600" font-family="ui-monospace, Menlo, monospace">4EAF</text>
+<path d="M772 652h46m-6 -6l6 6 -6 6" fill="none" stroke="#90a2a6" stroke-width="1.6"/>
+<text x="843" y="660" text-anchor="start" font-size="22" fill="#4c626c" font-weight="500" font-family="ui-monospace, Menlo, monospace">38</text>
+<rect x="940" y="636" width="44" height="32" rx="6" fill="#006550"/>
+<text x="962" y="658" text-anchor="middle" font-size="18" fill="#fff" font-weight="560" font-family="ui-monospace, Menlo, monospace">6</text>
+<rect x="994" y="636" width="44" height="32" rx="6" fill="#e4ebe8"/>
+<text x="1016" y="658" text-anchor="middle" font-size="18" fill="#142f43" font-weight="560" font-family="ui-monospace, Menlo, monospace">7</text>
+<path d="M560 204V682M36 684H1084" stroke="#c5d2d3"/>
+<text x="36" y="718" text-anchor="start" font-size="17" fill="#142f43" font-weight="550">The router put expert 6 second for request 11 and first for the other 15. Convoy preserved that order.</text>
+<text x="36" y="746" text-anchor="start" font-size="15" fill="#4c626c" font-weight="450">Swatch audit   /   Grouped run   /   Batch 34 read two neighboring experts   /   Every output matched independent llama.cpp</text>
+</g>
+</svg>
