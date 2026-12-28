@@ -94,9 +94,9 @@ def examples():
             torch.tensor([y+[-100]*(length-len(y)) for y in ys]))
 
 
-def export(model, path):
+def export(model, path, *, name="Convoy Cues"):
     w = gguf.GGUFWriter(path,"qwen3moe")
-    w.add_name("Convoy Cues")
+    w.add_name(name)
     w.add_block_count(L)
     w.add_context_length(512)
     w.add_embedding_length(D)
