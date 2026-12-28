@@ -22,6 +22,7 @@ pub struct Config {
     pub context: u64 = 2048
     pub slots: u64 = 8
     pub cache_mib: u64 = 512
+    pub planar: bool = false
     pub read_span: u64 = 1
     pub drain_victims: bool = false
     pub window_us: u64 = 100
@@ -70,6 +71,10 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
             "--ctx" => c.context = integer(v, 32, 131072)?
             "--slots" => c.slots = integer(v, 1, 65536)?
             "--cache-mib" => c.cache_mib = integer(v, 1, 32768)?
+            "--cache-layout" => {
+                if v != "planes" && v != "slots" { fail reject("cache layout must be slots or planes") }
+                c.planar = v == "planes"
+            }
             "--read-span" => c.read_span = integer(v, 1, 16)?
             "--window-us" => c.window_us = integer(v, 0, 10000)?
             "--timeout-ms" => c.timeout_ms = integer(v, 1, 3600000)?
@@ -84,6 +89,7 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     }
     if c.read_span > 1 { c.drain_victims = true }
     if c.drain_victims && c.mode != "convoy" { fail reject("grouped reads require convoy mode") }
+    if c.mode == "llama" && c.planar { fail reject("mmap reference has no expert slots") }
     if c.mode == "llama" && c.uncached { fail reject("mmap reference cannot honor --uncached") }
     if c.audit && !c.engine { fail reject("--audit is restricted to offline engine runs") }
     c

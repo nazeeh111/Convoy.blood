@@ -35,6 +35,9 @@ pub struct Metrics {
     pub pread_calls: u64 = 0
     pub read_ns: u64 = 0
     pub fetches: u64 = 0
+    pub cache_bands: u64 = 0
+    pub io_segments: u64 = 0
+    pub contiguous_reads: u64 = 0
     pub read_batches: u64 = 0
     pub merged_fetches: u64 = 0
     pub widest_read: u64 = 0
@@ -70,6 +73,9 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
     report.pread_calls = store.calls
     report.read_ns = store.read_ns
     report.fetches = store.misses
+    report.cache_bands = Host.info(4)
+    report.io_segments = Host.info(5)
+    report.contiguous_reads = Host.info(6)
     report.read_batches = store.misses - store.merged
     report.merged_fetches = store.merged
     report.widest_read = store.widest

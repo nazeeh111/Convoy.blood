@@ -125,6 +125,20 @@ priv fn serve_victims(mut b: Board, mut store: Loader, slots: Vec<u64>, decoding
     true
 }
 
+// Sort the selected destinations after assisting the victims. This changes
+// neither the LRU victim set nor the order of the selected expert IDs.
+priv fn order_slots(mut slots: Vec<u64>) {
+    for i in 1..slots.len() {
+        let value = slots[i]
+        let j = i
+        while j > 0 && slots[j - 1] > value {
+            slots[j] = slots[j - 1]
+            j -= 1
+        }
+        slots[j] = value
+    }
+}
+
 priv fn issue_span(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
     let span = extent(b, store, choice.key, cfg.read_span)
     let slots = reserve(store.slots, span.count)
@@ -133,6 +147,7 @@ priv fn issue_span(mut b: Board, choice: Choice, mut store: Loader, mut sessions
     b.pinned = .None
     start_turn(mut b, choice.lane)
     if !serve_victims(mut b, mut store, slots, decoding) { return false }
+    if cfg.planar { order_slots(mut slots) }
     if !fill_span(mut store, slots, span) { return false }
     if !join_arrivals(mut b, span, store, mut sessions, mut decoding, cfg.audit) { return false }
     // All keys in the extent are demanded. Compute the original owner's

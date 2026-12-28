@@ -4,6 +4,7 @@ This is a behavioral equivalence test. The fixture's answers to unseen prompts
 are deliberately not scored as natural-language answers.
 """
 from concurrent.futures import ThreadPoolExecutor
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -58,7 +59,7 @@ def signatures(rows):
     return observations
 
 
-def run():
+def run(span=1,layout="slots"):
     n=len(CASES)
     prompts=[case[1]+" "+case[3] for case in CASES]
     assert len(set(prompts))==n and not set(prompts)&{cue+":" for cue,_ in INPUTS}
@@ -75,12 +76,14 @@ def run():
     ref,refs=invoke([*args,"--mode","llama","--lanes",1],rendered)
     expected=signatures(ref)
     assert refs["completed"]==n and len({tuple(r["token_ids"]) for r in expected})>1
-    batch,actual=invoke([*args,"--mode","convoy","--lanes",n,"--slots",1],rendered)
+    opts=["--read-span",str(span),"--cache-layout",layout]
+    batch,actual=invoke([*args,"--mode","convoy","--lanes",n,"--slots",span,*opts],rendered)
     assert signatures(batch)==expected
     assert actual["decode_shared_reads"]>0 and actual["max_turn_gap"]<=n
     cmd=convoy_cmd("convoy",n)
     cmd[cmd.index("--ctx")+1]="256"
-    cmd.extend(["--timeout-ms","300000"])
+    if span>1:cmd[cmd.index("--slots")+1]=str(span)
+    cmd.extend(["--timeout-ms","300000",*opts])
     with server(cmd,n,startup=360) as (clients,ctrl,_):
         barrier=threading.Barrier(n)
         def work(i):
@@ -107,7 +110,9 @@ def run():
         live=ctrl.json("/metrics")
         assert live["completed"]==2*n and live["failures"]==live["cancelled"]==live["rejected"]==0
         assert live["max_turn_gap"]<=n
-    return dict(model=digest(MODEL),input_source="tests/conversations.py",cases=n,
+    if span>1:assert actual["merged_fetches"]>0 and live["merged_fetches"]>0
+    if span>1 and layout=="planes":assert live["contiguous_reads"]>0
+    return dict(span=span,layout=layout,model=digest(MODEL),input_source="tests/conversations.py",cases=n,
                 raw=dict(reference="unmodified llama.cpp one sequence",match=raw["match"],
                          ordered_ranks=raw["metrics"]["rank_outputs"],
                          accepted=raw["metrics"]["accepted_tokens"],
@@ -121,4 +126,8 @@ def run():
 
 
 if __name__=="__main__":
-    print(json.dumps(run(),indent=2))
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--cache-layout",choices=["slots","planes"],default="slots")
+    parser.add_argument("--read-span",type=int,default=1,choices=range(1,17))
+    args=parser.parse_args()
+    print(json.dumps(run(args.read_span,args.cache_layout),indent=2))

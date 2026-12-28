@@ -76,6 +76,7 @@ struct Model {
     }
 };
 std::unique_ptr<Model> model;
+convoy_io::Slots buffers;
 
 void rendezvous(ggml_tensor * out, int ith, int, void * opaque) {
     if (ith != 0) return;
@@ -267,6 +268,9 @@ extern "C" u64 cv_info(u64 which) {
         case 1:return model->experts;
         case 2:return model->top;
         case 3:return model->arch=="qwen3moe"?1:model->arch=="olmoe"?2:3;
+        case 4:return buffers.bands();
+        case 5:return buffers.segments;
+        case 6:return buffers.contiguous_reads;
         default:return 0;
     }
 }
@@ -332,9 +336,7 @@ extern "C" void cv_advance(u64 index,int id) {
 extern "C" void cv_abort(u64 index) { abort_lane(*model->lanes.at(index)); }
 
 namespace {
-// The host supplies aligned storage and a single positional read primitive.
-// Blood chooses what to fetch, the three offsets, retries, eviction and pinning.
-std::vector<std::vector<byte>> buffers;
+// Blood chooses the keys, offsets, retries, eviction and pinning.
 
 struct Job { const float * input; float * output; };
 struct Compute {
@@ -343,7 +345,7 @@ struct Compute {
     std::thread thread;
     bool busy = false, closing = false;
     const Layer * layer = nullptr;
-    const byte * data = nullptr;
+    std::array<const byte *,3> data{};
     std::vector<Job> jobs;
     std::vector<float> gate, up, active;
     std::vector<byte> scratch;
@@ -393,11 +395,11 @@ struct Compute {
                 ups[j]=up.data()+j*b.rows;
                 hidden[j]=active.data()+j*a.rows;
             }
-            multiply(a,data,inputs,gates,n);
-            multiply(b,data+a.bytes,inputs,ups,n);
+            multiply(a,data[0],inputs,gates,n);
+            multiply(b,data[1],inputs,ups,n);
             for (size_t j=0;j<n;++j)
                 ggml_vec_swiglu_f32(a.rows,active.data()+j*a.rows,gates[j],ups[j]);
-            multiply(c,data+a.bytes+b.bytes,hidden,outputs,n);
+            multiply(c,data[2],hidden,outputs,n);
         }
     }
     void worker() {
@@ -415,19 +417,26 @@ struct Compute {
 } compute;
 } // namespace
 
-extern "C" int cv_allocate(u64 slots,u64 bytes,u64 pipeline) {
+extern "C" int cv_allocate(u64 slots,u64 bytes,u64 flags) {
     try {
         if (!slots || !bytes || slots>65536 || bytes>(u64(32)<<30)/slots) return -1;
-        buffers.resize(slots);
-        for (auto & b:buffers) b.resize(bytes);
-        if (pipeline) compute.thread=std::thread(&Compute::worker,&compute);
+        if (!model || model->layers.empty() || flags>3) return -1;
+        uint64_t gate=model->layers.front()[0].bytes;
+        uint64_t gate_up=gate+model->layers.front()[1].bytes;
+        for (const auto & layer:model->layers) {
+            if (layer[0].bytes!=gate) gate=0;
+            if (layer[0].bytes+layer[1].bytes!=gate_up) gate_up=0;
+        }
+        buffers.allocate(slots,bytes,gate,gate_up,(flags&2)!=0);
+        if (flags&1) compute.thread=std::thread(&Compute::worker,&compute);
         return 0;
     } catch (...) { return -1; }
 }
 extern "C" int64_t cv_pread(u64 slot,u64 dst,u64 offset,u64 n) {
-    if (slot>=buffers.size() || dst>buffers[slot].size() || n>buffers[slot].size()-dst ||
-        offset>model->size || n>model->size-offset) return -1;
-    auto res=pread(model->fd,buffers[slot].data()+dst,n,off_t(offset));
+    const auto view=buffers.view(slot,dst);
+    if (!n || n>view.size || offset>model->size || n>model->size-offset) return -1;
+    ++buffers.segments;
+    auto res=pread(model->fd,view.data,n,off_t(offset));
     return res<0 && errno==EINTR ? -2 : res;
 }
 extern "C" int64_t cv_preadv(const u64 * slots,size_t count,u64 dst,u64 start,u64 part,u64 done) {
@@ -440,8 +449,13 @@ extern "C" void cv_join() {
 extern "C" int cv_apply(u64 slot,u64 layer,u64 expert,const u64 * jobs,size_t len) {
     if (slot>=buffers.size() || layer>=model->layers.size() || !len) return -1;
     auto & w=model->layers[layer];
-    if (w[0].bytes+w[1].bytes+w[2].bytes>buffers[slot].size()) return -1;
-    compute.data=buffers[slot].data();
+    size_t offset=0;
+    for (size_t part=0;part<3;++part) {
+        const auto view=buffers.view(slot,offset);
+        if (w[part].bytes>view.size) return -1;
+        compute.data[part]=view.data;
+        offset+=w[part].bytes;
+    }
     compute.layer=&w;
     compute.jobs.clear();
     for (size_t i=0;i<len;++i) {

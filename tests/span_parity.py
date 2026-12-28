@@ -30,6 +30,7 @@ def accounting(metrics,n,width):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--out",type=Path)
+    ap.add_argument("--cache-layout",choices=["slots","planes"],default="slots")
     args=ap.parse_args()
     assert digest(MODEL)==MODEL_SHA
     prompts=[cue+":" for cue,_ in INPUTS]
@@ -47,6 +48,7 @@ def main():
     for n,slots,width,sync,uncached in configurations:
         cmd=["build/convoy","engine","--model",MODEL,"--lanes",n,"--slots",slots,
              "--batch",16,"--ctx",256,"--audit","--timeout-ms",300000,"--read-span",width]
+        cmd.extend(["--cache-layout",args.cache_layout])
         if width==1:cmd.append("--drain-victims")
         if sync:cmd.append("--sync")
         if uncached:cmd.append("--uncached")
@@ -63,11 +65,15 @@ def main():
         assert stats["rank_outputs"]==ranks and stats["accepted_tokens"]==tokens
         assert stats["completed"]==len(prompts)
         accounting(stats,n,min(width,slots))
+        assert stats["cache_bands"]==(3 if args.cache_layout=="planes" else 1)
+        assert stats["io_segments"]>=stats["pread_calls"]
+        if args.cache_layout=="planes" and min(slots,width)>1:
+            assert stats["contiguous_reads"]>0
         if min(slots,width)==1:assert stats["merged_fetches"]==0
         else:assert stats["merged_fetches"]>0
         if n==1:assert stats["additional_lanes"]==0
         result=dict(agents=n,slots=slots,width=width,sync=sync,uncached=uncached,match=fingerprint(actual))
-        for key in ("read_batches","fetches","pread_calls","widest_read","max_turn_gap",
+        for key in ("cache_bands","io_segments","contiguous_reads","read_batches","fetches","pread_calls","widest_read","max_turn_gap",
                     "max_dispatches_per_turn","owner_turns","merged_fetches","eviction_assists",
                     "joined_during_read","decode_shared_reads","decode_misses"):
             result[key]=stats[key]
@@ -75,7 +81,7 @@ def main():
         print(n,slots,width,"matched",stats["merged_fetches"],"merged",stats["eviction_assists"],"assists",flush=True)
     assert any(r["eviction_assists"] for r in trials)
     assert any(r["decode_shared_reads"] for r in trials)
-    doc=dict(model=MODEL_SHA,oracle="stock llama.cpp CPU, one sequence, ordered router callback",
+    doc=dict(layout=args.cache_layout,model=MODEL_SHA,oracle="stock llama.cpp CPU, one sequence, ordered router callback",
              reference=ref,prompts=len(prompts),rank_count=ranks,accepted_tokens=tokens,
              engine=digest("build/convoy"),library=digest("build/lib/libconvoy_native."+("dylib" if sys.platform=="darwin" else "so")),
              trials=trials)

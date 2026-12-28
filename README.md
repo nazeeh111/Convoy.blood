@@ -12,6 +12,10 @@ In a separate four-slot study with file caching discouraged on Apple M4, groupin
 
 There is a trade-off. With ordinary file caching, the engine lost 15.3% in the median of the two higher-concurrency points tested. These short runs do not establish a benefit on a pretrained model. [Experiment design](docs/range-experiment.md) · [Disk results](results/ranges/disk/REPORT.md) · [Cached results](results/ranges/cache/REPORT.md) · [Correctness](results/ranges/parity.json)
 
+### Reduce read amplification
+
+Add `--cache-layout planes` to put adjacent tensor slices together in the same memory budget. In an [uninterrupted repeat](results/layout/confirm/REPORT.md) at 8–16 agents this reduced process disk bytes per unit of expert payload by 26.4% in the engine and 27.6% over HTTP. Each scope won 18 of 36 timing pairs. [The layout study](docs/cache-layout.md) explains the fallback for incompatible layers and why it remains opt-in.
+
 ## What the runs show
 
 **In the original two-slot study at 16 agents Convoy completed 26% more HTTP tasks per hour than interleaved offloading. Tuned Ollama and llama.cpp were faster at every concurrency.** The full sweep ran on an Apple M4 with 32 GiB RAM. All 5,376 timed responses matched their targets. This comparison uses Cues, a 1.5 MB memorization model that fits in RAM.
@@ -81,11 +85,13 @@ python3 tests/replay.py
 python3 tests/lookahead.py
 python3 tests/evidence.py
 python3 tests/extents.py
+python3 tests/draft_replay.py
 python3 tests/range_results.py
+python3 tests/layout_results.py
 make replay
 ```
 
-The tests check the recorded counts and brute-force the offline bound with the Python standard library. The replay requires NumPy and fetches pinned, hash-checked OLMoE and Granite traces. It also estimates how grouping consecutive target positions would change verification costs. [Replay design and literature](docs/research.md) explain the denominators and why alignment matters.
+The tests check the recorded counts and brute-force the offline bound with the Python standard library. The replay requires NumPy and fetches pinned, hash-checked OLMoE and Granite traces. It also estimates the cost of grouping target positions and [bounds missing draft routes](docs/draft-bounds.md). On the twelve-lane Granite sample, six correct proposals still required one extra file range. [Replay design and literature](docs/research.md) explain the denominators and why alignment matters.
 
 ## How it works
 

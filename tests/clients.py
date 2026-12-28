@@ -88,6 +88,7 @@ def check(clients, cases, errors):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--host")
+    p.add_argument("--cache-layout",choices=["slots","planes"],default="slots")
     p.add_argument("--read-span",type=int,choices=range(1,17),default=1)
     p.add_argument("--lanes",type=int,default=16)
     a=p.parse_args()
@@ -97,6 +98,7 @@ def main():
             clients=[ollama.Client(host=a.host,timeout=180,trust_env=False) for _ in range(a.lanes+2)]
         else:
             cmd=convoy_cmd("convoy",a.lanes)
+            cmd.extend(["--cache-layout",a.cache_layout])
             if a.read_span>1:
                 cmd[cmd.index("--slots")+1]=str(a.read_span)
                 cmd.extend(["--read-span",str(a.read_span)])

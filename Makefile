@@ -46,8 +46,10 @@ test: check example
 	$(PYTHON) tests/server.py
 	$(PYTHON) tests/replay.py
 	$(PYTHON) tests/lookahead.py
+	$(PYTHON) tests/draft_replay.py
 	$(PYTHON) tests/extents.py
 	$(PYTHON) tests/range_results.py
+	$(PYTHON) tests/layout_results.py
 	$(PYTHON) tests/storage.py
 	$(PYTHON) tests/capacity.py
 	$(PYTHON) tests/evidence.py
@@ -73,6 +75,7 @@ replay:
 	$(PYTHON) bench/replay.py
 	$(PYTHON) bench/lookahead.py --out results/trace/lookahead.csv
 	$(PYTHON) bench/extents.py --out results/trace/extents.csv
+	$(PYTHON) bench/draft_replay.py --out results/trace/draft-replay.csv
 
 baseline:
 	$(PYTHON) bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)

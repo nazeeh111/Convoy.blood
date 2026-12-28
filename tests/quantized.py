@@ -52,7 +52,7 @@ def quantize(path,mode):
     return max(sizes.values())
 
 
-def cases():
+def cases(layout):
     prompts=[cue+":" for cue,_ in INPUTS]
     random.Random(7049).shuffle(prompts)
     bodies=[json.dumps(request(p[:-1],False)) for p in prompts]
@@ -62,12 +62,13 @@ def cases():
             stride=quantize(name,kind)
             reference,_=oracle(name,prompts,12,16)
             ref=fingerprint(reference)
-            result=dict(variant=kind,sha256=digest(name),size=name.stat().st_size,
+            result=dict(layout=layout,variant=kind,sha256=digest(name),size=name.stat().st_size,
                         reference=ref,ranks=sum(len(v) for r in reference for v in r["routes"]),
                         accepted=sum(len(r["token_ids"]) for r in reference),trials=[])
             for lanes,slots,width in ((1,1,1),(16,4,4),(8,6,3)):
                 args=["build/convoy","engine","--audit","--model",name,"--ctx",256,"--batch",16,
                       "--lanes",lanes,"--slots",slots,"--read-span",width,"--timeout-ms",300000]
+                args.extend(["--cache-layout",layout])
                 if lanes==8:args.append("--sync")
                 responses,stats=invoke(args,bodies)
                 compared=[]
@@ -83,7 +84,12 @@ def cases():
                     or stats["cache_bytes"]!=slots*stride or stats["rank_outputs"]!=result["ranks"]
                     or (width>1 and not stats["merged_fetches"])):
                     raise ValueError("accounting error")
-                result["trials"].append(dict(agents=lanes,slots=slots,span=width,match=fingerprint(compared),
+                expected_bands=3 if layout=="planes" and kind!="mixed" else 1
+                if stats["cache_bands"]!=expected_bands:raise ValueError("unexpected layout")
+                if width>1 and expected_bands>1 and not stats["contiguous_reads"]:
+                    raise ValueError("unexercised layout")
+                if expected_bands==1 and stats["contiguous_reads"]:raise ValueError("unexpected merge")
+                result["trials"].append(dict(bands=expected_bands,contiguous=stats["contiguous_reads"],agents=lanes,slots=slots,span=width,match=fingerprint(compared),
                                             cache_bytes=stats["cache_bytes"],merged=stats["merged_fetches"]))
                 print(kind,lanes,result["ranks"],"matched",flush=True)
             yield result
@@ -92,9 +98,10 @@ def cases():
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--out",type=Path)
+    parser.add_argument("--cache-layout",choices=["slots","planes"],default="slots")
     args=parser.parse_args()
     if args.out and args.out.exists():raise FileExistsError(args.out)
-    doc=dict(model=MODEL_SHA,variants=list(cases()))
+    doc=dict(model=MODEL_SHA,variants=list(cases(args.cache_layout)))
     if args.out:
         args.out.parent.mkdir(parents=True,exist_ok=True)
         with args.out.open("x") as f:json.dump(doc,f,indent=2);f.write("\n")

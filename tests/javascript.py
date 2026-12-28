@@ -24,12 +24,14 @@ def run(host,fds=()):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--host")
+    ap.add_argument("--cache-layout",choices=["slots","planes"],default="slots")
     ap.add_argument("--read-span",type=int,choices=range(1,17),default=1)
     args=ap.parse_args()
     if args.host:
         data=run(args.host)
     else:
         cmd=convoy_cmd(lanes=4)
+        cmd.extend(["--cache-layout",args.cache_layout])
         if args.read_span>1:
             cmd[cmd.index("--slots")+1]=str(args.read_span)
             cmd.extend(["--read-span",str(args.read_span)])
