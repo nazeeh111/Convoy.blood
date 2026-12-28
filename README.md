@@ -44,6 +44,10 @@ SSD operations include **all activity on the drive**. The median pre-run sample 
 
 At 16 agents, 528 of the 913 HTTP misses involving decode served multiple decoders. Convoy issued 1,073 logical fetches against 2,178 for interleaving. HTTP throughput rose 55.6% and p95 fell 35.6%. The engine also cut logical fetches in half, but throughput **fell 26.9%**. These measurements compare individually tuned configurations with ordinary caching.
 
+### Q4_0 expert weights
+
+On [the same model with quantized experts](results/q4/REPORT.md), Convoy HTTP beat interleaving in [64 of 64 paired runs](results/q4/SENSITIVITY.md) and lost to Ollama and llama.cpp in all 64. At 16 agents it served 21,190 tasks/hour versus 10,684 for interleaving, 47,362 for Ollama and 60,844 for llama.cpp. The direct engine lost 2.3% to interleaving at 16 agents. All 10,752 timed responses matched. These runs used independently tuned settings. In particular, Convoy HTTP chose synchronous computation and interleaving chose a worker thread. Treat this as a comparison of configurations.
+
 <details>
 <summary>Earlier measurements and cache sensitivity</summary>
 

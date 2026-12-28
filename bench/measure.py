@@ -373,7 +373,7 @@ def main():
 def run(a,info,model,store):
     counters=Counters()
     cases=list(plan(a))
-    if not cases: ap.error("empty measurement plan")
+    if not cases:raise ValueError("empty measurement plan")
     binaries=set()
     for scope,mode,n,key,rep,ids in cases:
         binaries.add(args_for(mode,n,settings(mode,key),model,a.uncached)[0])

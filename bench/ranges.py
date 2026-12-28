@@ -22,7 +22,9 @@ MODEL="examples/cues.gguf"
 BASE="4-0-sync"
 
 
-def plan(agents,scopes):
+def plan(agents,scopes,choices=ARMS):
+    if len(set(choices))!=len(choices) or len(choices)!=4:
+        raise ValueError("the balanced plan requires four distinct arms")
     for repeat in range(4):
         counts=list(agents)
         random.Random(7207+repeat).shuffle(counts)
@@ -30,7 +32,7 @@ def plan(agents,scopes):
             ids=list(range(24))
             random.Random(7999+31*n+183*repeat).shuffle(ids)
             for scope in (scopes if (n+repeat)%2==0 else scopes[::-1]):
-                arms=list(ARMS)
+                arms=list(choices)
                 random.Random(307*n+(scope=="engine")).shuffle(arms)
                 for position,index in enumerate((0,1,3,2)):
                     yield (scope,arms[(index+repeat)%4],n,repeat,position,ids)

@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bench"))
-from measure import args_for, candidates, guard, settings, stream
+from measure import args_for, candidates, guard, settings, stream, run
+from types import SimpleNamespace
 
 
 class Reply(list):
@@ -56,6 +57,10 @@ def calibration():
         assert len(commands) == n
     raises(ValueError,lambda:settings("interleaved","4-0-sync-span"))
     raises(ValueError,lambda:settings("convoy","4-0-sync-unknown"))
+    empty=SimpleNamespace(agents=[1],scopes=["engine"],modes=["ollama"],with_ollama=True,
+                          range_tuning=True,tasks=1,tuning=None,calibrate=True,repeats=1)
+    with patch("measure.Counters"):
+        raises(ValueError,lambda:run(empty,None,"unused",None))
 
 
 def limits():

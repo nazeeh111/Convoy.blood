@@ -103,6 +103,8 @@ python3 bench/chart.py build/runs/q4
 
 These commands use the macOS memory check. Omit `--min-free-percent 16` elsewhere. The [quantized parity audit](../results/layout/quantized.json) gives this variant its own independent routing fingerprint. The 32 target answers happen to stay the same even though some expert choices change. Only compare backends within a single precision, using the same weight bytes and settings chosen on that variant's calibration partition.
 
+The [measured Q4_0 study](../results/q4/REPORT.md) used [the pinned harness](https://github.com/nazeeh111/Convoy.blood/tree/e3271d23ab6508b1a46a7dea037b9cb9bac78e41/bench) with the same four-slot runtime binaries as the F32 trial. Compare [calibration](../results/q4/tuning.jsonl), [evaluation](../results/q4/main.jsonl), [engine](../results/q4/engine.csv), [HTTP](../results/q4/server.csv) and [sensitivity](../results/q4/SENSITIVITY.md). Both upstream servers won on throughput and p95 at all 16 concurrency levels. Convoy beat the tuned interleaved HTTP configuration even at one agent, where sharing across requests is impossible. That win cannot be explained by inter-request sharing.
+
 ## Cache sensitivity
 
 Use the following optional command on Darwin with the Cues model. It requests F_NOCACHE on each model descriptor. Both offload policies use two expert slots, no intentional wait and synchronous compute. These are matched settings, separate from the tuned run. The OS may still service requests from caches. This experiment neither flushes system caches nor attempts to force a cold device.
