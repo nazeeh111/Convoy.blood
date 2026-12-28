@@ -13,3 +13,15 @@ Compare LRU, counting once per dispatch, and counting each served rank. Both cou
 The primary comparison is **loads avoided by counting dispatches against LRU with 64 slots** at the maximum available concurrency, for aligned and skewed waves on both models. Pool counts before computing a percentage. Compare with the offline minimum for the same waves. Check one, four, eight, twelve and, where available, sixteen requests. Test eight slots and a quarter of each expert bank for capacity sensitivity. Show every loss. The rank counter is a diagnostic comparison.
 
 The decision rule for a live experiment is a reduction of at least 5% for the dispatch counter in **all four** primary cells. Crossing that threshold warrants an opt-in implementation and a matched live comparison. It cannot by itself justify changing a default. These are counts of logical expert loads, with no service times or model of the SSD. A live policy also pays for selecting a victim, updating statistics and interacting with real arrivals and grouped reads.
+
+## Outcome
+
+The [original 426 comparisons](../results/trace/RETENTION.md) pass two of the four primary tests. With 64 slots and skewed waves, the dispatch counter saves 17.35% on OLMoE and 12.22% on Granite. In aligned waves at the same concurrency **it never hits a resident weight**. Counting every rank instead saves 3.89% and 2.14% there. Skewed OLMoE with four requests and eight slots loses 3.50% against LRU. The original dispatch counter does not qualify for a live experiment.
+
+One confound is rounding. Halving a counter set to one immediately erases its history. A burst of seven ranks survives two halvings. A second issue is eviction order during a repeated scan. Consider three equally frequent keys A, B, C visited cyclically with two slots. LRU misses every time. On the first miss after filling the slots, evicting the most recently used key instead keeps A resident until its next use.
+
+## Diagnostic follow-up
+
+This is exploratory and uses the same inputs. Preserve the first report. Change the dispatch increment from 1 to 16 within the same byte and count every saturation. Independently flip the recency tie-break from least to most recent. Run both changes, each alone and the combination, and add a plain most-recently-used control with no counters. A tie on counter value is resolved only among installed entries. Every free slot comes first. Each miss still admits its demanded key. All other rules remain fixed.
+
+The new primary candidate combines a 16-unit increment and most-recent tie-break. Apply the same 5% threshold in all four cells before considering a live trial. The individual changes isolate mechanisms. They cannot replace a failing primary candidate. With no clipping, the 16-unit counter retains four extra binary digits after aging. Where clipping occurs it changes the dynamic range as well.

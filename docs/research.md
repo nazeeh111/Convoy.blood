@@ -49,6 +49,10 @@ The fixed waves above cannot change when another lane reaches a matching layer. 
 
 With a one-position limit, the [cold offline optimizer](meeting-bound.md) finds the exact best sharing schedule for two requests. The savings beyond aligned grouping are 2.17% on OLMoE and 2.25% on Granite. They are much smaller than the benefit of regaining alignment under the staggered timing assumptions above. The [bounds for more requests](../results/trace/MEETINGS.md) separate a schedule that actually works from a ceiling that ignores some ordering constraints. The two comparisons use different controls and cannot be added.
 
+## Does one shared load predict another?
+
+The [replacement experiment](retention.md) holds each wave and the order of demands fixed. With a 64-slot cache at the maximum concurrency, one count per shared dispatch helps both models after their layers drift. In aligned waves that counter gets no hits. Counting every consumer instead saves a small fraction of loads there. See the [capacity sweep and losses](../results/trace/RETENTION.md). The main server comparisons use the original LRU in both offload arms.
+
 ## Verification sensitivity
 
 A follow-up [CPU experiment](../bench/lookahead.py) asks how many additional transfers speculative verification could afford. It uses the same generated suffixes and same disjoint request groups. The first replay above preceded native expert execution. This follow-up came after the live runs.

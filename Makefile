@@ -82,6 +82,8 @@ replay:
 	"$(PYTHON)" bench/meeting_bound.py --out results/trace/meetings.csv
 	"$(PYTHON)" bench/pair_ceiling.py --out results/trace/pairs.csv
 	"$(PYTHON)" bench/meeting_report.py results/trace
+	"$(PYTHON)" bench/retention.py
+	"$(PYTHON)" bench/retention_report.py
 
 baseline:
 	"$(PYTHON)" bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)
