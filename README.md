@@ -24,25 +24,36 @@ Add `--cache-layout planes` to put adjacent tensor slices together in the same m
 
 ## What the runs show
 
-**In the original two-slot study at 16 agents Convoy completed 26% more HTTP tasks per hour than interleaved offloading. Tuned Ollama and llama.cpp were faster at every concurrency.** The full sweep ran on an Apple M4 with 32 GiB RAM. All 5,376 timed responses matched their targets. This comparison uses Cues, a 1.5 MB memorization model that fits in RAM.
+**Convoy reduced model reads and still lost to tuned Ollama and llama.cpp.** In the four-slot CPU study, it beat interleaved offloading on HTTP throughput at 11 of 16 concurrency levels. Its engine won at only two. The upstream servers won at every concurrency. All 10,752 timed responses matched their targets. These tests use Cues, a 1.5 MB memorization model that fits in RAM.
 
-| 16 agents | Tasks/h | p95 completion | Peak RSS | SSD reads/token |
+| 16 agents on Apple M4, 32 GiB | Tasks/h | p95 completion | Peak RSS | SSD reads/token |
 | --- | ---: | ---: | ---: | ---: |
-| Convoy HTTP | 37,097 | 2,049 ms | 32.7 MiB | 522.81 |
-| Interleaved HTTP | 29,357 | 2,426 ms | 27.9 MiB | 633.09 |
-| Ollama HTTP | 47,931 | 1,522 ms | 58.8 MiB | 460.65 |
-| llama.cpp HTTP | 73,325 | 854 ms | 28.8 MiB | 368.43 |
-| Convoy engine | 101,107 | 754 ms | 31.5 MiB | 176.98 |
-| Interleaved engine | 58,992 | 1,134 ms | 30.7 MiB | 306.01 |
-| llama.cpp engine | 1,878,800 | 74 ms | 22.2 MiB | 11.38 |
+| Convoy HTTP | 43,313 | 1,510 ms | 32.5 MiB | 375.21 |
+| Interleaved HTTP | 27,833 | 2,343 ms | 32.0 MiB | 641.48 |
+| Ollama HTTP | 97,374 | 826 ms | 58.6 MiB | 180.07 |
+| llama.cpp HTTP | 92,243 | 1,039 ms | 28.9 MiB | 160.16 |
+| Convoy engine | 62,606 | 1,176 ms | 31.5 MiB | 254.43 |
+| Interleaved engine | 85,655 | 1,343 ms | 31.2 MiB | 172.18 |
+| llama.cpp engine | 377,612 | 769 ms | 22.2 MiB | 60.25 |
 
-SSD operations include the **entire device**. The median pre-run sample saw 18,900 reads per second. These measurements cannot establish physical read savings. Ollama memory is sampled across its Go server and llama.cpp runner. The other peaks are OS high-water marks. HTTP runs used connected local sockets. See [measurements and limitations](results/paired/REPORT.md), [engine CSV](results/paired/engine.csv), [server CSV](results/paired/server.csv), [trial data](results/paired/main.jsonl) and [the protocol](docs/benchmark.md).
+SSD operations include **all activity on the drive**. The median pre-run sample saw 17,128 reads per second. These counters cannot establish physical savings attributable to Convoy. Ollama memory is sampled across the Go process and its llama.cpp runner. The other peaks are OS high-water marks. HTTP used connected local sockets. The [protocol](docs/benchmark.md) explains the timing boundaries, adapter changes and tuning.
 
-![Logical fetches avoided and throughput changes relative to interleaving for 1 through 16 agents](results/paired/sharing.svg)
+[Full results](results/guarded/REPORT.md) · [Engine CSV](results/guarded/engine.csv) · [Server CSV](results/guarded/server.csv) · [448 trials](results/guarded/main.jsonl) · [140 tuning trials](results/guarded/tuning.jsonl) · [Timing sensitivity](results/guarded/SENSITIVITY.md)
 
-In the two 16-agent HTTP trials, **265 of 607 expert misses involving decode served multiple decoding lanes**. Convoy fetched 774 expert groups against 1,271 for interleaving. That saving did not consistently pay for scheduling. At eight agents the direct engine fetched 27% fewer groups but completed 33% fewer tasks per hour. In the [earlier sweep](results/cues/REPORT.md), even the 16-agent engine result went the other way. Each cell has two short repetitions on a busy machine. [Removing one matched repeat](results/paired/SENSITIVITY.md) reverses or ties the HTTP comparison against interleaving at seven of the 16 concurrency levels.
+![Logical fetches avoided and throughput changes relative to interleaving for 1 through 16 agents](results/guarded/sharing.svg)
+
+At 16 agents, 528 of the 913 HTTP misses involving decode served multiple decoders. Convoy issued 1,073 logical fetches against 2,178 for interleaving. HTTP throughput rose 55.6% and p95 fell 35.6%. The engine also cut logical fetches in half, but throughput **fell 26.9%**. These measurements compare individually tuned configurations with ordinary caching.
+
+<details>
+<summary>Earlier measurements and cache sensitivity</summary>
+
+The [original two-slot study](results/paired/REPORT.md) showed a 26% HTTP improvement over interleaving at 16 agents. Its engine result at 16 agents went the other way from the [first sweep](results/cues/REPORT.md). Removing one matched repeat [changes or ties](results/paired/SENSITIVITY.md) the original HTTP comparison at seven of the 16 levels. Keep the studies separate.
+
+![Original comparison with two slots](results/paired/sharing.svg)
 
 With macOS file caching discouraged on the model descriptor, the [controlled offload comparison](results/uncached/REPORT.md) found 318,587 versus 625,971 **process disk bytes per accepted token** for 16 HTTP agents. Convoy lost on throughput at one to three agents and won at four to 16 in both scopes. At one agent the two policies fetched exactly the same number of groups. These are OS accounting figures for a small checkpoint. The test requires no global cache purge.
+
+</details>
 
 ### Capacity and correctness
 

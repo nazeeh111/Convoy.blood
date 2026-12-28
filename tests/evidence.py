@@ -198,3 +198,4 @@ def suite(name):
 if __name__=="__main__":
     suite("paired")
     suite("uncached")
+    suite("guarded")
