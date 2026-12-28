@@ -23,6 +23,7 @@ priv fn fields(c: std.json.Cursor, allowed: Vec<str>) fails { Problem, std.json.
 
 priv fn empty_list(c: std.json.Cursor, key: str) fails { Problem, std.json.Bad } {
     if c.opt_field(key)? is .Some(v) {
+        if v.kind()? is .Null { return }
         let a = v
         if a.next_elem()?.is_some() { fail reject("$key is unsupported") }
     }
@@ -30,14 +31,19 @@ priv fn empty_list(c: std.json.Cursor, key: str) fails { Problem, std.json.Bad }
 
 priv fn model_name(c: std.json.Cursor, cfg: Config) -> str fails { Problem, std.json.Bad } {
     let name = c.str_or("model", "")?
+    validate_name(name, cfg)?
+}
+
+priv fn validate_name(name: str, cfg: Config) -> str fails { Problem } {
     if name.is_empty() { fail reject("model is required") }
     if name != cfg.name && name != "${cfg.name}:latest" {
         fail Problem { status: 404, reason: "unknown model" }
     }
-    name
+    name.clone()
 }
 
 priv fn options(mut r: Request, c: std.json.Cursor) fails { Problem, std.json.Bad } {
+    if c.kind()? is .Null { return }
     fields(c, ["temperature", "num_predict", "stop", "seed", "num_ctx", "repeat_penalty", "top_k"])?
     if c.f64_or("temperature", 0.0)? != 0.0 || c.f64_or("repeat_penalty", 1.0)? != 1.0 || c.i64_or("top_k", 1)? != 1 {
         fail reject("only unpenalized greedy decoding is supported")
@@ -71,6 +77,7 @@ priv fn turn(mut prompt: str, role: str, body: str) fails { Problem } {
 }
 
 priv fn messages(c: std.json.Cursor) -> str fails { Problem, std.json.Bad } {
+    if c.kind()? is .Null { return "" }
     let result = ""
     let items = c
     let count: u64 = 0
@@ -96,6 +103,8 @@ priv fn parse_request(body: [u8], chat: bool, cfg: Config) -> Request fails { Pr
         keys.push("tools")
     } else {
         keys.push("prompt")
+        keys.push("suffix")
+        keys.push("template")
         keys.push("system")
         keys.push("raw")
         keys.push("images")
@@ -119,6 +128,10 @@ priv fn parse_request(body: [u8], chat: bool, cfg: Config) -> Request fails { Pr
         r.prompt = messages(c.field("messages")?)?
     } else {
         empty_list(c, "images")?
+        // The official Go API serializes these strings even when unused.
+        if !c.str_or("suffix", "")?.is_empty() || !c.str_or("template", "")?.is_empty() {
+            fail reject("infill and custom templates are unsupported")
+        }
         let prompt = c.str_or("prompt", "")?
         let system = c.str_or("system", "")?
         if c.bool_or("raw", false)? {

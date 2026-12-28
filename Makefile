@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench compare compare-q4 control-q4 ranges verify-ranges sweep verify-sweep
+.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 control-q4 ranges verify-ranges sweep verify-sweep
 all: blood
 
 setup:
@@ -79,6 +79,9 @@ listen:
 
 clients:
 	$(PYTHON) tests/clients.py
+
+go-clients: example
+	$(PYTHON) tests/go_sdk.py
 
 js-clients: example
 	$(PYTHON) tools/js_client.py

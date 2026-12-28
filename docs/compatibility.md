@@ -25,10 +25,15 @@ With the locally generated Cues fixture these should print `Paris` and `salt`. R
 
 The [JavaScript integration](../results/javascript.json) used [ollama-js v0.6.3](https://github.com/ollama/ollama-js/tree/a667d4d651db01489ab6dfcd9537ef34c940cfd1) on Node 24.14.0. Its public fetch option connects the same unmodified client to four preconnected HTTP channels. The test checks simultaneous chat and generation streams, non-streaming replies, stop text, a token limit, model listing and a missing model. Run `make js-clients` with Node 24 and TypeScript 7 on PATH. The setup compiles the verified upstream source without installing global packages. Use `python3 tests/javascript.py --host http://127.0.0.1:11435` for the standard fetch path with a live four-lane Cues server.
 
+The [Go integration](../tests/go/client.go) calls the real [Ollama v0.40.22 Go client](https://github.com/ollama/ollama/blob/v0.40.22/api/client.go) with its public `NewClient` constructor. The [test driver](../tests/go_sdk.py) checks the digests of the upstream API implementation and request types. Each client uses a standard Go HTTP transport whose dial function returns a connected socket. Both [cyclic](../results/clients/go-default.json) and [layer-ordered](../results/clients/go-ordered.json) runs test 16 simultaneous streams, explicit and default stream settings, omitted and supplied options, two non-streaming calls, version, list, running models, show, an empty chat load and errors. The command-line application has additional startup and model-management behavior beyond this API.
+
+Use `make go-clients` with Go 1.26.11 and the upstream source from `make ollama`, or run `python3 tests/go_sdk.py --source /path/to/ollama-0.40.22` with an existing checkout. Add `--host http://127.0.0.1:11435 --lanes 4` for the standard dialer against a four-lane Cues server.
+
 | Client | Streamed chat | Streamed generate | Non-streaming | Error responses | Connection tested |
 | --- | --- | --- | --- | --- | --- |
 | ollama-python 0.6.5 | Yes | Yes | Both endpoints | 400, 404 | HTTPX with inherited sockets |
 | ollama-js 0.6.3 | Yes | Yes | Both endpoints | 404 | Fetch option with inherited sockets |
+| Ollama Go API v0.40.22 | Yes | Yes | Both endpoints | 400, 404 | Go HTTP transport with inherited sockets |
 | Ollama CLI | Untested | Untested | Untested | Untested | No CLI claim |
 
 Both client suites call `ps()` and check the model and VRAM fields. [Python](../results/preflight/python.json) and [JavaScript](../results/preflight/javascript.json) records include those calls with four-key reads and tensor planes enabled.
@@ -44,9 +49,9 @@ The [conversation test](../tests/conversations.py) uses new inputs beyond the 32
 | `POST /api/chat` | Text | Ordered `messages` with `system`, `user` and `assistant` roles. Supply the full history each time. |
 | Streaming | Yes, default on wire | HTTP chunked `application/x-ndjson`. One JSON object per line. Text appears under `response` or `message.content`. The last successful line has `done:true`. |
 | `stream:false` | Yes | One completed `application/json` response with the concatenated content |
-| Empty prompt or empty messages | Load probe | No inference. Returns `done_reason:"load"`. |
+| Empty prompt, empty messages or a null messages list | Load probe | No inference. Returns `done_reason:"load"`. |
 | `GET /`, `GET /api/version` | Minimal | Health and implementation version. The version identifies Convoy. |
-| `GET /api/tags`, `POST /api/show` | Partial | One loaded model, size, family, format, configured context and completion capability. No registry digest, Modelfile or template introspection. |
+| `GET /api/tags`, `POST /api/show` | Partial | One loaded model, size, family, format, configured context and completion capability. Show also accepts the legacy `name` key. Conflicting names and nonempty overrides are rejected. No registry digest, Modelfile or template introspection. |
 | `GET /metrics` | Convoy extension | Cumulative JSON counters. Does not expose histories, text, activations or token IDs. |
 | [`GET /api/ps`](https://docs.ollama.com/api/ps) | Partial | One CPU model, file size in bytes, family, context per lane and zero VRAM. No fabricated expiry or registry digest. `size` is the GGUF size, which can exceed resident memory. |
 | Embeddings, model management, OpenAI endpoints | No | Return an HTTP error. No registry or remote fallback. |
@@ -67,7 +72,8 @@ The exact configured alias and its `:latest` spelling are accepted. A different 
 | `raw:false`, chat | Fixed ChatML framing with no default system message, hidden prefix cache or template interpreter. Use only with ChatML-compatible checkpoints. For other vocabularies render the appropriate prompt yourself and use raw generation. |
 | `think`, `logprobs`, `format` | Omitted or false, false and empty respectively. No constrained generation, reasoning channel or suppression of literal reasoning tokens. |
 | Images, tool calls, tool definitions | Empty lists accepted for SDK compatibility. Nonempty lists are rejected. |
-| Other options | Unsupported, including `context` continuation arrays, custom templates, suffix infill and sampling. Unknown generation fields are rejected. |
+| Go serialization defaults | `options:null` is equivalent to omitted options. Empty `suffix` and `template` strings are accepted on generation. Empty `system` and `template`, a boolean `verbose` and null or empty `options` work for show. |
+| Other options | Unsupported, including `context` continuation arrays, nonempty custom templates, suffix infill and sampling. Unknown generation fields are rejected. |
 | Resource limits | 1 MiB request body, at most 512 messages, 1–16 active lanes, up to 64 prefill tokens per microbatch and 16 selected experts per token. |
 
 `created_at` is UTC with second precision. Durations are nanoseconds. `total_duration` starts at admission to the transport queue. `prompt_eval_duration` ends at the first greedy decision and includes queue time. `eval_duration` covers the rest. `load_duration` is zero because startup precedes HTTP readiness. `eval_count` counts accepted non-EOS token IDs, including tokens that complete a textual stop. `prompt_eval_count` counts tokenizer output. A final `length` event reports token or context exhaustion.

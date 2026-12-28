@@ -205,8 +205,19 @@ priv fn show_name(raw: [u8], cfg: Config) -> str fails { Problem, std.json.Bad }
     let doc = std.json.Cursor.new(raw)
     let .Some(c) = doc.next_doc()? else { fail reject("empty JSON request") }
     if !doc.at_end() { fail reject("trailing JSON data") }
-    fields(c, ["model", "verbose"])?
-    model_name(c, cfg)?
+    fields(c, ["model", "name", "verbose", "system", "template", "options"])?
+    let _ = c.bool_or("verbose", false)?
+    if !c.str_or("system", "")?.is_empty() || !c.str_or("template", "")?.is_empty() {
+        fail reject("show overrides are unsupported")
+    }
+    if c.opt_field("options")? is .Some(opts) {
+        if !(opts.kind()? is .Null) { fields(opts, [])? }
+    }
+    let name = c.str_or("model", "")?
+    let legacy = c.str_or("name", "")?
+    if !name.is_empty() && !legacy.is_empty() && name != legacy { fail reject("conflicting model names") }
+    if name.is_empty() { return validate_name(legacy, cfg)? }
+    validate_name(name, cfg)?
 }
 
 priv fn catalog(id: u64, endpoint: u64, raw: [u8], cfg: Config) needs { Host } {

@@ -71,6 +71,23 @@ def contract():
     return "HTTP contract, errors, request recovery"
 
 
+def go_defaults():
+    with server(convoy_cmd(lanes=1),5) as (channels,control,_):
+        show=dict(model="convoy",name="",system="",template="",verbose=False,options=None)
+        assert control.json("/api/show",show)["details"]["family"]=="qwen3moe"
+        show.update(model="",name="convoy:latest")
+        assert control.json("/api/show",show)["capabilities"]==["completion"]
+        raw=dict(model="convoy",prompt="France:",system="",suffix="",template="",raw=True,options=None)
+        parts=endpoint(channels[0],raw)
+        assert "".join(part["response"] for part in parts)=="Paris"
+        assert channels[0].json("/api/chat",dict(model="convoy",messages=None,options=None,stream=False))["done_reason"]=="load"
+        invalid=[("/api/generate",dict(raw,suffix="infill")),("/api/generate",dict(raw,template="override")),
+                 ("/api/show",dict(show,model="another")),("/api/show",dict(show,options={"bad":0}))]
+        for client,(path,body) in zip(channels[1:],invalid,strict=True):
+            assert "error" in client.json(path,body,400)
+    return "Go serialization defaults, legacy show alias, nil load and rejected overrides"
+
+
 def isolation():
     with server(convoy_cmd("convoy",16),16) as (clients,ctrl,p):
         def worker(i):
@@ -224,5 +241,5 @@ def invalid_model():
 
 
 if __name__=="__main__":
-    for check in [contract,boundary,isolation,cancellation,deadline,cache_budget,pinned_checkpoint,invalid_model,engine_lines,broken_pipe]:
+    for check in [contract,go_defaults,boundary,isolation,cancellation,deadline,cache_budget,pinned_checkpoint,invalid_model,engine_lines,broken_pipe]:
         print(check(),flush=True)

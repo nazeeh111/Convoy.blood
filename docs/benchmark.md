@@ -29,6 +29,7 @@ make clients
 make baseline JOBS=2
 make audit
 make ollama
+make go-clients
 make bench
 ```
 

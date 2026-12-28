@@ -6,6 +6,40 @@ test "official client empty tools, escaped unicode and system turn" {
     assert r.chat && !r.streaming && r.limit == 2
 }
 
+test "Go client serializes empty defaults even without explicit options" {
+    let g = request(r#"{"model":"convoy","prompt":"France:","suffix":"","system":"","template":"","raw":true,"options":null}"#, false, Config {})?
+    assert g.prompt == "France:" && g.streaming && g.limit == 128
+    let chat = request(r#"{"model":"convoy","messages":null,"options":null}"#, true, Config {})?
+    assert chat.prompt.is_empty()
+    let go = show_name(r#"{"model":"convoy","system":"","template":"","verbose":false,"options":null,"name":""}"#, Config {})?
+    assert go == "convoy"
+    assert show_name(r#"{"model":"","name":"convoy:latest","options":{}}"#, Config {})? == "convoy:latest"
+}
+
+test "empty compatibility fields do not grant overrides" {
+    let bad: Vec<str> = [
+        r#"{"model":"convoy","suffix":"complete"}"#
+        r#"{"model":"convoy","template":"other"}"#
+        r#"{"model":"convoy","options":"null"}"#
+        r#"{"model":"convoy","options":[]}"#
+    ]
+    for text in bad {
+        let result = try request(text, false, Config {})
+        assert result.is_err()
+    }
+    let invalid: Vec<str> = [
+        r#"{"model":"convoy","name":"else"}"#
+        r#"{"model":"convoy","system":"override"}"#
+        r#"{"model":"convoy","verbose":1}"#
+        r#"{"model":"convoy","options":{"temperature":1}}"#
+        r#"{"model":"convoy","template":"override"}"#
+    ]
+    for text in invalid {
+        let result: Option<str> = try show_name(text, Config {})
+        assert result.is_none()
+    }
+}
+
 test "raw input preserves exact prompt bytes" {
     let r = request(r#"{"model":"convoy:latest","raw":true,"prompt":"France:","options":{"stop":["ris"]}}"#, false, Config {})?
     assert r.prompt == "France:"
