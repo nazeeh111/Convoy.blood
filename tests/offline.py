@@ -28,6 +28,7 @@ def stored(folder,expected):
 
 
 def reports():
+    import calibration
     import chart
     import explore
     import holdout_report
@@ -49,6 +50,7 @@ def reports():
             expected["sharing.svg"]=chart.draw(folder)
         if name in ("paired","guarded","q4"):
             expected.update(sensitivity.outputs(folder))
+        if name in ("guarded","q4"):expected.update(calibration.outputs(folder))
         count+=stored(folder,expected)
     count+=stored(RESULTS,{"explore.html":explore.render()})
     folder=RESULTS/"sharing"

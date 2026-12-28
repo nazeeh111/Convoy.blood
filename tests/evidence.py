@@ -28,6 +28,8 @@ def same(raw,number):
 
 def read(folder,stem):
     manifest=json.loads((folder/(stem+".manifest.json")).read_text())
+    chat=folder.name=="chat"
+    assert bool(manifest.get("chat"))==chat
     quantized=folder.name=="q4"
     stride=6912 if quantized else 49152
     assert manifest["model"]==(Q4 if quantized else MODEL)
@@ -51,7 +53,15 @@ def read(folder,stem):
         for sample in r["samples"]:
             cue,answer=TARGETS[sample["task"]]
             assert sample["text"]==answer and sample["tokens"]==len(answer.encode())
-            assert sample["prefill"]==len((cue+":").encode())
+            assert sample["prefill"]==len((cue+":").encode())+(19 if chat else 0)
+            if chat:
+                server=r["scope"]=="server"
+                upstream=r["mode"] in ("ollama","llama-server")
+                assert sample["reported_eval"]==sample["tokens"]+int(server and upstream)
+                can_cache=server and (r["mode"]=="ollama" or
+                                      (r["mode"]=="llama-server" and "--cache-prompt" in r["cmd"]))
+                assert 0<=sample["cached"]<sample["prefill"]
+                assert can_cache or sample["cached"]==0
             assert 0<=sample["first_ns"]<=sample["elapsed_ns"]
         assert r["stats"]["accepted_tokens"]==sum(s["tokens"] for s in r["samples"])
         same(r["tasks_per_hour"],len(expected)*3.6e12/r["stats"]["elapsed_ns"])
@@ -62,9 +72,21 @@ def read(folder,stem):
                 argv=r["cmd"]
                 assert argv[argv.index("--slots")+1]=="4"
                 assert ("--sync" in argv)==("sync" in r["tuning"])
-                assert ("--drain-victims" in argv)==r["tuning"].endswith("drain")
-                assert ("--read-span" in argv)==r["tuning"].endswith(("span","planes"))
-                assert ("--cache-layout" in argv)==r["tuning"].endswith("planes")
+                key=r["tuning"].removesuffix("-b64")
+                assert ("--drain-victims" in argv)==key.endswith("drain")
+                assert ("--read-span" in argv)==key.endswith(("span","planes"))
+                assert ("--cache-layout" in argv)==key.endswith("planes")
+                if chat:
+                    assert int(argv[argv.index("--batch")+1])==(16 if key==r["tuning"] else 64)
+                    assert ("--chat-template" in argv)==(r["scope"]=="server")
+                    assert st["admitted"]==st["completed"] and st["active_requests"]==0
+                    assert 0<st["peak_active_requests"]<=r["agents"]
+                    assert st["max_decoders_on_miss"]<=st["max_lanes_on_miss"]<=st["peak_active_requests"]
+                    assert st["parked_requests"]==st["pending_ranks"]==0
+                    # Three layers and two experts per token. The last
+                    # prompt layer only needs one output per request.
+                    ranks=4*sum(q["prefill"] for q in r["samples"])+2*len(expected)+6*st["accepted_tokens"]
+                    assert st["rank_outputs"]==ranks
                 assert st["cache_bands"]==(3 if "planes" in argv else 1)
                 width=4 if "--read-span" in argv else 1
                 assert 0<st["widest_read"]<=width
@@ -76,6 +98,11 @@ def read(folder,stem):
             assert 0<=st["decode_shared_reads"]<=st["decode_misses"]<=st["fetches"]
             if r["mode"]=="interleaved" or r["agents"]==1:
                 assert st["additional_lanes"]==st["decode_shared_reads"]==0
+        if chat:
+            if r["mode"]=="llama-server":
+                assert ("--cache-prompt" in r["cmd"])==r["tuning"].endswith("-reuse")
+                assert r["cmd"][-2:]==["--chat-template","chatml"]
+            if r["mode"]=="llama-batch":assert r["cmd"][-1]=="--hex-prompts"
         if r["mode"]=="ollama":
             st=r["stats"]
             assert st["rss_processes"]==2 and st["runner"]=="llamacpp"
@@ -113,6 +140,13 @@ def check(scope,folder,rows,arms,repeats):
                           ("process_disk_read_bytes","process_disk_bytes_per_token")):
                 assert all(c[k]>=0 for c in counts)
                 same(record[out],sum(c[k] for c in counts)/(100*repeats))
+            if folder.name=="chat":
+                for k,col in (("prefill","prompt_tokens"),("cached","cached_prompt_tokens"),
+                              ("reported_eval","reported_eval_count")):
+                    assert sum(t[k] for t in tasks)==int(record[col])
+                if key[0] in ("convoy","interleaved"):
+                    for k in ("peak_active_requests","max_decoders_on_miss"):
+                        assert int(record[k])==max(c[k] for c in counts)
             if key[0] in ("convoy","interleaved"):
                 for k in ("fetches","decode_misses","shared_decode_reads"):
                     field="decode_shared_reads" if k=="shared_decode_reads" else k
@@ -151,11 +185,38 @@ def sensitivity(folder,rows):
     assert not expected
 
 
+def selection_sensitivity(folder,scores):
+    # Recompute the reduced rankings directly from elapsed times. Each
+    # candidate ran eight tasks per trial. The geometric mean ranks them
+    # by the product of durations, in the opposite order.
+    expected=set(scores)
+    with (folder/"calibration.csv").open() as f:
+        for r in csv.DictReader(f):
+            key=(r["scope"],r["mode"])
+            expected.remove(key)
+            candidates=scores[key]
+            assert len(candidates)==int(r["candidates"])
+            def cost(k,skip=None):
+                return math.prod(row["stats"]["elapsed_ns"] for row in candidates[k]
+                                 if (row["agents"],row["repeat"])!=skip)
+            order=sorted(candidates,key=cost)
+            assert order[0]==r["selected"]
+            same(r["lead"],(cost(order[1])/cost(order[0]))**.25-1)
+            count=0
+            for n in (1,8):
+                for i in (0,1):
+                    winner=min(candidates,key=lambda k:cost(k,(n,i)))
+                    assert winner==r[f"drop_{n}_{i+1}"]
+                    count+=int(winner==order[0])
+            assert int(r["unchanged"])==count
+    assert not expected
+
+
 def suite(name):
     folder=RESULTS/name
     meta,rows=read(folder,"main")
     controls=name=="uncached"
-    expanded=name in ("guarded","q4")
+    expanded=name in ("guarded","q4","chat")
     assert meta.get("range_tuning",False)==expanded
     repeats=4 if expanded else 2
     assert meta["uncached"]==controls
@@ -168,18 +229,21 @@ def suite(name):
         assert len(rows)==128 and all(r["tuning"]=="2-0-sync" for r in rows)
     else:
         tune_meta,cal=read(folder,"tuning")
-        assert meta==tune_meta and len(cal)==(140 if expanded else 84) and len(rows)==112*repeats
+        expected_tuning=252 if name=="chat" else 140 if expanded else 84
+        assert meta==tune_meta and len(cal)==expected_tuning and len(rows)==112*repeats
         if expanded:
             assert meta["min_free_percent"]==16 and meta["reserve_gib"]==40
         scores=defaultdict(lambda:defaultdict(list))
         for r in cal:scores[r["scope"],r["mode"]][r["tuning"]].append(r)
         if expanded:
             counts={"convoy":10,"interleaved":2,"llama-server":4,"llama-batch":4,"ollama":3}
+            if name=="chat":counts.update({"convoy":20,"interleaved":4,"llama-server":8})
             assert {k:len(v) for k,v in scores.items()}=={
                 (s,m):counts[m] for s,modes in ARMS.items() for m in modes}
         for arms in scores.values():
             for trials in arms.values():
                 assert sorted((r["agents"],r["repeat"]) for r in trials)==[(1,0),(1,1),(8,0),(8,1)]
+        if expanded:selection_sensitivity(folder,scores)
         for r in rows:
             choices=scores[r["scope"],r["mode"]]
             def rate(config):

@@ -125,6 +125,7 @@ compare compare-q4 compare-chat: example
 	"$(PYTHON)" bench/report.py $(RUN_DIR)/main.jsonl --tuning $(RUN_DIR)/tuning.jsonl --out $(RUN_DIR)
 	"$(PYTHON)" bench/chart.py $(RUN_DIR)
 	"$(PYTHON)" bench/sensitivity.py $(RUN_DIR)
+	"$(PYTHON)" bench/calibration.py $(RUN_DIR)
 
 verify-ranges: example
 	$(CXX) -std=c++17 -O1 -Wall -Wextra -Werror tests/range_io.cpp -o build/range-test

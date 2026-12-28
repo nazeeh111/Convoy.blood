@@ -1,0 +1,8 @@
+scope,mode,candidates,selected,lead,unchanged,drop_1_1,drop_1_2,drop_8_1,drop_8_2
+engine,convoy,10,4-0-pipe-planes,0.05241759931482126,2,4-0-pipe-planes,4-0-pipe-planes,4-0-sync,4-0-sync
+engine,interleaved,2,4-0-sync,1.2931178465991837,4,4-0-sync,4-0-sync,4-0-sync,4-0-sync
+engine,llama-batch,4,1-unified,2.138815842846754,3,1-unified,1-unified,1-unified,4-unified
+server,convoy,10,4-0-pipe-planes,0.19304142602118723,2,4-100-sync-span,4-0-pipe-planes,4-0-pipe-planes,4-100-sync-span
+server,interleaved,2,4-0-sync,0.25211624865378335,3,4-0-sync,4-0-sync,4-0-pipe,4-0-sync
+server,llama-server,4,1-unified,3.3538093152999906,4,1-unified,1-unified,1-unified,1-unified
+server,ollama,3,1,17.996806932476964,4,1,1,1,1
