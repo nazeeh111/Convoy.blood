@@ -147,17 +147,22 @@ extern "C" int cv_listen(u64 port,const byte * path,size_t length,u64 engine) {
     std::signal(SIGTERM,stop_handler);
     offline=engine!=0;
     if (offline) {
-        std::string line;
-        while(std::getline(std::cin,line)) {
-            if(line.empty()) continue;
-            if(line.size()>max_body || inbox.size()>=1024) return -1;
+        // Bound the line while reading, including malformed records without
+        // a delimiter. The combined inbox limit protects the offline process.
+        std::unique_ptr<char[]> line(new char[max_body+2]);
+        size_t total=0;
+        while(std::cin.getline(line.get(),max_body+2)) {
+            const size_t n=size_t(std::cin.gcount())-(std::cin.eof()?0:1);
+            if(!n) continue;
+            if(n>max_body || inbox.size()>=1024 || total+n>32*max_body) return -1;
+            total+=n;
             auto p=std::make_shared<Request>();
             p->id=++serial;
             p->endpoint=1;
-            p->body=std::move(line);
+            p->body.assign(line.get(),n);
             inbox.push_back(p);
         }
-        return inbox.empty()?-1:0;
+        return std::cin.bad() || !std::cin.eof() || inbox.empty() ? -1 : 0;
     }
     web=std::make_unique<ConvoyHttp>();
     web->new_task_queue=[](){return new httplib::ThreadPool(4,52,32);};

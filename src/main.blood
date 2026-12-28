@@ -10,6 +10,7 @@ Convoy.blood • local greedy MoE inference
 
 Serve listens on 127.0.0.1. Use --socket PATH for a private Unix socket.
 Engine reads one /api/generate JSON body per line and numbers replies from 1.
+Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
 
   --mode convoy|interleaved|llama   sharing, offload control, mmap reference
   --lanes 4                         active requests, 1 through 16
@@ -22,6 +23,7 @@ Engine reads one /api/generate JSON body per line and numbers replies from 1.
   --drain-victims                   serve parked hits before eviction
   --cache-layout slots              slots or planes, for consecutive reads in RAM
   --read-span 1                     join 1 to 16 consecutive cold IDs, implies drain above one
+  --sweep-turns 0                   cyclic by default, 1 to 4096 sets the urgency threshold
   --window-us 100                   maximum intentional wait per router visit
   --timeout-ms 120000               per-request deadline, checked between jobs
   --uncached                        request Darwin F_NOCACHE on expert reads
@@ -169,7 +171,7 @@ priv fn release_rows(mut b: Board) needs { Host } {
 priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio } {
     let sessions = Vec.filled(cfg.lanes, Session {})
     let decoding = Vec.filled(cfg.lanes, false)
-    let board = Board { rows: Vec.filled(cfg.lanes, Pending {}) }
+    let board = Board { rows: Vec.filled(cfg.lanes, Pending {}), sweep_turns: cfg.sweep_turns }
     let input = Vec.filled<u8>(1048576, 0)
     let share = cfg.mode == "convoy"
     let device = Host.device(0)

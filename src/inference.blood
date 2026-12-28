@@ -69,6 +69,9 @@ pub struct Metrics {
     pub decode_shared_reads: u64 = 0
     pub decode_additional_lanes: u64 = 0
     pub max_turn_gap: u64 = 0
+    pub turn_gap_limit: u64 = 0
+    pub sweep_turns: u64 = 0
+    pub urgent_turns: u64 = 0
     pub max_first_dispatch_ns: u64 = 0
 }
 
@@ -107,6 +110,9 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
     report.decode_shared_reads = b.decode_shared_reads
     report.decode_additional_lanes = b.decode_together
     report.max_turn_gap = b.max_gap
+    report.sweep_turns = b.sweep_turns
+    report.urgent_turns = b.urgent_turns
+    report.turn_gap_limit = b.rows.len() + b.sweep_turns
     report.max_first_dispatch_ns = b.max_wait_ns
     std.json.encode(report)
 }

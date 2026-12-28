@@ -1,5 +1,6 @@
 """Drive the unmodified Node client via socket pairs or a local TCP server."""
 import argparse
+import scheduling
 import json
 import os
 from pathlib import Path
@@ -26,18 +27,20 @@ def main():
     ap.add_argument("--host")
     ap.add_argument("--cache-layout",choices=["slots","planes"],default="slots")
     ap.add_argument("--read-span",type=int,choices=range(1,17),default=1)
+    scheduling.options(ap)
     args=ap.parse_args()
     if args.host:
         data=run(args.host)
     else:
         cmd=convoy_cmd(lanes=4)
-        cmd.extend(["--cache-layout",args.cache_layout])
+        cmd.extend(["--cache-layout",args.cache_layout,*scheduling.flags(args.sweep_turns)])
         if args.read_span>1:
             cmd[cmd.index("--slots")+1]=str(args.read_span)
             cmd.extend(["--read-span",str(args.read_span)])
         with server(cmd,4) as (clients,control,_):
             data=run("http://127.0.0.1:11435",[c.sock.fileno() for c in clients])
             metrics=control.json("/metrics")
+            scheduling.verify(metrics,4,args.sweep_turns)
             if metrics["completed"]!=6 or metrics["rejected"]!=1:
                 raise ValueError("unexpected server totals")
             if args.read_span>1:assert metrics["merged_fetches"]>0

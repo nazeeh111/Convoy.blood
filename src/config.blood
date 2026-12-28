@@ -27,6 +27,7 @@ pub struct Config {
     pub planar: bool = false
     pub read_span: u64 = 1
     pub drain_victims: bool = false
+    pub sweep_turns: u64 = 0
     pub window_us: u64 = 100
     pub timeout_ms: u64 = 120000
     pub uncached: bool = false
@@ -80,6 +81,7 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
                 c.planar = v == "planes"
             }
             "--read-span" => c.read_span = integer(v, 1, 16)?
+            "--sweep-turns" => c.sweep_turns = integer(v, 0, 4096)?
             "--window-us" => c.window_us = integer(v, 0, 10000)?
             "--timeout-ms" => c.timeout_ms = integer(v, 1, 3600000)?
             _ => fail reject("unknown option $opt")
@@ -92,6 +94,7 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
         fail reject("--mode must be convoy, interleaved or llama")
     }
     if c.read_span > 1 { c.drain_victims = true }
+    if c.sweep_turns > 0 && c.mode != "convoy" { fail reject("layer ordering requires convoy mode") }
     if c.drain_victims && c.mode != "convoy" { fail reject("grouped reads require convoy mode") }
     if c.mode == "llama" && c.planar { fail reject("mmap reference has no expert slots") }
     if c.mode == "llama" && c.uncached { fail reject("mmap reference cannot honor --uncached") }

@@ -6,6 +6,7 @@ verified with the standard library, without running a model or a service.
 from __future__ import annotations
 
 import argparse
+import scheduling
 from collections import defaultdict
 from itertools import combinations
 import json
@@ -28,7 +29,7 @@ def require(condition,message):
         raise ValueError(message)
 
 
-def generate(binary):
+def generate(binary,sweep):
     require(digest(MODEL)==MODEL_SHA,"unexpected model")
     require(sorted(PROMPTS)==sorted(q+":" for q,_ in INPUTS),"use only public prompts")
     ref,_=oracle(MODEL,PROMPTS,12,16)
@@ -40,7 +41,10 @@ def generate(binary):
               "--batch",16,"--read-span",width,"--window-us",100,"--audit","--mode",mode,
               "--timeout-ms",300000]
         if width>1:args.extend(["--cache-layout","planes"])
+        turns=sweep if mode=="convoy" else 0
+        args.extend(scheduling.flags(turns))
         responses,stats=invoke(args,inputs)
+        scheduling.verify(stats,16,turns)
         readers=defaultdict(list)
         for i,(record,expected) in enumerate(zip(responses,ref,strict=True)):
             body=record["body"]
@@ -59,7 +63,7 @@ def generate(binary):
             "decode_shared_reads","decode_additional_lanes","accepted_tokens","max_turn_gap")})
     return dict(model=MODEL_SHA,engine=digest(binary),library=digest(
                 "build/lib/libconvoy_native."+("dylib" if sys.platform=="darwin" else "so")),
-                sweep_turns=0,reference=ref,trials=trials)
+                sweep_turns=sweep,reference=ref,trials=trials)
 
 
 def diverged(a,b):
@@ -128,7 +132,7 @@ def check(doc):
             fingerprint(ref)==REFERENCE["reference"],"independent oracle mismatch")
     require(len(set(PROMPTS))==len(ref)==32 and max(len(p.encode()) for p in PROMPTS)<=16,
             "unexpected prompt partition")
-    require(set(doc["trials"])==set(PROFILES) and doc["sweep_turns"]==0,"unexpected comparison")
+    require(set(doc["trials"])==set(PROFILES) and 0<=doc["sweep_turns"]<=4096,"unexpected comparison")
     for i,prompt in enumerate(PROMPTS):
         require(bytes(ref[i]["token_ids"]).decode()==dict(INPUTS)[prompt[:-1]],"answer changed")
     return {name:check_trial(ref,name,t,0 if name=="interleaved" else doc["sweep_turns"])
@@ -162,10 +166,11 @@ if __name__=="__main__":
     source.add_argument("--live",action="store_true",help="test the engine without saving the record")
     source.add_argument("--out",type=Path)
     source.add_argument("--check",type=Path)
+    scheduling.options(p)
     a=p.parse_args()
     if a.out and a.out.exists():
         raise FileExistsError(a.out)
-    doc=json.loads(a.check.read_text()) if a.check else generate(a.binary)
+    doc=json.loads(a.check.read_text()) if a.check else generate(a.binary,a.sweep_turns)
     counts=check(doc)
     reject_corruption(doc)
     print(json.dumps(counts,indent=2))

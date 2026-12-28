@@ -163,6 +163,25 @@ def cache_budget():
     return "one MiB cache admits only 21 complete 48 KiB groups"
 
 
+def engine_lines():
+    cmd=["build/convoy","engine","--model",MODEL,"--lanes","1","--ctx","128"]
+    line=json.dumps(request("France",False)).ljust(1048576)
+    valid=subprocess.run(cmd,input=line+"\n\n"+line,text=True,capture_output=True,timeout=120)
+    assert valid.returncode==0,valid.stderr[-512:]
+    assert [r["body"]["response"] for r in map(json.loads,valid.stdout.splitlines())]==["Paris","Paris"]
+    # No partial output, even if an earlier record would have been valid.
+    for ending in ("", "\n"):
+        bad=json.dumps(request("CPU",False))+"\n"+line+" "+ending
+        proc=subprocess.run(cmd,input=bad,text=True,capture_output=True,timeout=120)
+        assert proc.returncode==2 and not proc.stdout and "invalid engine input" in proc.stderr
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
+        for _ in range(32):
+            p.stdin.write(line.encode()+b"\n")
+        out,err=p.communicate(input=b"x\n",timeout=120)
+        assert p.returncode==2 and not out and b"invalid engine input" in err
+    return "bounded engine input accepts one MiB including at EOF, rejects one extra byte and total over 32 MiB"
+
+
 def broken_pipe():
     r,w=os.pipe()
     os.close(r)
@@ -205,5 +224,5 @@ def invalid_model():
 
 
 if __name__=="__main__":
-    for check in [contract,boundary,isolation,cancellation,deadline,cache_budget,pinned_checkpoint,invalid_model,broken_pipe]:
+    for check in [contract,boundary,isolation,cancellation,deadline,cache_budget,pinned_checkpoint,invalid_model,engine_lines,broken_pipe]:
         print(check(),flush=True)

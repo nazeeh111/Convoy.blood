@@ -5,6 +5,7 @@ are deliberately not scored as natural-language answers.
 """
 from concurrent.futures import ThreadPoolExecutor
 import argparse
+import scheduling
 import json
 from pathlib import Path
 import sys
@@ -59,13 +60,13 @@ def signatures(rows):
     return observations
 
 
-def run(span=1,layout="slots"):
+def run(span=1,layout="slots",sweep=0):
     n=len(CASES)
     prompts=[case[1]+" "+case[3] for case in CASES]
     assert len(set(prompts))==n and not set(prompts)&{cue+":" for cue,_ in INPUTS}
     assert max(len(p.encode()) for p in prompts)<64
     targets,_=oracle(MODEL,prompts,LIMIT,64)
-    raw=trial(MODEL,prompts,targets,"convoy",n,64,LIMIT,1,False,1)
+    raw=trial(MODEL,prompts,targets,"convoy",n,64,LIMIT,1,False,1,sweep=sweep)
     assert raw["match"]==fingerprint(targets)
     assert len({tuple(t["token_ids"]) for t in targets})>1
     options=dict(temperature=0,num_predict=LIMIT)
@@ -76,10 +77,11 @@ def run(span=1,layout="slots"):
     ref,refs=invoke([*args,"--mode","llama","--lanes",1],rendered)
     expected=signatures(ref)
     assert refs["completed"]==n and len({tuple(r["token_ids"]) for r in expected})>1
-    opts=["--read-span",str(span),"--cache-layout",layout]
+    opts=["--read-span",str(span),"--cache-layout",layout,*scheduling.flags(sweep)]
     batch,actual=invoke([*args,"--mode","convoy","--lanes",n,"--slots",span,*opts],rendered)
     assert signatures(batch)==expected
-    assert actual["decode_shared_reads"]>0 and actual["max_turn_gap"]<=n
+    assert actual["decode_shared_reads"]>0
+    scheduling.verify(actual,n,sweep)
     cmd=convoy_cmd("convoy",n)
     cmd[cmd.index("--ctx")+1]="256"
     if span>1:cmd[cmd.index("--slots")+1]=str(span)
@@ -109,10 +111,10 @@ def run(span=1,layout="slots"):
             list(pool.map(work,range(n)))
         live=ctrl.json("/metrics")
         assert live["completed"]==2*n and live["failures"]==live["cancelled"]==live["rejected"]==0
-        assert live["max_turn_gap"]<=n
+        scheduling.verify(live,n,sweep)
     if span>1:assert actual["merged_fetches"]>0 and live["merged_fetches"]>0
     if span>1 and layout=="planes":assert live["contiguous_reads"]>0
-    return dict(span=span,layout=layout,model=digest(MODEL),input_source="tests/conversations.py",cases=n,
+    return dict(span=span,layout=layout,sweep_turns=sweep,model=digest(MODEL),input_source="tests/conversations.py",cases=n,
                 raw=dict(reference="unmodified llama.cpp one sequence",match=raw["match"],
                          ordered_ranks=raw["metrics"]["rank_outputs"],
                          accepted=raw["metrics"]["accepted_tokens"],
@@ -129,5 +131,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--cache-layout",choices=["slots","planes"],default="slots")
     parser.add_argument("--read-span",type=int,default=1,choices=range(1,17))
+    scheduling.options(parser)
     args=parser.parse_args()
-    print(json.dumps(run(args.read_span,args.cache_layout),indent=2))
+    print(json.dumps(run(args.read_span,args.cache_layout,args.sweep_turns),indent=2))

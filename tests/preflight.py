@@ -29,6 +29,8 @@ def check():
     assert plan["slots"] == 21 and plan["slot_bytes"] == SLOT
     assert plan["cache_bytes"] == 21*SLOT <= plan["cache_limit_bytes"] < 22*SLOT
     assert plan["effective_span"] == 8 and plan["requested_span"] == 16
+    assert plan["turn_gap_limit"] == 4
+    assert json.loads(invoke("inspect",opts+["--sweep-turns",32]).stdout)["turn_gap_limit"] == 36
     assert plan["padded_context"] == 256 and plan["kv_bytes_per_token"] == PER_TOKEN
     assert plan["kv_known"] and plan["kv_estimate_bytes"] == 256 * 4 * PER_TOKEN
     assert plan["within_limits"] and not plan["problem"]

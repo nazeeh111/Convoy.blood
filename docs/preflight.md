@@ -24,6 +24,7 @@ The command opens a trusted local file, parses GGUF metadata and validates the e
 | `file_bytes`, `expert_bytes`, `other_file_bytes` | GGUF file length, total routed gate/up/down tensor bytes and remainder. The remainder includes alignment and metadata. |
 | `slot_bytes`, `slots`, `cache_bytes` | Largest complete expert group, number of slots and allocated payload. Count is limited by `--slots`, `--cache-mib` and available groups. Memory-mapped reference mode uses zero slots. |
 | `requested_span`, `effective_span` | Requested and maximum possible number of consecutive experts in a single read group. The effective limit also accounts for layer size, slot count and the 128 MiB transfer cap. One complete expert may exceed the transfer cap. |
+| `turn_gap_limit` | Maximum owner turns between services for a continuously parked row, including the optional urgency threshold. Time spent inside a turn can vary. |
 | `context`, `padded_context`, `lanes` | Requested and allocated token positions per private context, then the number of contexts. |
 | `kv_known`, `kv_bytes_per_token`, `kv_estimate_bytes` | Whether scalar metadata supports an estimate, the estimated per-position payload and the sum across all lanes after padding. A zero estimate with `kv_known:false` means unknown. |
 | `cache_limit_bytes`, `kv_limit_bytes` | Configured byte ceilings. A zero KV ceiling indicates that the optional check is disabled. |

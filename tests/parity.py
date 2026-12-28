@@ -4,6 +4,7 @@ Audit callbacks are enabled only here, never for a throughput comparison.
 """
 from __future__ import annotations
 import argparse
+import scheduling
 import hashlib
 import json
 import os
@@ -44,9 +45,10 @@ def oracle(model,prompts,limit,batch):
     return out,stats
 
 
-def trial(model,prompts,ref,mode,agents,batch,limit,slots,sync,threads,uncached=False):
+def trial(model,prompts,ref,mode,agents,batch,limit,slots,sync,threads,uncached=False,sweep=0):
     args=["build/convoy","engine","--model",model,"--mode",mode,"--lanes",agents,
           "--audit","--ctx",256,"--batch",batch,"--slots",slots,"--threads",threads,"--timeout-ms",1800000]
+    args.extend(scheduling.flags(sweep))
     if sync:args.append("--sync")
     if uncached:args.append("--uncached")
     tasks=[]
@@ -71,7 +73,7 @@ def trial(model,prompts,ref,mode,agents,batch,limit,slots,sync,threads,uncached=
                 raise AssertionError((mode,agents,i,field,obs[field][:10],target[field][:10]))
         ranks+=sum(map(len,obs["routes"]))
         actual.append(obs)
-    assert stats["max_turn_gap"]<=agents
+    scheduling.verify(stats,agents,sweep)
     assert stats["completed"]==len(ref)
     assert stats["rank_outputs"]==ranks
     if mode=="interleaved" or agents==1: assert stats["additional_lanes"]==0

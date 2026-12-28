@@ -14,6 +14,9 @@ pub struct Pending {
 pub struct Board {
     pub rows: Vec<Pending>
     pub cursor: u64 = 0
+    pub pivot: u64 = 0
+    pub sweep_turns: u64 = 0
+    pub urgent_turns: u64 = 0
     pub turn: u64 = 0
     pub max_gap: u64 = 0
     pub max_wait_ns: u64 = 0
@@ -39,9 +42,36 @@ pub struct Choice {
     pub wait_ns: u64 = 0
 }
 
-// Pick an owner by cyclic order. There is at most one pass over N lanes
-// between turns for a ready row. Repeated hits on other rows never reset
-// its clock. The grace window is paid at most once per suspended graph.
+// Sweep forward through ready layers, using cyclic lane order for ties.
+// No route beyond the current parked row participates. Once a row is D turns
+// old, only older or tied rows can go first. Each such choice stamps its
+// owner anew. Even with arrivals, the maximum service gap is D + N turns.
+priv fn sweep_owner(b: Board, layers: u64) -> u64 {
+    let count = b.rows.len()
+    let nearest = b.cursor
+    let distance = layers
+    let oldest = b.cursor
+    let age: u64 = 0
+    for delta in 0..count {
+        let i = (b.cursor + delta) % count
+        let r = b.rows[i]
+        if r.left == 0 { continue }
+        let gap = b.turn - r.last_turn
+        if gap > age {
+            oldest = i
+            age = gap
+        }
+        let d = (r.layer + layers - b.pivot) % layers
+        if d < distance {
+            nearest = i
+            distance = d
+        }
+    }
+    if age >= b.sweep_turns { oldest } else { nearest }
+}
+
+// The cyclic default gives each ready lane a turn within one pass over N
+// lanes. Grace is paid at most once per suspended graph in either policy.
 priv fn choose(b: Board, store: Loader, now: u64, grace: u64, running: u64, share: bool) -> Option<Choice> {
     let n = b.rows.len()
     let wait: u64 = 0
@@ -56,8 +86,9 @@ priv fn choose(b: Board, store: Loader, now: u64, grace: u64, running: u64, shar
             wait = std.num.min(wait, grace - (now - row.since))
         }
     }
+    let head = if b.sweep_turns > 0 { sweep_owner(b, store.layers.len()) } else { b.cursor }
     for delta in 0..n {
-        let i = (b.cursor + delta) % n
+        let i = (head + delta) % n
         let r = b.rows[i]
         if r.left == 0 { continue }
         let first: Option<u64> = .None
@@ -96,6 +127,10 @@ pub struct Work {
 }
 
 priv fn start_turn(mut b: Board, lane: u64) {
+    if b.sweep_turns > 0 {
+        if b.turn - b.rows[lane].last_turn >= b.sweep_turns { b.urgent_turns += 1 }
+        b.pivot = b.rows[lane].layer
+    }
     b.turn += 1
     b.turn_base = b.launches
     b.cursor = (lane + 1) % b.rows.len()

@@ -57,6 +57,35 @@ Compare cyclic ownership with D of 32. Fix four expert slots, four-key reads, te
 
 The primary statistic is the median change in expert loads across eight through 16 agents. A throughput recommendation also requires a higher median task rate, no median p95 regression and more than half the matched timing wins **in both scopes**. A result on this small model will not establish a larger-than-RAM speedup. Cyclic order remains the default.
 
+## Live measurements
+
+The [disk-oriented trial](../results/orders/disk/REPORT.md) and the [ordinary cache control](../results/orders/cache/REPORT.md) returned 8,064 exact answers on the same M4. Both changed just the owner selection in [Blood](../src/schedule.blood). These are measurements on Cues. The real router traces above and these timing runs concern different models.
+
+| Median relative change | Expert loads | Positional calls/token | Process B/token | Task rate | p95 | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| F_NOCACHE engine | −12.9% | −17.9% | −13.4% | −5.0% | +8.5% | 15/36 |
+| F_NOCACHE HTTP | −12.3% | −18.2% | −14.5% | +8.9% | +1.1% | 19/36 |
+| Ordinary engine | −9.9% | −14.2% | — | +2.2% | +13.1% | 7/12 |
+| Ordinary HTTP | −14.4% | −22.3% | — | +7.4% | −16.2% | 7/12 |
+
+Disk medians cover 8 through 16. Ordinary medians cover 8, 12 and 16. At least one ordinary control cell had zero process disk bytes, so its relative change is undefined. The physical SSD counters include all processes. A file caching hint cannot guarantee a physical read. The [recorded decision rule](https://github.com/nazeeh111/Convoy.blood/blob/f050803af7dc139fcdc70caa248116f348f859a7/docs/sweep.md) **failed** for throughput and latency. Leave cyclic ownership enabled by default. The layer policy can reduce process bytes on this fixture. Measure it separately before using it on a latency-sensitive workload.
+
+The longest observed sweep gap was 16 turns in the disk run and 19 in the ordinary-cache run. The 32-turn threshold never fired in those short trials. A separate [live stress test](../tests/scheduling.py) sets D to one, forces urgent turns and verifies all 32 answers, the limit of 17 turns and the interleaving control's rejection of the option. The turn limit applies to parked work, independent of time in the graph.
+
+### Run the policy
+
+```sh
+./convoy serve --model examples/cues.gguf --lanes 16 --ctx 256 \
+  --slots 4 --read-span 4 --cache-layout planes --sync --window-us 0 --sweep-turns 32
+make verify-sweep
+make sweep
+python3 tests/order_results.py
+```
+
+The optional `--sweep-turns` accepts 1 through 4,096 owner turns. Omit the flag or use zero for cyclic service. This is distinct from `--window-us`, which limits intentional time spent waiting for arrivals. The matching runs use zero grace. A sweep can operate on single-expert reads too. `/metrics` includes `sweep_turns`, `urgent_turns`, `turn_gap_limit`, `max_turn_gap` and `max_first_dispatch_ns`.
+
+The [full-precision record](../results/orders/parity.json), [five quantization cases](../results/orders/quantized.json), [conversation test](../results/orders/conversations.json), [Python](../results/orders/python.json) and [JavaScript](../results/orders/javascript.json) runs check the release build used for timing. The [read audit](../results/orders/reads.json) finds diverged consumers for 177 of the 179 shared fresh decode loads with grouping. The exact membership varies with arrival timing.
+
 ## Relation to existing work
 
 [Bevy](https://arxiv.org/abs/2611.04794) studies runahead, batching and lagging requests. [SpecPrefetch](https://arxiv.org/abs/2607.24787) uses an auxiliary predictor for transfer scheduling. [Dong et al.](https://arxiv.org/abs/2612.13265) separate the information available at the present step from the routes of unsampled tokens. This experiment asks how much can be done using only already revealed choices. It uses no predictor, substitute expert or request text. The comparisons here do not reproduce those systems.

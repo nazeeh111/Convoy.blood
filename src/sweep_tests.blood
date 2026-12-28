@@ -1,0 +1,70 @@
+namespace convoy
+
+test "layer order wraps, stays on the same layer, and keeps the cyclic tie break" {
+    let store = Loader { layers: [[], [], [], []], experts: 8, top: 1 }
+    let b = Board { rows: Vec.filled(4, Pending {}), pivot: 3, cursor: 2, sweep_turns: 32 }
+    assert register(mut b, 0, 0, [3], store, 0)
+    assert register(mut b, 1, 3, [4], store, 0)
+    assert register(mut b, 2, 1, [5], store, 0)
+    assert register(mut b, 3, 3, [6], store, 0)
+    let .Some(first) = choose(b, store, 1, 0, 0, true) else { assert false
+        return }
+    assert first.lane == 3 && first.key == 30
+    let _ = collect(mut b, first, store, Vec.filled(4, true), true, 1)
+    assert sweep_owner(b, 4) == 1
+    let _ = collect(mut b, Choice { lane: 1, key: 28 }, store, Vec.filled(4, true), true, 2)
+    assert sweep_owner(b, 4) == 0
+    b.sweep_turns = 0
+    let .Some(cyclic) = choose(b, store, 3, 0, 0, true) else { assert false
+        return }
+    assert cyclic.lane == 2
+}
+
+test "an urgent row outranks a cached hit on the current layer" {
+    let store = Loader { layers: [[], [], []], experts: 2, top: 1, resident: [1, 0, 0, 0, 0, 0] }
+    let b = Board { rows: Vec.filled(3, Pending {}), sweep_turns: 4 }
+    assert register(mut b, 2, 2, [1], store, 10)
+    b.turn = 1
+    assert register(mut b, 1, 1, [0], store, 11)
+    b.turn = 3
+    assert register(mut b, 0, 0, [0], store, 12)
+    assert sweep_owner(b, 3) == 0
+    b.turn = 5
+    let .Some(deadline) = choose(b, store, 15, 0, 0, true) else { assert false
+        return }
+    assert deadline.lane == 2 && deadline.key == 5
+    let _ = collect(mut b, deadline, store, Vec.filled(3, true), true, 15)
+    assert b.urgent_turns == 1 && b.pivot == 2 && sweep_owner(b, 3) == 1
+}
+
+test "renewed current-layer work cannot starve disjoint rows" (seed: u64) {
+    let count = 2 + seed % 15
+    let delay = 1 + seed % 32
+    let store = Loader { layers: [[], [], [], []], experts: 32, top: 1 }
+    let b = Board { rows: Vec.filled(count, Pending {}), sweep_turns: delay }
+    let decoding = Vec.filled(count, true)
+    let visited = Vec.filled(count, false)
+    for i in 0..count {
+        let layer = if i == 0 { 0u64 } else { 1 + i % 3 }
+        assert register(mut b, i, layer, [i.to_u32()], store, 0)
+    }
+    for step in 0..(delay + count) {
+        let .Some(c) = choose(b, store, step, 0, 0, true) else { assert false
+            return }
+        let w = collect(mut b, c, store, decoding, true, step)
+        assert w.lanes == 1
+        visited[c.lane] = true
+        // Adversarial new work is always at the current pivot.
+        let pivot = b.pivot
+        assert register(mut b, c.lane, pivot, [c.lane.to_u32()], store, step)
+    }
+    for done in visited { assert done }
+    assert b.max_gap <= delay + count && b.urgent_turns > 0
+}
+
+test "layer scheduling cannot be enabled on an interleaving control" {
+    let options = configure(["engine", "--model", "model.gguf", "--sweep-turns", "32"])?
+    assert options.sweep_turns == 32
+    let result = try configure(["engine", "--model", "model.gguf", "--mode", "interleaved", "--sweep-turns", "1"])
+    assert result.is_err()
+}

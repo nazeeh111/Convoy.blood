@@ -72,6 +72,8 @@ The exact configured alias and its `:latest` spelling are accepted. A different 
 
 `created_at` is UTC with second precision. Durations are nanoseconds. `total_duration` starts at admission to the transport queue. `prompt_eval_duration` ends at the first greedy decision and includes queue time. `eval_duration` covers the rest. `load_duration` is zero because startup precedes HTTP readiness. `eval_count` counts accepted non-EOS token IDs, including tokens that complete a textual stop. `prompt_eval_count` counts tokenizer output. A final `length` event reports token or context exhaustion.
 
+The offline engine reads its finite request batch before timing begins. It accepts up to 1,024 nonempty JSON lines, each up to 1 MiB and at most 32 MiB of request bodies in total. A malformed oversized batch is rejected before the first request, even if the offending line has no final newline. Divide a larger workload into smaller batches. HTTP handles requests as they arrive.
+
 Offline `engine --audit` can return token IDs, complete ordered routing decisions and [shared-read evidence](sharing.md). Treat these records as conversation data. HTTP rejects the audit flag at startup. Live responses and counters exclude these details.
 
 Keep the listener local. There is no authentication, TLS, remote model management or multi-user authorization. A local process that can reach the port can submit work. The server trusts the GGUF supplied by the operator. It never accepts a model path from an HTTP client.

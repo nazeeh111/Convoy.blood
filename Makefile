@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench compare ranges verify-ranges
+.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench compare compare-q4 control-q4 ranges verify-ranges sweep verify-sweep
 all: blood
 
 setup:
@@ -46,6 +46,7 @@ check:
 test: check example
 	cd src && "$(BLOOD)" test --engine vm
 	$(PYTHON) tests/preflight.py
+	$(PYTHON) tests/scheduling.py
 	$(PYTHON) tests/server.py
 	$(PYTHON) tests/replay.py
 	$(PYTHON) tests/lookahead.py
@@ -53,11 +54,14 @@ test: check example
 	$(PYTHON) tests/extents.py
 	$(PYTHON) tests/range_results.py
 	$(PYTHON) tests/layout_results.py
+	$(PYTHON) tests/order_results.py
 	$(PYTHON) tests/storage.py
 	$(PYTHON) tests/capacity.py
+	$(PYTHON) tests/capacity_runner.py
 	$(PYTHON) tests/evidence.py
 	$(PYTHON) bench/sensitivity.py results/paired --check
 	$(PYTHON) tests/benchmark.py
+	$(PYTHON) tests/control_results.py
 	$(PYTHON) tests/sweep_replay.py
 	$(PYTHON) bench/sweep_report.py results/trace/sweep.csv --out results/trace/SWEEP.md
 	$(PYTHON) tests/sharing.py --check results/sharing/reads.json
@@ -105,12 +109,15 @@ bench: example
 	$(PYTHON) bench/report.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --out build/runs
 	$(PYTHON) bench/chart.py build/runs
 
-compare: example
-	$(PYTHON) bench/measure.py build/runs/guarded/tuning.jsonl --with-ollama --range-tuning --calibrate --repeats 2 $(BENCH_GUARD)
-	$(PYTHON) bench/measure.py build/runs/guarded/main.jsonl --with-ollama --range-tuning --tuning build/runs/guarded/tuning.jsonl --repeats 4 $(BENCH_GUARD)
-	$(PYTHON) bench/report.py build/runs/guarded/main.jsonl --tuning build/runs/guarded/tuning.jsonl --out build/runs/guarded
-	$(PYTHON) bench/chart.py build/runs/guarded
-	$(PYTHON) bench/sensitivity.py build/runs/guarded
+compare: RUN_DIR := build/runs/guarded
+compare-q4: RUN_DIR := build/runs/q4
+compare-q4: FORMAT_FLAG := --experts-q4
+compare compare-q4: example
+	$(PYTHON) bench/measure.py $(RUN_DIR)/tuning.jsonl $(FORMAT_FLAG) --with-ollama --range-tuning --calibrate --repeats 2 $(BENCH_GUARD)
+	$(PYTHON) bench/measure.py $(RUN_DIR)/main.jsonl $(FORMAT_FLAG) --with-ollama --range-tuning --tuning $(RUN_DIR)/tuning.jsonl --repeats 4 $(BENCH_GUARD)
+	$(PYTHON) bench/report.py $(RUN_DIR)/main.jsonl --tuning $(RUN_DIR)/tuning.jsonl --out $(RUN_DIR)
+	$(PYTHON) bench/chart.py $(RUN_DIR)
+	$(PYTHON) bench/sensitivity.py $(RUN_DIR)
 
 verify-ranges: example
 	$(CXX) -std=c++17 -O1 -Wall -Wextra -Werror tests/range_io.cpp -o build/range-test
@@ -120,6 +127,23 @@ verify-ranges: example
 	$(PYTHON) tests/clients.py --read-span 4
 	$(PYTHON) tools/js_client.py
 	$(PYTHON) tests/javascript.py --read-span 4
+
+control-q4: example
+	$(PYTHON) bench/q4_control.py build/runs/q4-control $(BENCH_GUARD)
+	$(PYTHON) bench/control_report.py build/runs/q4-control
+
+verify-sweep: example
+	$(PYTHON) tests/span_parity.py --cache-layout planes --sweep-turns 32
+	$(PYTHON) tests/quantized.py --cache-layout planes --sweep-turns 32
+	$(PYTHON) tests/conversations.py --cache-layout planes --read-span 4 --sweep-turns 32
+	$(PYTHON) tests/sharing.py --live --sweep-turns 32
+	$(PYTHON) tests/clients.py --cache-layout planes --read-span 4 --sweep-turns 32
+	$(PYTHON) tools/js_client.py
+	$(PYTHON) tests/javascript.py --cache-layout planes --read-span 4 --sweep-turns 32
+
+sweep: example
+	$(PYTHON) bench/layouts.py build/runs/orders/disk --sweep-turns 32 --uncached $(BENCH_GUARD)
+	$(PYTHON) bench/layouts.py build/runs/orders/cache --sweep-turns 32 --agents 1 4 8 12 16 $(BENCH_GUARD)
 
 ranges: example
 	$(PYTHON) bench/ranges.py build/runs/disk --uncached
