@@ -1,0 +1,65 @@
+namespace convoy
+
+// File accounting and cache payloads are separate. Dense pages, graph
+// workspaces, tokenizers, threads and allocator overhead are outside the caps.
+@derive(std.Json)
+pub struct Budget {
+    pub architecture: str
+    pub mode: str
+    pub file_bytes: u64
+    pub expert_bytes: u64
+    pub other_file_bytes: u64
+    pub layers: u64
+    pub experts: u64
+    pub top_k: u64
+    pub slot_bytes: u64
+    pub slots: u64
+    pub cache_bytes: u64
+    pub cache_limit_bytes: u64
+    pub requested_span: u64
+    pub effective_span: u64
+    pub lanes: u64
+    pub context: u64
+    pub padded_context: u64
+    pub kv_known: bool
+    pub kv_bytes_per_token: u64
+    pub kv_estimate_bytes: u64
+    pub kv_limit_bytes: u64
+    pub within_limits: bool
+    pub problem: str
+}
+
+priv fn architecture() -> str needs { Host } {
+    match Host.info(3) { 1 => "qwen3moe", 2 => "olmoe", _ => "llama" }
+}
+
+// The pinned runtime creates one private F16 KV cache per lane and rounds
+// each context to 256 tokens. Unknown dimensions fail an explicit KV cap.
+priv fn plan_budget(store: Loader, cfg: Config, file: u64, family: str, kv: u64) -> Budget {
+    let groups = store.layers.len() * store.experts
+    let slots = if cfg.mode == "llama" { 0u64 } else { slot_count(groups, store.stride, cfg) }
+    let padded = (cfg.context + 255) / 256 * 256
+    let bytes = kv * padded * cfg.lanes
+    let problem = if slots == 0 && cfg.mode != "llama" {
+        "one complete expert exceeds --cache-mib"
+    } else if cfg.kv_mib > 0 && kv == 0 {
+        "cannot verify --kv-mib from model metadata"
+    } else if cfg.kv_mib > 0 && bytes > cfg.kv_mib * 1048576 {
+        "estimated KV exceeds --kv-mib, reduce --ctx or --lanes"
+    } else { "" }
+    Budget {
+        architecture: family.clone(), mode: cfg.mode.clone(),
+        file_bytes: file, expert_bytes: store.expert_bytes, other_file_bytes: file - store.expert_bytes,
+        layers: store.layers.len(), experts: store.experts, top_k: store.top,
+        slot_bytes: store.stride, slots: slots, cache_bytes: slots * store.stride,
+        cache_limit_bytes: cfg.cache_mib * 1048576, requested_span: cfg.read_span,
+        effective_span: span_limit(cfg.read_span, slots, store.stride, store.experts),
+        lanes: cfg.lanes, context: cfg.context, padded_context: padded, kv_known: kv > 0,
+        kv_bytes_per_token: kv, kv_estimate_bytes: bytes, kv_limit_bytes: cfg.kv_mib * 1048576,
+        within_limits: problem.is_empty(), problem: problem
+    }
+}
+
+priv fn budget(store: Loader, cfg: Config) -> Budget needs { Host } {
+    plan_budget(store, cfg, Host.info(0), architecture(), Host.info(7))
+}

@@ -1,0 +1,20 @@
+namespace convoy
+
+test "one wide expert can exceed the transfer limit but not the slot cap" {
+    let store = Loader { layers: [[]], experts: 8, top: 2, stride: 150 * 1048576 }
+    let c = Config { cache_mib: 512, slots: 8, read_span: 4 }
+    let plan = plan_budget(store, c, 2000000000, "llama", 1024)
+    assert plan.within_limits && plan.slots == 3 && plan.effective_span == 1
+    c.cache_mib = 149
+    let small = plan_budget(store, c, 2000000000, "llama", 1024)
+    assert !small.within_limits && small.cache_bytes == 0 && small.effective_span == 0
+}
+
+test "KV cap includes the rounded context for each lane" {
+    let s = Loader { layers: [[]], experts: 2, top: 1, stride: 4096 }
+    let c = Config { context: 256, lanes: 4, kv_mib: 1 }
+    assert plan_budget(s, c, 8192, "olmoe", 1024).within_limits
+    c.context = 257
+    assert !plan_budget(s, c, 8192, "olmoe", 1024).within_limits
+    assert !plan_budget(s, c, 8192, "olmoe", 0).within_limits
+}

@@ -4,6 +4,7 @@ priv fn help() -> str {
     """
 Convoy.blood • local greedy MoE inference
 
+  convoy inspect --model MODEL.gguf [--kv-mib LIMIT]  (JSON, metadata only)
   convoy serve  --model MODEL.gguf [--name convoy] [--port 11435]
   convoy engine --model MODEL.gguf [--audit] < requests.jsonl
 
@@ -14,6 +15,7 @@ Engine reads one /api/generate JSON body per line and numbers replies from 1.
   --lanes 4                         active requests, 1 through 16
   --slots 8                         maximum resident expert groups
   --cache-mib 512                   expert buffer budget in MiB, excluding KV
+  --kv-mib LIMIT                    optional cap on estimated F16 KV payload, all lanes
   --ctx 2048                        private context tokens per lane
   --batch 16                        prefill chunk, 1 through 64
   --threads 1                       graph threads per lane
@@ -210,10 +212,20 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
 }
 
 priv fn run(cfg: Config) -> u8 needs { Host, std.sys.Stdio } fails { Problem } {
-    let count = Host.open(cfg.model, cfg.lanes, cfg.context, cfg.batch, cfg.threads, flag(cfg.mode == "llama"), flag(cfg.uncached))
+    let count = Host.probe(cfg.model)
     defer Host.close()
     if count <= 0 { fail reject("could not open model") }
-    let store = loader(count.to_u64(), cfg)?
+    let store = loader(count.to_u64())?
+    let plan = budget(store, cfg)
+    if cfg.inspect {
+        std.sys.Stdio.write_out("${std.json.encode(plan)}\n") catch { _ => fail reject("cannot write inspection report") }
+        return if plan.within_limits { 0 } else { 3 }
+    }
+    if !plan.within_limits { fail reject(plan.problem) }
+    if Host.load(cfg.lanes, cfg.context, cfg.batch, cfg.threads, flag(cfg.mode == "llama"), flag(cfg.uncached)) != 0 {
+        fail reject("could not load model")
+    }
+    allocate(mut store, plan.slots, cfg)?
     defer Host.shutdown()
     if Host.listen(cfg.port, cfg.socket, flag(cfg.engine)) != 0 {
         fail reject("listener unavailable or invalid engine input")

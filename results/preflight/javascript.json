@@ -1,0 +1,62 @@
+{
+  "client": "ollama-js",
+  "version": "0.6.3",
+  "node": "v24.14.0",
+  "transport": "inherited",
+  "streams": 4,
+  "answers": [
+    "Paris",
+    "five",
+    "salt",
+    "revert"
+  ],
+  "api": [
+    "chat",
+    "generate",
+    "list",
+    "ps"
+  ],
+  "error_codes": [
+    404
+  ],
+  "metrics": {
+    "mode": "convoy",
+    "started_ns": 2239675786250,
+    "elapsed_ns": 2916092791,
+    "accepted_tokens": 26,
+    "completed": 6,
+    "failures": 0,
+    "cancelled": 0,
+    "rejected": 1,
+    "peak_rss_bytes": 16089088,
+    "device_read_bytes": 895791104,
+    "device_read_ops": 41511,
+    "process_disk_read_bytes": 1019904,
+    "expert_bytes": 9093120,
+    "cache_bytes": 196608,
+    "pread_calls": 336,
+    "read_ns": 17929168,
+    "fetches": 185,
+    "cache_bands": 3,
+    "io_segments": 357,
+    "contiguous_reads": 90,
+    "read_batches": 112,
+    "merged_fetches": 73,
+    "widest_read": 4,
+    "eviction_assists": 3,
+    "owner_turns": 114,
+    "max_dispatches_per_turn": 4,
+    "hits": 5,
+    "rank_outputs": 542,
+    "dispatches": 190,
+    "joined_during_read": 3,
+    "additional_lanes": 93,
+    "additional_lanes_on_miss": 93,
+    "decode_rank_outputs": 144,
+    "decode_misses": 109,
+    "decode_shared_reads": 25,
+    "decode_additional_lanes": 30,
+    "max_turn_gap": 4,
+    "max_first_dispatch_ns": 44504083
+  }
+}

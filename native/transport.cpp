@@ -173,6 +173,7 @@ extern "C" int cv_listen(u64 port,const byte * path,size_t length,u64 engine) {
     web->Post("/api/generate",forward(1));
     web->Post("/api/chat",forward(2));
     web->Get("/api/tags",forward(3));
+    web->Get("/api/ps",forward(6));
     web->Post("/api/show",forward(4));
     web->Get("/metrics",forward(5));
     web->set_error_handler([](const httplib::Request &,httplib::Response & r){

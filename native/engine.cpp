@@ -65,7 +65,7 @@ struct Model {
     std::vector<std::unique_ptr<Lane>> lanes;
     int fd = -1;
     FILE * source = nullptr;
-    u64 size = 0;
+    u64 size = 0, kv_per_token = 0;
     int experts = 0, top = 0, context = 0, batch = 0, width = 0;
     std::string arch;
     ~Model() {
@@ -135,7 +135,7 @@ bool supported(ggml_type type) {
 
 void inspect(Model & m, const char * path) {
     struct stat st{};
-    m.fd = open(path, O_RDONLY | O_CLOEXEC);
+    m.fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (m.fd < 0 || fstat(m.fd,&st) || !S_ISREG(st.st_mode) || st.st_size < 32)
         throw std::runtime_error("expected a readable local GGUF file");
     // The descriptor pins one checkpoint across rename or replacement.
@@ -167,6 +167,22 @@ void inspect(Model & m, const char * path) {
     m.width = number("embedding_length",32768);
     if (m.top>m.experts) throw std::runtime_error("top-k exceeds expert count");
     int count = number("block_count",256);
+    // Mirror the pinned engine's scalar head defaults. Array-valued or
+    // invalid metadata cannot establish a KV bound. Never guess in that case.
+    auto dimension = [&](std::string key, u64 fallback) -> u64 {
+        int i = int(gguf_find_key(g,(m.arch+".attention."+key).c_str()));
+        if (i<0) return fallback;
+        if (gguf_get_kv_type(g,i)!=GGUF_TYPE_UINT32) return 0;
+        auto n = gguf_get_val_u32(g,i);
+        return n<=32768 ? n : 0;
+    };
+    const auto heads = dimension("head_count",0);
+    const auto kv = dimension("head_count_kv",heads);
+    const auto width = heads && m.width%heads==0 ? m.width/heads : 0;
+    const auto k = dimension("key_length",width);
+    const auto v = dimension("value_length",width);
+    if (heads && kv && heads%kv==0 && k && v)
+        m.kv_per_token = 2ULL*count*kv*(k+v); // default F16 K and V
     for (int64_t i=0;i<gguf_get_n_tensors(g);++i) {
         std::string key=gguf_get_tensor_name(g,i);
         if (key.find("_exps.")!=std::string::npos &&
@@ -213,17 +229,29 @@ void abort_lane(Lane & lane) {
 }
 } // namespace
 
-extern "C" int cv_open(const byte * file,size_t n,u64 lanes,u64 context,u64 batch,u64 threads,
-                       u64 reference,u64 uncached) {
+extern "C" int cv_probe(const byte * file,size_t n) {
     try {
-        if (!n || std::memchr(file,0,n) || !lanes || lanes>max_lanes || !batch || batch>max_chunk)
-            throw std::runtime_error("invalid model path or parallelism");
+        if (!n || std::memchr(file,0,n))
+            throw std::runtime_error("invalid model path");
         std::string path(reinterpret_cast<const char*>(file),n);
         llama_log_set(log_error,nullptr);
         llama_backend_init();
         model = std::make_unique<Model>();
+        inspect(*model,path.c_str());
+        return int(model->layers.size());
+    } catch (const std::exception &e) {
+        std::fprintf(stderr,"convoy: %s\n",e.what());
+        return -1;
+    }
+}
+
+// Use the already inspected open file. No path lookup between the budget
+// check and mapping, even if a different file has replaced the original.
+extern "C" int cv_load(u64 lanes,u64 context,u64 batch,u64 threads,u64 reference,u64 uncached) {
+    try {
+        if (!model || model->weights || !lanes || lanes>max_lanes || !batch || batch>max_chunk)
+            throw std::runtime_error("invalid model state or parallelism");
         Model & m = *model;
-        inspect(m,path.c_str());
         if (uncached) {
 #ifdef __APPLE__
             if (fcntl(m.fd,F_NOCACHE,1)<0) throw std::runtime_error("F_NOCACHE rejected");
@@ -255,7 +283,7 @@ extern "C" int cv_open(const byte * file,size_t n,u64 lanes,u64 context,u64 batc
             m.lanes.push_back(std::move(lane));
         }
         for (auto & l : m.lanes) l->thread=std::thread(run,std::ref(*l));
-        return int(m.layers.size());
+        return 0;
     } catch (const std::exception &e) {
         std::fprintf(stderr,"convoy: %s\n",e.what());
         return -1;
@@ -271,6 +299,7 @@ extern "C" u64 cv_info(u64 which) {
         case 4:return buffers.bands();
         case 5:return buffers.segments;
         case 6:return buffers.contiguous_reads;
+        case 7:return model->kv_per_token;
         default:return 0;
     }
 }

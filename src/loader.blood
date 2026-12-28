@@ -21,6 +21,7 @@ pub struct Loader {
     pub slots: Vec<Slot> = []
     pub resident: Vec<u64> = []
     pub stride: u64 = 0
+    pub expert_bytes: u64 = 0
     pub clock: u64 = 0
     pub calls: u64 = 0
     pub bytes: u64 = 0
@@ -43,7 +44,7 @@ priv fn slot_count(groups: u64, stride: u64, cfg: Config) -> u64 {
     std.num.min(std.num.min(groups, cfg.slots), fit)
 }
 
-priv fn loader(count: u64, cfg: Config) -> Loader needs { Host } fails { Problem } {
+priv fn loader(count: u64) -> Loader needs { Host } fails { Problem } {
     let store = Loader { experts: Host.info(1), top: Host.info(2) }
     let file_size = Host.info(0)
     if store.experts == 0 || store.top == 0 || store.top > 16 || store.top > store.experts {
@@ -60,21 +61,25 @@ priv fn loader(count: u64, cfg: Config) -> Loader needs { Host } fails { Problem
             total += s.size
             parts.push(s)
         }
+        if total > (file_size - store.expert_bytes) / store.experts {
+            fail reject("sum of expert tensors exceeds file")
+        }
+        store.expert_bytes += total * store.experts
         store.stride = std.num.max(store.stride, total)
         store.layers.push(move parts)
     }
-    if cfg.mode != "llama" {
-        let size = slot_count(count * store.experts, store.stride, cfg)
-        if size == 0 { fail reject("one complete expert exceeds --cache-mib") }
-        // Bit 0 starts the compute worker. Bit 1 requests shared tensor planes.
-        let flags = flag(cfg.pipeline) + 2 * flag(cfg.planar)
-        if Host.allocate(size, store.stride, flags) != 0 {
-            fail reject("cannot allocate the requested expert cache")
-        }
-        store.slots = Vec.filled(size, Slot {})
-        store.resident = Vec.filled(count * store.experts, 0)
-    }
     store
+}
+
+priv fn allocate(mut store: Loader, size: u64, cfg: Config) needs { Host } fails { Problem } {
+    if cfg.mode == "llama" { return }
+    // Bit 0 starts the compute worker. Bit 1 requests shared tensor planes.
+    let flags = flag(cfg.pipeline) + 2 * flag(cfg.planar)
+    if size == 0 || Host.allocate(size, store.stride, flags) != 0 {
+        fail reject("cannot allocate the requested expert cache")
+    }
+    store.slots = Vec.filled(size, Slot {})
+    store.resident = Vec.filled(store.layers.len() * store.experts, 0)
 }
 
 priv fn lookup(store: Loader, key: u64) -> Option<u64> {

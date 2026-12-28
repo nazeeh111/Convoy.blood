@@ -75,6 +75,10 @@ async function one(client, i) {
 try {
   const first = clients[0];
   assert.equal((await first.list()).models[0].model, model);
+  const [loaded] = (await first.ps()).models;
+  assert.equal(loaded.model, model);
+  assert.equal(loaded.size_vram, 0);
+  assert.ok(loaded.context_length > 0);
   const answers = await Promise.all(clients.map(one));
   const short = await first.generate({model, prompt:"France:",raw:true,
                                       options:{...options,stop:["ris"]}});
@@ -85,7 +89,7 @@ try {
                        err => err.status_code === 404);
   console.log(JSON.stringify({client:"ollama-js",version:"0.6.3",node:process.version,
     transport:fds.length ? "inherited" : "tcp",streams:answers.length,answers,
-    api:["chat","generate"],error_codes:[404]}));
+    api:["chat","generate","list","ps"],error_codes:[404]}));
 } finally {
   for (const agent of agents) agent.destroy();
 }

@@ -189,11 +189,12 @@ priv fn show_name(raw: [u8], cfg: Config) -> str fails { Problem, std.json.Bad }
 }
 
 priv fn catalog(id: u64, endpoint: u64, raw: [u8], cfg: Config) needs { Host } {
-    let family = match Host.info(3) { 1 => "qwen3moe", 2 => "olmoe", _ => "llama" }
+    let family = architecture()
     let details = "{\"format\":\"gguf\",\"family\":\"$family\",\"families\":[\"$family\"]}"
     let name = std.json.encode(cfg.name)
-    if endpoint == 3 {
-        let body = "{\"models\":[{\"name\":$name,\"model\":$name,\"size\":${Host.info(0)},\"details\":$details}]}"
+    if endpoint == 3 || endpoint == 6 {
+        let running = if endpoint == 6 { ",\"context_length\":${cfg.context},\"size_vram\":0" } else { "" }
+        let body = "{\"models\":[{\"name\":$name,\"model\":$name,\"size\":${Host.info(0)},\"details\":$details$running}]}"
         let _ = Host.emit(id, 200, 0, 1, body)
     } else {
         let _ = show_name(raw, cfg) catch {

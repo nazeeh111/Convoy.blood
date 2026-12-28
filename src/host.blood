@@ -3,7 +3,8 @@ namespace convoy
 // Each import accepts borrowed slices only for the duration of its call.
 // No C++ object may retain a pointer to a Blood-managed buffer.
 pub extern service Host {
-    fn open(file: [u8], lanes: u64, context: u64, batch: u64, threads: u64, reference: u64, uncached: u64) -> i32 = "cv_open"
+    fn probe(file: [u8]) -> i32 = "cv_probe"
+    fn load(lanes: u64, context: u64, batch: u64, threads: u64, reference: u64, uncached: u64) -> i32 = "cv_load"
     fn close() = "cv_close"
     fn info(which: u64) -> u64 = "cv_info"
     fn matrix(layer: u64, part: u64, bytes: u64) -> u64 = "cv_matrix"

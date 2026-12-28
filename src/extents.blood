@@ -17,10 +17,16 @@ priv fn segment(cold: Vec<u8>, anchor: u64, limit: u64) -> Extent {
     Extent { first: first, count: end - first }
 }
 
+// The byte cap limits non-preemptible work even when all 16 keys match.
+// A single expert is still legal if it fits the configured slot budget.
+priv fn span_limit(requested: u64, slots: u64, stride: u64, experts: u64) -> u64 {
+    if stride == 0 || slots == 0 { return 0 }
+    let limit = std.num.min(std.num.min(requested, slots), experts)
+    std.num.min(limit, std.num.max(1u64, 134217728 / stride))
+}
+
 priv fn extent(b: Board, store: Loader, owner: u64, requested: u64) -> Extent {
-    // The byte cap limits non-preemptible work even when all 16 keys match.
-    // A single expert is still legal if it fits the configured slot budget.
-    let limit = std.num.min(std.num.min(requested, store.slots.len()), 134217728 / store.stride)
+    let limit = span_limit(requested, store.slots.len(), store.stride, store.experts)
     if limit < 2 { return Extent { first: owner, count: 1 } }
     let layer = owner / store.experts
     let base = layer * store.experts

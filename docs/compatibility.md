@@ -31,6 +31,8 @@ The [JavaScript integration](../results/javascript.json) used [ollama-js v0.6.3]
 | ollama-js 0.6.3 | Yes | Yes | Both endpoints | 404 | Fetch option with inherited sockets |
 | Ollama CLI | Untested | Untested | Untested | Untested | No CLI claim |
 
+Both client suites call `ps()` and check the model and VRAM fields. [Python](../results/preflight/python.json) and [JavaScript](../results/preflight/javascript.json) records include those calls with four-key reads and tensor planes enabled.
+
 The [conversation test](../tests/conversations.py) uses new inputs beyond the 32 training cues. A stock llama.cpp callback checks every generated token ID and ordered routed rank for 16 raw prompts. A separate single-lane memory-mapped run evaluates hand-rendered ChatML. The test then assigns 16 different system, user, assistant and user histories to concurrent clients. It rotates the assignments for the next round on the same connections and compares both reply modes. The [record](../results/paired/conversations.json) measures isolation and equivalence. The content of these untrained answers has no quality score.
 
 
@@ -46,7 +48,8 @@ The [conversation test](../tests/conversations.py) uses new inputs beyond the 32
 | `GET /`, `GET /api/version` | Minimal | Health and implementation version. The version identifies Convoy. |
 | `GET /api/tags`, `POST /api/show` | Partial | One loaded model, size, family, format, configured context and completion capability. No registry digest, Modelfile or template introspection. |
 | `GET /metrics` | Convoy extension | Cumulative JSON counters. Does not expose histories, text, activations or token IDs. |
-| `/api/ps`, embeddings, model management, OpenAI endpoints | No | Return an HTTP error. No registry or remote fallback. |
+| [`GET /api/ps`](https://docs.ollama.com/api/ps) | Partial | One CPU model, file size in bytes, family, context per lane and zero VRAM. No fabricated expiry or registry digest. `size` is the GGUF size, which can exceed resident memory. |
+| Embeddings, model management, OpenAI endpoints | No | Return an HTTP error. No registry or remote fallback. |
 
 The exact configured alias and its `:latest` spelling are accepted. A different name gets 404. The SDK defaults its own `stream` flag to false. Explicitly set `stream=True` when iterating. HTTP 400 covers invalid JSON, unsupported fields, invalid roles, malformed options and overlong prompts. HTTP 503 reports all lanes busy. A deadline before the first chunk returns 504. After headers, a failure is represented by an `error` event or a closed transport. Only a final `done:true` counts as success. Slow readers have a bounded outbound queue.
 

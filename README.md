@@ -53,10 +53,11 @@ git clone https://github.com/nazeeh111/Convoy.blood.git
 cd Convoy.blood
 make setup
 make
-./convoy serve --model /path/to/model.gguf --name convoy --lanes 4 --slots 8
+./convoy inspect --model /path/to/model.gguf --lanes 4 --slots 8 --kv-mib 2048
+./convoy serve --model /path/to/model.gguf --name convoy --lanes 4 --slots 8 --kv-mib 2048
 ```
 
-Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The Qwen3MoE path has measured coverage. OLMoE and Mixtral-style Llama are experimental. The dense backbone, KV caches, scratch and configured expert slots must fit. The loader takes the smaller of the slot count and the number of complete expert buffers fitting in `--cache-mib` (default 512 MiB). This budget covers the expert buffers alone. Reduce `--lanes` and `--ctx` to shrink the private KV allocation. Use ChatML-compatible weights for chat or supply a rendered prompt with `raw:true`.
+Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The Qwen3MoE path has measured coverage. OLMoE and Mixtral-style Llama are experimental. The dense backbone, KV caches, scratch and configured expert slots must fit. The loader takes the smaller of the slot count and the number of complete expert buffers fitting in `--cache-mib` (default 512 MiB). This budget covers the expert buffers alone. [Inspect the model](docs/preflight.md) before allocating any contexts. The optional `--kv-mib` limit applies to the estimated KV payload across all lanes. Reduce `--lanes` and `--ctx` to shrink the private KV allocation. Use ChatML-compatible weights for chat or supply a rendered prompt with `raw:true`.
 
 ```sh
 curl -N http://127.0.0.1:11435/api/generate \
@@ -64,7 +65,7 @@ curl -N http://127.0.0.1:11435/api/generate \
   -d '{"model":"convoy","prompt":"The capital of France is","raw":true,"stream":true,"options":{"temperature":0,"num_predict":12}}'
 ```
 
-The default port leaves a separate Ollama installation alone. Point an unmodified Ollama SDK at that origin. Use `GET /metrics` for counters. Read the [compatibility matrix](docs/compatibility.md) before relying on optional fields. This build serves text with greedy decoding and one local model.
+The default port leaves a separate Ollama installation alone. Point an unmodified Ollama SDK at that origin. Use `GET /api/ps` for the loaded model and `GET /metrics` for counters. Read the [compatibility matrix](docs/compatibility.md) before relying on optional fields. This build serves text with greedy decoding and one local model.
 
 ### Small reproducible example
 

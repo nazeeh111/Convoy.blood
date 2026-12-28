@@ -44,6 +44,8 @@ def check(clients, cases, errors):
     models = client.list().models
     assert models[0].model == "convoy"
     assert client.show("convoy").details.family == "qwen3moe"
+    loaded, = client.ps().models
+    assert loaded.model == "convoy" and loaded.size == models[0].size and loaded.size_vram == 0
     barrier = threading.Barrier(len(clients))
 
     def generate(args):
@@ -107,7 +109,7 @@ def main():
         for client in clients:
             stack.callback(client.close)
         output=check(clients[:a.lanes], cases, clients[a.lanes:])
-        result={"client":"ollama-python","api":["generate","chat"],"transport":"tcp" if a.host else "inherited",
+        result={"client":"ollama-python","api":["generate","chat","list","show","ps"],"transport":"tcp" if a.host else "inherited",
                 "streams":len(output),"answers":output,"error_codes":[400,404]}
         if not a.host:
             result["metrics"]=control.json("/metrics")

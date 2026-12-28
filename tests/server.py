@@ -44,6 +44,11 @@ def contract():
         assert c.start("/").read()==b"Ollama is running"
         assert ctrl.json("/api/tags")["models"][0]["size"]==MODEL.stat().st_size
         assert ctrl.json("/api/show",{"model":"convoy"})["details"]["family"]=="qwen3moe"
+        loaded, = ctrl.json("/api/ps")["models"]
+        assert loaded["model"] == loaded["name"] == "convoy"
+        assert loaded["size"] == MODEL.stat().st_size and loaded["size_vram"] == 0
+        assert loaded["details"]["family"] == "qwen3moe" and loaded["context_length"] == 128
+        assert not {"digest", "expires_at"} & loaded.keys()
         chunks=endpoint(c,{"model":"convoy","prompt":"France:","raw":True})
         assert [q["response"] for q in chunks]==[*"Paris",""]
         assert chunks[-1]["done_reason"]=="stop"

@@ -43,6 +43,7 @@ check:
 
 test: check example
 	cd src && "$(BLOOD)" test --engine vm
+	$(PYTHON) tests/preflight.py
 	$(PYTHON) tests/server.py
 	$(PYTHON) tests/replay.py
 	$(PYTHON) tests/lookahead.py
