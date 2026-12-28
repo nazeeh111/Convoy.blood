@@ -21,6 +21,16 @@ For a given concurrency the ratio of drain to worker throughput is the product o
 
 ```sh
 python3 bench/q4_control.py build/runs/q4-control --reserve-gib 40 --min-free-percent 16
+python3 bench/control_report.py build/runs/q4-control
+python3 tests/control_results.py
 ```
+
+## Measured effects
+
+[All 6,144 answers](../results/q4-control/REPORT.md) matched. The [decision rule](https://github.com/nazeeh111/Convoy.blood/blob/8731d34056437a466afab67afe9f686f031d27d0/docs/q4-control.md) passed by a narrow margin. At eight through 16 lanes, sharing reduced expert loads at all nine counts. The median reduction was 15.6%. The median task rate rose 7.3% and the median p95 change was −0.003%, effectively unchanged. Sharing won only 20 of 36 matched timing pairs. Pooled throughput fell at 12 and 13 agents.
+
+Turning off the worker gave the largest observed median throughput change, +65.5%, and won 36 of 36 matched pairs. Eviction assistance on top of sharing reduced loads a further 10.4% but cost 1.5% throughput in the median. This explains why a comparison between two independently tuned configurations cannot establish a large gain from sharing by itself. With one agent every arm loaded exactly 3,656 groups across four repeats and no read had multiple decoding consumers. Their completion rates still differed.
+
+This study uses a small working set on a busy host. It gives no general reason to turn off I/O and computation overlap on a larger checkpoint. Use `--sync` for a direct comparison on the intended workload. The [per-level differences](../results/q4-control/changes.csv) are signed fractions relative to the base.
 
 Use the [same build and Cues fixture](benchmark.md) as the four-way comparison. The memory check is Darwin-only. This follow-up measures the HTTP configuration difference under ordinary file caching. It does not estimate large-model throughput or isolate physical SSD operations.

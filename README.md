@@ -46,7 +46,7 @@ At 16 agents, 528 of the 913 HTTP misses involving decode served multiple decode
 
 ### Q4_0 expert weights
 
-On [the same model with quantized experts](results/q4/REPORT.md), Convoy HTTP beat interleaving in [64 of 64 paired runs](results/q4/SENSITIVITY.md) and lost to Ollama and llama.cpp in all 64. At 16 agents it served 21,190 tasks/hour versus 10,684 for interleaving, 47,362 for Ollama and 60,844 for llama.cpp. The direct engine lost 2.3% to interleaving at 16 agents. All 10,752 timed responses matched. These runs used independently tuned settings. In particular, Convoy HTTP chose synchronous computation and interleaving chose a worker thread. Treat this as a comparison of configurations.
+On [the same model with quantized experts](results/q4/REPORT.md), Convoy HTTP beat interleaving in [64 of 64 paired runs](results/q4/SENSITIVITY.md) and lost to Ollama and llama.cpp in all 64. At 16 agents it served 21,190 tasks/hour versus 10,684 for interleaving, 47,362 for Ollama and 60,844 for llama.cpp. The direct engine lost 2.3% to interleaving at 16 agents. All 10,752 timed responses matched. These runs used independently tuned settings. In particular, Convoy HTTP chose synchronous computation and interleaving chose a worker thread. The [matched follow-up](docs/q4-control.md) isolated the largest effect. At 8–16 agents, removing the compute worker raised median HTTP throughput 65.5%. Sharing on its own cut expert loads by **15.6%** and raised median throughput **7.3%** with essentially unchanged p95. It won 20 of 36 timing pairs. The [raw controls](results/q4-control/REPORT.md) include every concurrency.
 
 <details>
 <summary>Earlier measurements and cache sensitivity</summary>

@@ -1,0 +1,42 @@
+{
+  "model": "9c699c37195d28cf7f241a29c7ff75065a66a46f4b77f9e38e0efa2a2e5c007d",
+  "workload": "80ee3de36d58970d266ed850529924157bc67fd72baf957dd1354c9a14f17b9f",
+  "agents": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "system": "Darwin",
+  "cpu": "arm64",
+  "os_version": "27.3.0",
+  "mem_bytes": 34359738368,
+  "device": "disk0",
+  "reserve_gib": 40,
+  "min_free_percent": 16,
+  "binaries": {
+    "build/convoy": "9ad5e87d9920d57bf33de093243d139790d793261269933f1f06dbf2274056a7",
+    "build/lib/libconvoy_native.dylib": "19c7cf36b74da70c5f93f7c20c86576a0dc3c91100cf2d1aef859039879faaa3",
+    "build/lib/libconvoy_counters.dylib": "7ad07fc7ae6cf672ccb1224d771192569d11154cfcbdc8e8e4cdb1bcd59002c5"
+  },
+  "sources": {
+    "bench/fixtures.py": "91d8ffe89005c067b24a2aa68dc5e83bf1c81d96d68e24034ef629a8e9ff56c2",
+    "bench/measure.py": "cd7bb99b0bb23490a15380c3013b51724fd0a8671b1039a9517dc300349f6197",
+    "bench/wire.py": "5cfb1f5d5e481eab62b5754896057d42dd45a1b687d074a5b1e388d088f1d9a4",
+    "bench/sampling.py": "105b707a0b6dfd4fe9bd35a992fe991c399232a6b08222372fb90bb38eb3e265",
+    "bench/ranges.py": "38978536267cddbdb1a693106b527066f1088409bf0b5eff580dc3c79f28e13e",
+    "bench/q4_control.py": "200db16ee0bc240ba3a302e53c641b3c45d8e5ed1215e46f3ef3cfedfe73bc1e"
+  }
+}
