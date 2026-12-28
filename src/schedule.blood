@@ -183,8 +183,28 @@ priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec
         return false
     }
     b.pinned = .Some(slot)
+    if cfg.audit && store.misses > misses {
+        witness(mut sessions, w, store, choice.key, 1, 0)
+    }
     record(mut b, w, store.misses > misses)
     true
+}
+
+// Only an actual miss used by multiple decoding lanes is evidence.
+// Record one destination per decoder, using the same packed rank sent to
+// the native operation. A prefill job can never qualify as a decoder.
+priv fn witness(mut sessions: Vec<Session>, w: Work, store: Loader, key: u64, width: u64, offset: u64) {
+    if w.decoding < 2 { return }
+    for job in w.jobs {
+        let lane = job / 65536
+        let step = sessions[lane].tokens
+        if step == 0 { continue }
+        sessions[lane].shared_reads.push(SharedRead {
+            fetch: store.misses - width + offset + 1, batch: store.misses - store.merged,
+            width: width, layer: key / store.experts, expert: key % store.experts,
+            rank: job % 256, step: step
+        })
+    }
 }
 
 // One decode miss means at least one consumer is already in decode,

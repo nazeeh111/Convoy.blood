@@ -1,5 +1,18 @@
 namespace convoy
 
+// Offline-only evidence. A fetch identifies one newly loaded expert.
+// Several consecutive experts may belong to the same three-stripe batch.
+@derive(Copy, std.Json)
+pub struct SharedRead {
+    pub fetch: u64
+    pub batch: u64
+    pub width: u64
+    pub layer: u64
+    pub expert: u64
+    pub rank: u64
+    pub step: u64
+}
+
 pub struct Session {
     pub id: u64 = 0
     pub req: Request = Request {}
@@ -14,6 +27,7 @@ pub struct Session {
     pub token_ids: Vec<i32> = []
     pub routes: Vec<Vec<u32>> = []
     pub layers: Vec<u64> = []
+    pub shared_reads: Vec<SharedRead> = []
 }
 
 @derive(std.Json)
@@ -125,6 +139,7 @@ priv fn finish(s: Session, reason: str, audit: bool) -> bool needs { Host } {
     extra.push(",\"eval_count\":${s.tokens},\"eval_duration\":${now - first}")
     if audit {
         extra.push(",\"token_ids\":${std.json.encode(s.token_ids)},\"layers\":${std.json.encode(s.layers)},\"routes\":${std.json.encode(s.routes)}")
+        extra.push(",\"shared_reads\":${std.json.encode(s.shared_reads)}")
     }
     let body = payload(s.req, s.answer, true, extra)
     Host.emit(s.id, 200, flag(s.req.streaming), 1, body) == 0

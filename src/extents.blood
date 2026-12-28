@@ -168,6 +168,7 @@ priv fn issue_span(mut b: Board, choice: Choice, mut store: Loader, mut sessions
         let slot = slots[offset]
         if w.lanes == 0 || Host.apply(slot, layer, key % store.experts, w.jobs) != 0 { return false }
         b.pinned = .Some(slot)
+        if cfg.audit { witness(mut sessions, w, store, key, span.count, offset) }
         record(mut b, w, true)
     }
     true

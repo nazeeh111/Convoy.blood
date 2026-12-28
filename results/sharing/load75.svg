@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="541" viewBox="0 0 1120 541" role="img" aria-labelledby="title desc">
+<title id="title">One expert load served 7 decoding requests</title><desc id="desc">At layer 2, expert 6 was used by HTTPS after TL, stone after roc, king after qu, April after mo, clock after ti, hen after eg, Mars after re.</desc>
+<rect width="1120" height="541" fill="#f7f8f5" rx="16"/>
+<g font-family="system-ui, sans-serif" fill="#142f43">
+<text x="32" y="46" font-size="30" font-weight="700" fill="#142f43">One expert load served 7 decoding requests</text>
+<text x="32" y="78" font-size="18" font-weight="450" fill="#435e6a">Cues  /  16 lanes  /  greedy generation  /  independently checked routes</text>
+<text x="338" y="121" font-size="16" font-weight="640" fill="#46606c">Prompt</text>
+<text x="516" y="121" font-size="16" font-weight="640" fill="#46606c">Text so far</text>
+<text x="715" y="121" font-size="16" font-weight="640" fill="#46606c">Router rank</text>
+<text x="927" y="121" font-size="16" font-weight="640" fill="#46606c">Final text</text>
+<rect x="32" y="222" width="224" height="162" rx="12" fill="#12344d"/>
+<text x="53" y="256" font-size="16" font-weight="570" fill="#b4dbda">GGUF  /  load 75</text>
+<text x="53" y="296" font-size="29" font-weight="710" fill="#ffffff">Expert 6</text>
+<text x="53" y="325" font-size="19" font-weight="500" fill="#ffffff">Layer 2</text>
+<text x="53" y="361" font-size="16" font-weight="500" fill="#c6dbe4">48 KiB of weights</text>
+<path d="M256 303 H289 M289 159 V447" stroke="#19786e" stroke-width="2.5" fill="none"/>
+<path d="M289 159 H316" stroke="#19786e" stroke-width="2.5"/>
+<circle cx="316" cy="159" r="4" fill="#19786e"/>
+<path d="M338 135 H1087" stroke="#d7dfdf"/>
+<text x="338" y="165" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">HTTPS:</text>
+<text x="516" y="165" font-size="19" font-weight="680" fill="#006960" font-family="ui-monospace, Menlo, monospace">TL</text>
+<text x="715" y="165" font-size="18" font-weight="490" fill="#142f43">Second</text>
+<text x="927" y="165" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">TLS</text>
+<path d="M289 207 H316" stroke="#19786e" stroke-width="2.5"/>
+<circle cx="316" cy="207" r="4" fill="#19786e"/>
+<path d="M338 183 H1087" stroke="#d7dfdf"/>
+<text x="338" y="213" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">stone:</text>
+<text x="516" y="213" font-size="19" font-weight="680" fill="#006960" font-family="ui-monospace, Menlo, monospace">roc</text>
+<text x="715" y="213" font-size="18" font-weight="490" fill="#142f43">First</text>
+<text x="927" y="213" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">rock</text>
+<path d="M289 255 H316" stroke="#19786e" stroke-width="2.5"/>
+<circle cx="316" cy="255" r="4" fill="#19786e"/>
+<path d="M338 231 H1087" stroke="#d7dfdf"/>
+<text x="338" y="261" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">king:</text>
+<text x="516" y="261" font-size="19" font-weight="680" fill="#006960" font-family="ui-monospace, Menlo, monospace">qu</text>
+<text x="715" y="261" font-size="18" font-weight="490" fill="#142f43">Second</text>
+<text x="927" y="261" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">queen</text>
+<path d="M289 303 H316" stroke="#19786e" stroke-width="2.5"/>
+<circle cx="316" cy="303" r="4" fill="#19786e"/>
+<path d="M338 279 H1087" stroke="#d7dfdf"/>
+<text x="338" y="309" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">April:</text>
+<text x="516" y="309" font-size="19" font-weight="680" fill="#006960" font-family="ui-monospace, Menlo, monospace">mo</text>
+<text x="715" y="309" font-size="18" font-weight="490" fill="#142f43">Second</text>
+<text x="927" y="309" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">month</text>
+<path d="M289 351 H316" stroke="#19786e" stroke-width="2.5"/>
+<circle cx="316" cy="351" r="4" fill="#19786e"/>
+<path d="M338 327 H1087" stroke="#d7dfdf"/>
+<text x="338" y="357" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">clock:</text>
+<text x="516" y="357" font-size="19" font-weight="680" fill="#006960" font-family="ui-monospace, Menlo, monospace">ti</text>
+<text x="715" y="357" font-size="18" font-weight="490" fill="#142f43">Second</text>
+<text x="927" y="357" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">time</text>
+<path d="M289 399 H316" stroke="#19786e" stroke-width="2.5"/>
+<circle cx="316" cy="399" r="4" fill="#19786e"/>
+<path d="M338 375 H1087" stroke="#d7dfdf"/>
+<text x="338" y="405" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">hen:</text>
+<text x="516" y="405" font-size="19" font-weight="680" fill="#006960" font-family="ui-monospace, Menlo, monospace">eg</text>
+<text x="715" y="405" font-size="18" font-weight="490" fill="#142f43">First</text>
+<text x="927" y="405" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">egg</text>
+<path d="M289 447 H316" stroke="#19786e" stroke-width="2.5"/>
+<circle cx="316" cy="447" r="4" fill="#19786e"/>
+<path d="M338 423 H1087" stroke="#d7dfdf"/>
+<text x="338" y="453" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">Mars:</text>
+<text x="516" y="453" font-size="19" font-weight="680" fill="#006960" font-family="ui-monospace, Menlo, monospace">re</text>
+<text x="715" y="453" font-size="18" font-weight="490" fill="#142f43">First</text>
+<text x="927" y="453" font-size="19" font-weight="560" fill="#142f43" font-family="ui-monospace, Menlo, monospace">red</text>
+<path d="M338 471 H1087" stroke="#d7dfdf"/>
+<text x="32" y="514" font-size="16" font-weight="450" fill="#435e6a">Batch 25 read 3 adjacent experts. Only consumers of this expert are shown. Each retained its own state.</text>
+</g>
+</svg>

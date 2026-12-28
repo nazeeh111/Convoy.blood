@@ -58,6 +58,8 @@ test: check example
 	$(PYTHON) tests/evidence.py
 	$(PYTHON) tests/benchmark.py
 	$(PYTHON) tests/sweep_replay.py
+	$(PYTHON) tests/sharing.py --check results/sharing/reads.json
+	$(PYTHON) bench/witness.py results/sharing/reads.json --fetch 75 --out results/sharing/load75.svg
 
 ifeq ($(MODEL),examples/cues.gguf)
 smoke: example
@@ -91,6 +93,7 @@ ollama:
 audit: example
 	$(PYTHON) tests/parity.py
 	$(PYTHON) tests/conversations.py
+	$(PYTHON) tests/sharing.py --live
 
 bench: example
 	$(PYTHON) bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --repeats 2

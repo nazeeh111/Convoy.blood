@@ -52,6 +52,7 @@ def contract():
         chunks=endpoint(c,{"model":"convoy","prompt":"France:","raw":True})
         assert [q["response"] for q in chunks]==[*"Paris",""]
         assert chunks[-1]["done_reason"]=="stop"
+        assert all(not {"shared_reads","token_ids","routes","layers"} & part.keys() for part in chunks)
         assert chunks[-1]["prompt_eval_count"]==7 and chunks[-1]["eval_count"]==5
         chat=endpoint(c,{"model":"convoy","messages":[{"role":"user","content":"ocean:"}],"tools":[]},"/api/chat")
         assert "".join(m["message"]["content"] for m in chat)=="blue"

@@ -4,6 +4,12 @@
 
 [Run the server](#run-the-server) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
 
+## One load in the running engine
+
+![Seven requests at different generated prefixes used layer two expert six with their original ranks](results/sharing/load75.svg)
+
+In this [16-lane audit](docs/sharing.md), **189 of 190 fresh expert loads shared by decoders** served at least two requests that had already produced different tokens. Every output token and all 1,582 selected ranks matched an independent llama.cpp run. Check [the record](results/sharing/reads.json) offline with `python3 tests/sharing.py --check results/sharing/reads.json`. The sample uses Cues, the small model below.
+
 ## Consecutive expert reads
 
 Convoy can now finish pending work on a cache entry before eviction and read consecutive selected experts together. Use `--read-span 4` with at least four slots. It reads from the original GGUF and never fills gaps with unselected experts. One expert is still the default.
