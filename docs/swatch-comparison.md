@@ -1,0 +1,19 @@
+# Matched offloading on previously unseen histories
+
+[Swatch](swatch.md) separates model accuracy from runtime parity. This follow-up asks how serving those histories changes when only dispatch or read grouping is varied. It also checks two independently tuned upstream CPU runtimes. Run it after recording the first model and independent reference. Use the same GGUF bytes in all arms. Regeneration must reproduce the recorded checkpoint digest. Never place the checkpoint or a machine-specific model path in a measurement file.
+
+## Experimental design
+
+Freeze the weights, the 128 cases and the one-lane reference before timing. The reference must end in EOS within seven target positions and produce nonempty byte outputs in the task alphabet. Otherwise report the behavior and skip the byte-count throughput study. Report exact target matches separately from requests completed with the independent output. A wrong model answer still consumes time. A serving mismatch, missing sample or nonterminal stream invalidates the trial.
+
+Each agent count from one to sixteen sees four blocks of 32 different color pairs. Blocks 1 and 2 ask A and blocks 3 and 4 ask B. The order of the two colors changes across blocks. The dataset includes every question and ordering once per pair, giving 128 timed outputs per implementation at each concurrency. This is paired input variation. It does not estimate the variance of repeating an identical block. Randomize the order of the histories inside each block, agent counts within the pass and the implementations in each cell with fixed seeds. Keep the same history order across implementations and scopes in each cell.
+
+## Policies and comparators
+
+Every offload arm has four slots, the same 64-token prefill chunk, one thread per private lane, synchronous compute, cyclic ownership and no intentional wait. A history contains 61 prompt tokens. A 64-token chunk lets the model ingest that history in one pass. Interleaving and sharing both use single-key reads and plain LRU. Only the sharing arm can use a dispatch for several requests. The third arm combines sharing, assistance before eviction and consecutive reads of up to four demanded keys, with ordinary slot layout. Use the same settings at every concurrency in both scopes.
+
+The primary comparison is single-key sharing against interleaving. Measure the pooled task rate, p95 and logical fetch change at every agent count and the median paired change over counts 8–16. Keep the additional grouped-read results separate. All results include the one-agent case as a negative control.
+
+The other controls are a clean llama.cpp batch engine, a streaming llama.cpp server and streaming Ollama. Tune on eight development histories, two repeats at one and eight agents. The llama.cpp grid covers one, two and four threads with unified KV, and four threads with separate KV. The HTTP grid allows prefix reuse. Ollama tests one, two and four threads with its default cache behavior. Freeze the geometric-mean rate winners. The direct engines receive identical pre-rendered ChatML. HTTP receives all three messages on the corresponding chat endpoint. Check the template before timing and record prompt caching independently of shared weight use. Report Ollama separately over HTTP. Its GGUF engine is llama.cpp.
+
+All arms start a fresh process for each trial. Keep model loading outside timing. Use the [same linked library, connected sockets, counting methods, guards and limitations](chat-benchmark.md) as the Cues comparison. The primary endpoint is completed requests per hour. Calculate p95 from individual observations, report peak memory per cell and normalize device-wide read operations and process disk bytes by accepted non-EOS token counts. Treat device traffic as a noisy machine-level observation.
