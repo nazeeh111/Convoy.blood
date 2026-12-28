@@ -30,6 +30,16 @@ Use only cues 24–31 for calibration, once at one agent and once at eight, with
 
 The `-b64` suffix marks the larger offload chunk. The `-reuse` suffix enables llama.cpp HTTP prefix caching. The other llama.cpp HTTP candidates explicitly disable it. Ollama uses its own cache behavior. Parameter names, thread pools, conversion and memory accounting differ across runtimes. This is a tuned whole-system comparison. A difference between independently tuned arms cannot be credited to one optimization.
 
+## Measurements
+
+All 10,752 timed responses and 2,016 calibration answers matched. The [full report](../results/chat/REPORT.md) has independent HTTP and engine sections. At 16 agents Convoy raised throughput by 44.3% over interleaving on HTTP and 22.1% in the engine. The HTTP control used pipelined compute with 64-token prefill chunks. Convoy used synchronous compute with 16-token chunks, grouped reads and 100 microseconds of grace. The direct offload engines both chose synchronous compute and chunks of 64. A one-agent comparison cannot measure cross-request sharing.
+
+Convoy lost to interleaving on HTTP rate at two and three agents. Its engine lost at three, four, five, six, eight, nine and fourteen. Both upstream servers won at every level and the direct llama.cpp engine won at every level. Removing one matched repeat leaves [13 stable HTTP wins and seven stable engine wins](../results/chat/SENSITIVITY.md) against interleaving. Removing one tuning block can change [six of seven settings](../results/chat/CALIBRATION.md). All trials, including long calibration cases, remain in the data.
+
+The median 100 ms background sample saw 14,203 device reads per second. At 16 agents the OS attributed zero process read bytes to both offload arms in both scopes, despite nonzero device counters and logical reads. Ordinary file caching was in effect. These observations cannot identify SSD savings. See [server counters](../results/chat/server.csv) and [engine counters](../results/chat/engine.csv).
+
+The [pinned run code](https://github.com/nazeeh111/Convoy.blood/tree/6e9f20f8105a352b65c50d1daf278dd757b7d591) predates the separate tuning sensitivity report. The [calibration manifest](../results/chat/tuning.manifest.json) and [measurement manifest](../results/chat/main.manifest.json) pin the inputs and order. The full [tuning records](../results/chat/tuning.jsonl) and [timed records](../results/chat/main.jsonl) retain the observed prompt lengths, cached counts, reported outputs and accepted byte tokens for each task.
+
 ## Reproduce
 
 Build the pinned server, example and benchmark binaries with the [benchmark guide](benchmark.md). Run `make compare-chat` with ordinary caching on a suitable CPU host. Each trial checks the configured disk and memory reserve. Generated files go under `build/runs/chat/`. The [stream tests](../tests/chat_benchmark.py) require only Python. All 252 calibration trials and 448 timed trials must finish before reporting. On interruption, repeat the same command. The runner checks the existing input digests, plan, arguments, counters and responses before appending. Use a fresh directory if any recorded executable, model or benchmark input changes.

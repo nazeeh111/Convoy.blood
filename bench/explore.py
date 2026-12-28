@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-PROFILES={"guarded":"Generation · F32","q4":"Generation · Q4_0 experts"}
+PROFILES={"guarded":"Generation · F32","q4":"Generation · Q4_0 experts","chat":"Chat · F32"}
 MODES={"server":("convoy","interleaved","llama-server","ollama"),
        "engine":("convoy","interleaved","llama-batch")}
 

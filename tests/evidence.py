@@ -264,3 +264,4 @@ if __name__=="__main__":
     suite("uncached")
     suite("guarded")
     suite("q4")
+    suite("chat")

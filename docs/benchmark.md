@@ -2,6 +2,8 @@
 
 Start from the [build instructions](../README.md#run-the-server). The recorded comparison uses Apple M4, 32 GiB DRAM, macOS, CPU-only inference and the locally trained Cues GGUF. The server measurements and the engine measurements answer different questions. A successful task here means returning one exact, short, memorized answer. The rates are useful for comparing scheduling costs on this fixture. They do not forecast coding-agent throughput on a larger model.
 
+The same test now has a [separate chat measurement](chat-benchmark.md) and an [offline viewer](../results/explore.html) with F32 generation, Q4_0 generation and F32 chat. To check every plotted change and sensitivity range, run `make explore` with Node and Python. The viewer itself has no external dependencies.
+
 ## Check the tuning choices
 
 A high score on four calibration trials can depend on a single unusually fast or slow run. The [F32](../results/guarded/CALIBRATION.md) and [Q4_0](../results/q4/CALIBRATION.md) checks drop one matched tuning block at a time and repeat the choice. Three and five of the seven full choices, respectively, survive all four omissions. The original timed results keep the full choices. This diagnostic is separate from dropping a matched **measurement** repeat after tuning. Run `python3 bench/calibration.py results/guarded --check` to reproduce it. The independent evidence check ranks integer products of elapsed times, without using the geometric mean implementation.

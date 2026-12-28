@@ -39,7 +39,7 @@ def reports():
     import sweep_report
     import witness
     count=0
-    for name in ("cues","paired","guarded","q4","uncached"):
+    for name in ("cues","paired","guarded","q4","chat","uncached"):
         folder=RESULTS/name
         runs=folder/"main.jsonl"
         if name=="uncached":
@@ -48,9 +48,9 @@ def reports():
             expected=report.files(runs,tuning=folder/"tuning.jsonl",partial=name=="cues")
         if name!="cues":
             expected["sharing.svg"]=chart.draw(folder)
-        if name in ("paired","guarded","q4"):
+        if name in ("paired","guarded","q4","chat"):
             expected.update(sensitivity.outputs(folder))
-        if name in ("guarded","q4"):expected.update(calibration.outputs(folder))
+        if name in ("guarded","q4","chat"):expected.update(calibration.outputs(folder))
         count+=stored(folder,expected)
     count+=stored(RESULTS,{"explore.html":explore.render()})
     folder=RESULTS/"sharing"
@@ -97,16 +97,16 @@ def sdk():
 def inventory():
     # These counts include repeated experiments on the same small workload.
     # Restrict input names so an unrelated output file cannot inflate totals.
-    expected={"cues":192,"paired":224,"guarded":448,"q4":448,"uncached":128,
+    expected={"cues":192,"paired":224,"guarded":448,"q4":448,"chat":448,"uncached":128,
               "ranges/disk":512,"ranges/cache":128,"layout/disk":256,"layout/cache":64,
               "layout/confirm":256,"orders/disk":256,"orders/cache":80,"q4-control":256}
     samples=Counter()
     targets=json.loads((ROOT/"examples/cues.json").read_text())
     for profile,count in expected.items():
         folder=RESULTS/profile
-        names=["main.jsonl"] if profile in ("cues","paired","guarded","q4","uncached") else ["trials.jsonl"]
+        names=["main.jsonl"] if profile in ("cues","paired","guarded","q4","chat","uncached") else ["trials.jsonl"]
         if profile=="uncached":names.append("supplement.jsonl")
-        if profile in ("cues","paired","guarded","q4"):names.append("tuning.jsonl")
+        if profile in ("cues","paired","guarded","q4","chat"):names.append("tuning.jsonl")
         observed=0
         for name in names:
             calibration=name=="tuning.jsonl"
@@ -120,7 +120,8 @@ def inventory():
                     for q,k in zip(entries,keys,strict=True):
                         cue,answer=targets[k]
                         require(q["text"]==answer and q["tokens"]==len(answer.encode())
-                                and q["prefill"]==len((cue+":").encode()),"incorrect response")
+                                and q["prefill"]==len((cue+":").encode())+(19 if profile=="chat" else 0),
+                                "incorrect response")
                     require(stats["completed"]==len(keys) and
                             stats["accepted_tokens"]==sum(q["tokens"] for q in entries),"token totals differ")
                     require(not any(stats.get(k,0) for k in ("cancelled","failures","rejected")),
@@ -130,7 +131,7 @@ def inventory():
                     samples[group+" trials"]+=1
                     if not calibration:observed+=1
         require(observed==count,"incomplete "+profile)
-    require(samples["calibration trials"]==436,"calibration coverage changed")
+    require(samples["calibration trials"]==688,"calibration coverage changed")
     print(f"{samples['evaluation trials']:,} timed trials with {samples['evaluation']:,} checked answers. "
           f"Separately checked {samples['calibration']:,} answers from {samples['calibration trials']} calibration trials.")
 

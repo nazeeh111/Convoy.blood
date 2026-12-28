@@ -50,6 +50,14 @@ SSD operations include **all activity on the drive**. The median pre-run sample 
 
 At 16 agents, 528 of the 913 HTTP misses involving decode served multiple decoders. Convoy issued 1,073 logical fetches against 2,178 for interleaving. HTTP throughput rose 55.6% and p95 fell 35.6%. The engine also cut logical fetches in half, but throughput **fell 26.9%**. These measurements compare individually tuned configurations with ordinary caching.
 
+### Streaming chat and direct ChatML
+
+The [chat comparison](results/chat/REPORT.md) covers all 16 agent counts with separately tuned settings, the same F32 checkpoint and identical rendered prompts. All 10,752 timed answers matched. At 16 agents Convoy HTTP served **54,146 tasks/h** with p95 of 1,361 ms. Interleaving served 37,515, Ollama 73,528 and llama.cpp 144,817. Convoy beat interleaving on HTTP rate except at two and three agents. Its direct engine won nine of 16 levels. It lost to both upstream servers at every level.
+
+At 16 agents, 561 of 1,002 HTTP expert misses involving a decoder served multiple decoders. Convoy reused no prompt KV. Ollama and llama.cpp reused about 16% of input tokens over the full HTTP series. The [design](docs/chat-benchmark.md) and [calibration check](results/chat/CALIBRATION.md) explain that distinction. The configurations also differ in prefill chunk size, compute overlap and grace time. These comparisons measure whole-system performance.
+
+[HTTP CSV](results/chat/server.csv) · [Engine CSV](results/chat/engine.csv) · [Matched repeats](results/chat/SENSITIVITY.md) · [All chat trials](results/chat/main.jsonl)
+
 ### Q4_0 expert weights
 
 On [the same model with quantized experts](results/q4/REPORT.md), Convoy HTTP beat interleaving in [64 of 64 paired runs](results/q4/SENSITIVITY.md) and lost to Ollama and llama.cpp in all 64. At 16 agents it served 21,190 tasks/hour versus 10,684 for interleaving, 47,362 for Ollama and 60,844 for llama.cpp. The direct engine lost 2.3% to interleaving at 16 agents. All 10,752 timed responses matched. These runs used independently tuned settings. In particular, Convoy HTTP chose synchronous computation and interleaving chose a worker thread. The [matched follow-up](docs/q4-control.md) isolated the largest effect. At 8–16 agents, removing the compute worker raised median HTTP throughput 65.5%. Sharing on its own cut expert loads by **15.6%** and raised median throughput **7.3%** with essentially unchanged p95. It won 20 of 36 timing pairs. The [raw controls](results/q4-control/REPORT.md) include every concurrency.
@@ -123,7 +131,7 @@ Use Python 3.11+ from a clean checkout. No compiler, model, SDK, trace download 
 make evidence
 ```
 
-Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks 77,952 recorded responses from 3,248 timed trials and another 3,488 calibration responses. These are repeated observations on a small fixture. They are not distinct real-world tasks. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
+Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks 88,704 recorded responses from 3,696 timed trials and another 5,504 calibration responses. These are repeated observations on a small fixture. They are not distinct real-world tasks. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
 
 To **rerun** the route experiments, install NumPy and run `make replay`. It fetches two pinned, hash-checked trace files. The replay estimates how alignment affects reuse and [bounds missing draft routes](docs/draft-bounds.md). On the twelve-lane Granite sample, six correct proposals still required one extra file range. [Research and methods](docs/research.md) explain the assumptions.
 
