@@ -5,6 +5,9 @@ pub struct Request {
     pub chat: bool = false
     pub streaming: bool = true
     pub prompt: str = ""
+    // Optional pairs of (role, UTF-8 byte length), for the model renderer.
+    // Raw generation and the default ChatML path leave this empty.
+    pub turns: Vec<u64> = []
     pub limit: u64 = 128
     pub context: u64 = 0
     pub stop: Vec<str> = []
@@ -71,26 +74,31 @@ priv fn options(mut r: Request, c: std.json.Cursor) fails { Problem, std.json.Ba
 
 // Bare completions preserve the caller's exact bytes. ChatML is explicit,
 // with no implicit hidden system instruction and no shared prefix state.
-priv fn turn(mut prompt: str, role: str, body: str) fails { Problem } {
+priv fn turn(mut r: Request, role: str, body: str, model: bool) fails { Problem } {
     if role != "user" && role != "assistant" && role != "system" { fail reject("unsupported role") }
-    prompt.push("<|im_start|>$role\n$body<|im_end|>\n")
+    if model {
+        let code: u64 = if role == "system" { 0 } else if role == "user" { 1 } else { 2 }
+        r.turns.push(code)
+        r.turns.push(body.len())
+        r.prompt.push(body)
+    } else {
+        r.prompt.push("<|im_start|>$role\n$body<|im_end|>\n")
+    }
 }
 
-priv fn messages(c: std.json.Cursor) -> str fails { Problem, std.json.Bad } {
-    if c.kind()? is .Null { return "" }
-    let result = ""
+priv fn messages(mut r: Request, c: std.json.Cursor, model: bool) fails { Problem, std.json.Bad } {
+    if c.kind()? is .Null { return }
     let items = c
     let count: u64 = 0
     while items.next_elem()? is .Some(item) {
         fields(item, ["role", "content", "images", "tool_calls"])?
         empty_list(item, "images")?
         empty_list(item, "tool_calls")?
-        turn(mut result, item.field("role")?.as_str()?, item.field("content")?.as_str()?)?
+        turn(mut r, item.field("role")?.as_str()?, item.field("content")?.as_str()?, model)?
         count += 1
         if count > 512 { fail reject("too many messages") }
     }
-    if count != 0 { result.push("<|im_start|>assistant\n") }
-    result
+    if count != 0 && !model { r.prompt.push("<|im_start|>assistant\n") }
 }
 
 priv fn parse_request(body: [u8], chat: bool, cfg: Config) -> Request fails { Problem, std.json.Bad } {
@@ -123,9 +131,10 @@ priv fn parse_request(body: [u8], chat: bool, cfg: Config) -> Request fails { Pr
         }
     }
     if c.opt_field("options")? is .Some(opts) { options(mut r, opts)? }
+    let model = cfg.chat_template == "model"
     if chat {
         empty_list(c, "tools")?
-        r.prompt = messages(c.field("messages")?)?
+        messages(mut r, c.field("messages")?, model)?
     } else {
         empty_list(c, "images")?
         // The official Go API serializes these strings even when unused.
@@ -138,9 +147,9 @@ priv fn parse_request(body: [u8], chat: bool, cfg: Config) -> Request fails { Pr
             if !system.is_empty() { fail reject("raw cannot include system") }
             r.prompt = move prompt
         } else if !prompt.is_empty() || !system.is_empty() {
-            if !system.is_empty() { turn(mut r.prompt, "system", system)? }
-            turn(mut r.prompt, "user", prompt)?
-            r.prompt.push("<|im_start|>assistant\n")
+            if !system.is_empty() { turn(mut r, "system", system, model)? }
+            turn(mut r, "user", prompt, model)?
+            if !model { r.prompt.push("<|im_start|>assistant\n") }
         }
     }
     r

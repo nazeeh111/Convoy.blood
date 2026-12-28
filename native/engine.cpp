@@ -1,4 +1,5 @@
 #include "bridge.hpp"
+#include "chat.hpp"
 #include "range_io.hpp"
 #include "llama.h"
 #include <algorithm>
@@ -68,6 +69,7 @@ struct Model {
     u64 size = 0, kv_per_token = 0;
     int experts = 0, top = 0, context = 0, batch = 0, width = 0;
     std::string arch;
+    convoy_chat::Template chat;
     ~Model() {
         lanes.clear();
         if (weights) llama_model_free(weights);
@@ -79,7 +81,7 @@ std::unique_ptr<Model> model;
 convoy_io::Slots buffers;
 
 void rendezvous(ggml_tensor * out, int ith, int, void * opaque) {
-    if (ith != 0) return;
+    if (ith != 0 || out->ne[2] == 0) return;
     Lane & lane = *current;
     lock guard(lane.mu);
     if (!lane.cancel) {
@@ -101,9 +103,14 @@ void run(Lane & lane) {
         guard.unlock();
         if (lane.reset) llama_memory_clear(llama_get_memory(lane.ctx), true);
         bool ok = true;
+        // Intermediate prompt chunks only need their KV updates. The
+        // default llama_batch_get_one asks for a prediction at the end of
+        // every chunk, which would also fetch a discarded final MoE row.
+        std::array<int8_t,max_chunk> no_outputs{};
         for (size_t start = 0; start < lane.input.size() && ok && !lane.cancel; start += model->batch) {
             int n = int(std::min<size_t>(model->batch, lane.input.size()-start));
             auto batch = llama_batch_get_one(lane.input.data()+start, n);
+            if (start+size_t(n)<lane.input.size()) batch.logits=no_outputs.data();
             ok = llama_decode(lane.ctx, batch) == 0;
         }
         int best = -1;
@@ -152,6 +159,7 @@ void inspect(Model & m, const char * path) {
     if (a < 0 || gguf_get_kv_type(g,a)!=GGUF_TYPE_STRING)
         throw std::runtime_error("missing architecture");
     m.arch = gguf_get_val_str(g,a);
+    m.chat.inspect(g);
     if (m.arch!="qwen3moe" && m.arch!="olmoe" && m.arch!="llama")
         throw std::runtime_error("supported MoE architectures: qwen3moe, olmoe, llama (Mixtral)");
     auto number = [&](std::string key, unsigned limit){
@@ -314,6 +322,7 @@ extern "C" u64 cv_info(u64 which) {
         case 5:return buffers.segments;
         case 6:return buffers.contiguous_reads;
         case 7:return model->kv_per_token;
+        case 8:return model->chat.status();
         default:return 0;
     }
 }
@@ -337,6 +346,17 @@ extern "C" int cv_start(u64 index,const byte * prompt,size_t n,u64 cap) {
     lane.stage=Stage::running;
     lane.ready.notify_one();
     return count;
+}
+extern "C" int cv_chat_start(u64 index, const byte * data, size_t n,
+                             const u64 * fields, size_t count, u64 cap) {
+    try {
+        std::string prompt;
+        if (!model->chat.render(data,n,fields,count,prompt)) return -2;
+        return cv_start(index,reinterpret_cast<const byte *>(prompt.data()),prompt.size(),cap);
+    } catch (const std::exception &) {
+        // A template error must not expose message content in diagnostics.
+        return -2;
+    }
 }
 extern "C" int cv_state(u64 index) {
     auto & l = *model->lanes.at(index);

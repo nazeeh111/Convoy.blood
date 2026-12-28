@@ -1,0 +1,30 @@
+{
+  "span": 4,
+  "layout": "planes",
+  "sweep_turns": 32,
+  "model": "4ca9db950fa8fbfeb421a987d7f1bb1fee15558f7e375c7c6f60116a24c86c22",
+  "input_source": "tests/conversations.py",
+  "cases": 16,
+  "raw": {
+    "reference": "unmodified llama.cpp one sequence",
+    "match": "ca2df07713d8cf47c9417fbc05199413e75c87f2f7220a2e6a935200356c0c76",
+    "ordered_ranks": 2162,
+    "accepted": 29,
+    "decode_shared_reads": 46
+  },
+  "chat": {
+    "reference": "independent llama.cpp and one-lane mmap with separately rendered ChatML",
+    "match": "28ed1ab10cb18b3e93595607f68b1d817a577a4dc5716addf4ecd3ec4684b2c3",
+    "rank_reference": "5253ab179e90429e58ef1afa911306ac38138e1065b479c207e025f1c1f90062",
+    "ordered_ranks": 6136,
+    "turns_per_history": 4,
+    "distinct_outputs": 14,
+    "accepted": 48,
+    "decode_shared_reads": 58,
+    "streamed": 16,
+    "nonstreamed": 16,
+    "completed": 32,
+    "max_turn_gap": 5,
+    "http_shared_decode_reads": 129
+  }
+}

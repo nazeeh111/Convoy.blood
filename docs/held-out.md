@@ -15,3 +15,11 @@ Compare shared LRU with one fixed alternative. Use the byte counters and one-uni
 Primary settings use both 16-request cohorts, 64 slots, maximum width four, burst and staggered starts, each under cyclic and 32-turn layer-ordered service. Sum counts over cohorts. To warrant a live trial the fixed alternative must use at least 5% fewer loads in **each** of the four cells, with no more than a 5% increase in the slowest simulated completion in any cell. Compare the maximum duration over both cohorts. Do not choose another candidate using this suffix.
 
 Also show staggered, cyclic service with one, four and eight requests at 64 slots. At sixteen requests vary the slot count to eight, then separately set the width to one at 64 slots. Report exact loads, ranges, total service units, maximum duration, worst turn gap and rank counts. These are simulated work units, without an estimate of cache bookkeeping cost. They cannot establish a wall-clock gain or device read reduction.
+
+## Result
+
+The [112 simulations](../results/trace/HOLDOUT.md) checked every one of 2,359,296 rank destinations. With 32 turns of layer ordering, the candidate avoided 5.64% of loads under simultaneous starts and 10.36% under staggered starts. Cyclic service gained only 2.11% and 1.77%. The worst simulated request got faster in all four pooled comparisons. Only two met both criteria. LRU stays in the live loader.
+
+The single-lane sensitivity result went from 131,072 loads to 94,568. At sixteen lanes with eight slots it went from 102,472 to 100,725. The [cohort records](../results/trace/holdout.csv) also include a loss at width one. In the second cohort, the candidate needed 45,196 loads against 45,191 for LRU. The effect depends on the amount of work already grouped and how much can survive between visits.
+
+Reproduce the counts with `python3 bench/holdout.py` and the table with `python3 bench/holdout_report.py`. The alignment checks in `python3 tests/holdout.py` work without network access, NumPy or model weights. They verify 12,000 victim choices, 96 delivery simulations and the request, route-digest, position and counter relationships in the recorded rows. Recomputing route digests from the upstream bytes requires the full replay.

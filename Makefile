@@ -86,6 +86,8 @@ replay:
 	"$(PYTHON)" bench/retention_report.py
 	"$(PYTHON)" bench/retention.py --diagnostic
 	"$(PYTHON)" bench/retention_report.py --diagnostic
+	"$(PYTHON)" bench/holdout.py
+	"$(PYTHON)" bench/holdout_report.py
 
 baseline:
 	"$(PYTHON)" bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)
@@ -98,6 +100,8 @@ audit: example
 	"$(PYTHON)" tests/conversations.py
 	"$(PYTHON)" tests/sharing.py --live
 	"$(PYTHON)" tests/churn.py
+	"$(PYTHON)" tests/prefill.py
+	"$(PYTHON)" tests/templates.py
 
 bench: example
 	"$(PYTHON)" bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --repeats 2

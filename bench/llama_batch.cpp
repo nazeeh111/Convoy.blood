@@ -1,5 +1,6 @@
 // Independent engine harness. Link to a clean, unmodified libllama.
-// Standard input contains one raw single-line prompt per task.
+// Standard input contains one raw single-line prompt per task. A route
+// audit may opt into hex lines to preserve newlines and exact UTF-8 bytes.
 #include "llama.h"
 #include "../native/counters.hpp"
 #include <algorithm>
@@ -68,10 +69,24 @@ void quiet(ggml_log_level level,const char * line,void *) {
 void require(bool success,const char * why) {
     if(!success) throw std::runtime_error(why);
 }
+std::string decode_line(const std::string & line) {
+    require(line.size()<=4194304 && line.size()%2==0,"bad hex line length");
+    auto digit=[](char c) -> int {
+        if (c>='0' && c<='9') return c-'0';
+        if (c>='a' && c<='f') return c-'a'+10;
+        throw std::runtime_error("invalid hex digit");
+    };
+    std::string bytes(line.size()/2,'\0');
+    for (size_t i=0;i<bytes.size();++i)
+        bytes[i]=static_cast<char>(16*digit(line[2*i])+digit(line[2*i+1]));
+    return bytes;
+}
 }
 
 int main(int argc,char ** argv) try {
-    require(argc==8,"llama-batch MODEL AGENTS THREADS BATCH CONTEXT LIMIT UNIFIED");
+    const bool hex=argc==9 && std::string(argv[8])=="--hex-prompts";
+    require(argc==8 || hex,"llama-batch MODEL AGENTS THREADS BATCH CONTEXT LIMIT UNIFIED [--hex-prompts]");
+    require(!hex || std::getenv("CONVOY_TRACE_ROUTES"),"hex prompts require a route audit");
     int n=std::stoi(argv[2]), threads=std::stoi(argv[3]), batch=std::stoi(argv[4]),
         ctx=std::stoi(argv[5]), limit=std::stoi(argv[6]), unified=std::stoi(argv[7]);
     require(n>=1 && n<=16 && threads>0 && threads<=64 && batch>=n && batch<=8192 &&
@@ -108,7 +123,7 @@ int main(int argc,char ** argv) try {
     auto pack=llama_batch_init(batch,0,1);
     std::vector<std::string> tasks;
     std::string s;
-    while (std::getline(std::cin,s)) tasks.push_back(s);
+    while (std::getline(std::cin,s)) tasks.push_back(hex ? decode_line(s) : s);
     require(!tasks.empty(),"empty workload");
     std::vector<Request> active(n);
     int next=0, done=0, accepted=0;

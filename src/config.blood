@@ -12,8 +12,10 @@ priv fn flag(enabled: bool) -> u64 { if enabled { 1 } else { 0 } }
 pub struct Config {
     pub model: str = ""
     pub name: str = "convoy"
+    pub chat_template: str = "chatml"
     pub mode: str = "convoy"
     pub engine: bool = false
+    pub engine_chat: bool = false
     pub inspect: bool = false
     pub port: u64 = 11435
     pub socket: str = ""
@@ -58,6 +60,8 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
             continue }
         if opt == "--sync" { c.pipeline = false
             continue }
+        if opt == "--chat" { c.engine_chat = true
+            continue }
         if opt == "--audit" { c.audit = true
             continue }
         if i >= args.len() { fail reject("missing value for $opt") }
@@ -66,6 +70,10 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
         match opt {
             "--model" => c.model = v.clone()
             "--name" => c.name = v.clone()
+            "--chat-template" => {
+                if v != "model" && v != "chatml" { fail reject("chat template must be chatml or model") }
+                c.chat_template = v.clone()
+            }
             "--mode" => c.mode = v.clone()
             "--port" => c.port = integer(v, 1, 65535)?
             "--socket" => c.socket = v.clone()
@@ -99,5 +107,6 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     if c.mode == "llama" && c.planar { fail reject("mmap reference has no expert slots") }
     if c.mode == "llama" && c.uncached { fail reject("mmap reference cannot honor --uncached") }
     if c.audit && !c.engine { fail reject("--audit is restricted to offline engine runs") }
+    if c.engine_chat && !c.engine { fail reject("--chat is restricted to offline engine runs") }
     c
 }

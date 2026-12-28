@@ -14,6 +14,7 @@ pub extern service Host {
     fn apply(slot: u64, layer: u64, expert: u64, jobs: [u64]) -> i32 = "cv_apply"
     fn join() = "cv_join"
     fn start(lane: u64, prompt: [u8], cap: u64) -> i32 = "cv_start"
+    fn chat_start(lane: u64, text: [u8], fields: [u64], cap: u64) -> i32 = "cv_chat_start"
     fn state(lane: u64) -> i32 = "cv_state"
     fn ids(lane: u64, mut dest: [u32]) -> u64 = "cv_ids"
     fn resume(lane: u64) = "cv_resume"

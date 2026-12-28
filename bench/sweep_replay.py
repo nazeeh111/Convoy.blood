@@ -85,7 +85,7 @@ def pack(streams,experts,layers):
     return sequences
 
 
-def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=None):
+def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=None,replacement=None):
     """Synchronous issue, no grace. Discover the next route after graph work."""
     n = len(sequences)
     if not (1<=n<=16 and 1<=width<=min(16,slots) and slack>=0 and layers>0):
@@ -138,6 +138,8 @@ def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=No
             lanes.append(j)
         if not lanes:
             raise ValueError("no real demand")
+        if replacement is not None:
+            replacement.observe(key)
         shared += int(miss and len(lanes)>1)
         seen += len(lanes)
         now += len(lanes)
@@ -174,8 +176,18 @@ def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=No
             group = anchored(mask,key[1],width)
             lo = (group & -group).bit_length()-1
             keys = [(layer,e) for e in range(lo,lo+group.bit_count())]
-            while len(cache)+len(keys)>slots:
-                old,_ = cache.popitem(last=False)
+            count = max(0,len(cache)+len(keys)-slots)
+            # Reserve every victim before an assist can change its score.
+            if replacement is not None and count:
+                victims = replacement.reserve(cache,count)
+                if len(set(victims))!=count or len(victims)!=count:
+                    raise ValueError("invalid victim list")
+            for v in range(count):
+                if replacement is None:
+                    old,_ = cache.popitem(last=False)
+                else:
+                    old = victims[v]
+                    del cache[old]
                 if share and any(q.layer==old[0] and q.mask & (1<<old[1]) for q in rows):
                     assists += 1
                     hits += 1

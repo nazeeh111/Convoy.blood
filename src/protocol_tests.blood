@@ -6,6 +6,20 @@ test "official client empty tools, escaped unicode and system turn" {
     assert r.chat && !r.streaming && r.limit == 2
 }
 
+test "model framing preserves UTF-8 message boundaries and skips raw completions" {
+    let cfg = Config { chat_template: "model" }
+    let chat = request(r#"{"model":"convoy","messages":[{"role":"system","content":"A"},{"role":"user","content":"東京"},{"role":"assistant","content":""},{"role":"user","content":"π"}]}"#, true, cfg)?
+    assert chat.prompt == "A東京π" && chat.turns == [0u64, 1, 1, 6, 2, 0, 1, 2]
+    let g = request(r#"{"model":"convoy","system":"A","prompt":"π"}"#, false, cfg)?
+    assert g.prompt == "Aπ" && g.turns == [0u64, 1, 1, 2]
+    let empty = request(r#"{"model":"convoy","messages":[{"role":"user","content":""}]}"#, true, cfg)?
+    assert empty.prompt.is_empty() && empty.turns == [1u64, 0]
+    let load = request(r#"{"model":"convoy","messages":[]}"#, true, cfg)?
+    assert load.prompt.is_empty() && load.turns.is_empty()
+    let raw = request(r#"{"model":"convoy","raw":true,"prompt":"Aπ"}"#, false, cfg)?
+    assert raw.prompt == "Aπ" && raw.turns.is_empty()
+}
+
 test "Go client serializes empty defaults even without explicit options" {
     let g = request(r#"{"model":"convoy","prompt":"France:","suffix":"","system":"","template":"","raw":true,"options":null}"#, false, Config {})?
     assert g.prompt == "France:" && g.streaming && g.limit == 128
@@ -14,6 +28,15 @@ test "Go client serializes empty defaults even without explicit options" {
     let go = show_name(r#"{"model":"convoy","system":"","template":"","verbose":false,"options":null,"name":""}"#, Config {})?
     assert go == "convoy"
     assert show_name(r#"{"model":"","name":"convoy:latest","options":{}}"#, Config {})? == "convoy:latest"
+}
+
+test "chat engine input is explicit and cannot change HTTP handling" {
+    let cfg = configure(["engine", "--model", "file", "--chat", "--chat-template", "model"])?
+    assert cfg.engine && cfg.engine_chat && cfg.chat_template == "model"
+    let bad = try configure(["serve", "--model", "file", "--chat"])
+    assert bad.is_err()
+    let other = try configure(["engine", "--model", "file", "--chat-template", "guess"])
+    assert other.is_err()
 }
 
 test "empty compatibility fields do not grant overrides" {

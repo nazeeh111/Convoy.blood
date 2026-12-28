@@ -29,6 +29,7 @@ def stored(folder,expected):
 
 def reports():
     import chart
+    import holdout_report
     import meeting_report
     import report
     import retention_report
@@ -55,7 +56,8 @@ def reports():
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "MEETINGS.md":meeting_report.report(folder),
                           "RETENTION.md":retention_report.report(folder),
-                          "AGING.md":retention_report.aging(folder)})
+                          "AGING.md":retention_report.aging(folder),
+                          "HOLDOUT.md":holdout_report.report(folder/"holdout.csv")})
     print(count,"benchmark tables, reports and illustrations regenerated in memory",flush=True)
 
 
@@ -145,12 +147,14 @@ def links():
 def main():
     if sys.version_info<(3,11):raise SystemExit("Use Python 3.11 or newer")
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
-    for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention",
+    for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout",
                    "storage","capacity","capacity_runner","benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn"):
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
         if script=="churn":args+=["--check","results/sharing/churn.json"]
+        if script=="prefill":args+=["--check","results/prefill"]
+        if script=="templates":args+=["--check","results/prefill/templates.json"]
         subprocess.run(args,check=True,cwd=ROOT)
     reports()
     sdk()

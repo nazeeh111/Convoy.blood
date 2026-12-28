@@ -51,7 +51,7 @@ With a one-position limit, the [cold offline optimizer](meeting-bound.md) finds 
 
 ## Does one shared load predict another?
 
-The [replacement experiment](retention.md) holds each wave and the order of demands fixed. With a 64-slot cache at the maximum concurrency, one count per shared dispatch helps both models after their layers drift. In aligned waves that counter gets no hits. Counting every consumer instead saves a small fraction of loads there. See the [capacity sweep and losses](../results/trace/RETENTION.md). The main server comparisons use the original LRU in both offload arms.
+The [replacement experiment](retention.md) holds each wave and the order of demands fixed. With a 64-slot cache at the maximum concurrency, one count per shared dispatch helps both models after their layers drift. In aligned waves that counter gets no hits. Counting every consumer instead saves a small fraction of loads there. See the [capacity sweep and losses](../results/trace/RETENTION.md). The [counter-precision follow-up](../results/trace/AGING.md) and [time holdout](held-out.md) expose an interaction between eviction order and scheduling. A promising control from the fixed waves missed its threshold when the order of demands could change. The main server comparisons use the original LRU in both offload arms.
 
 ## Verification sensitivity
 

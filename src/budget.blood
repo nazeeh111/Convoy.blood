@@ -5,6 +5,9 @@ namespace convoy
 @derive(std.Json)
 pub struct Budget {
     pub architecture: str
+    pub chat_template: str
+    pub model_template_present: bool = false
+    pub model_template_supported: bool = false
     pub mode: str
     pub file_bytes: u64
     pub expert_bytes: u64
@@ -49,7 +52,7 @@ priv fn plan_budget(store: Loader, cfg: Config, file: u64, family: str, kv: u64)
         "estimated KV exceeds --kv-mib, reduce --ctx or --lanes"
     } else { "" }
     Budget {
-        architecture: family.clone(), mode: cfg.mode.clone(),
+        architecture: family.clone(), mode: cfg.mode.clone(), chat_template: cfg.chat_template.clone(),
         file_bytes: file, expert_bytes: store.expert_bytes, other_file_bytes: file - store.expert_bytes,
         layers: store.layers.len(), experts: store.experts, top_k: store.top,
         slot_bytes: store.stride, slots: slots, cache_bytes: slots * store.stride,
@@ -63,5 +66,13 @@ priv fn plan_budget(store: Loader, cfg: Config, file: u64, family: str, kv: u64)
 }
 
 priv fn budget(store: Loader, cfg: Config) -> Budget needs { Host } {
-    plan_budget(store, cfg, Host.info(0), architecture(), Host.info(7))
+    let plan = plan_budget(store, cfg, Host.info(0), architecture(), Host.info(7))
+    let template = Host.info(8)
+    plan.model_template_present = template > 0
+    plan.model_template_supported = template == 2
+    if cfg.chat_template == "model" && !plan.model_template_supported && plan.within_limits {
+        plan.within_limits = false
+        plan.problem = "no recognized GGUF chat template for --chat-template model"
+    }
+    plan
 }

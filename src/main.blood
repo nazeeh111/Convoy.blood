@@ -6,13 +6,15 @@ Convoy.blood • local greedy MoE inference
 
   convoy inspect --model MODEL.gguf [--kv-mib LIMIT]  (JSON, metadata only)
   convoy serve  --model MODEL.gguf [--name convoy] [--port 11435]
-  convoy engine --model MODEL.gguf [--audit] < requests.jsonl
+  convoy engine --model MODEL.gguf [--chat] [--audit] < requests.jsonl
 
 Serve listens on 127.0.0.1. Use --socket PATH for a private Unix socket.
 Engine reads one /api/generate JSON body per line and numbers replies from 1.
+Use --chat to supply /api/chat bodies instead.
 Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
 
   --mode convoy|interleaved|llama   sharing, offload control, mmap reference
+  --chat-template chatml            chatml or model (recognized GGUF template)
   --lanes 4                         active requests, 1 through 16
   --slots 8                         maximum resident expert groups
   --cache-mib 512                   expert buffer budget in MiB, excluding KV
@@ -66,7 +68,7 @@ priv fn intake(mut sessions: Vec<Session>, mut metrics: Metrics, mut input: Vec<
             continue
         }
         let start = try {
-            let req = request(raw, meta[0] == 2, cfg)?
+            let req = request(raw, cfg.engine_chat || meta[0] == 2, cfg)?
             begin(id, lane, meta[2], move req)?
         }
         match move start {

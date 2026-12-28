@@ -217,12 +217,17 @@ priv fn accept(mut s: Session, lane: u64, audit: bool) -> bool needs { Host } fa
 }
 
 priv fn begin(id: u64, lane: u64, began: u64, move req: Request) -> Session needs { Host } fails { Problem } {
-    if req.prompt.is_empty() {
+    if req.prompt.is_empty() && req.turns.is_empty() {
         let warm = Session { id: id, began: began, req: move req }
         if !finish(warm, "load", false) { fail reject("client disconnected") }
         return Session {}
     }
-    let count = Host.start(lane, req.prompt, req.context)
+    let count = if req.turns.is_empty() {
+        Host.start(lane, req.prompt, req.context)
+    } else {
+        Host.chat_start(lane, req.prompt, req.turns, req.context)
+    }
+    if count == -2 { fail reject("cannot render these messages with the GGUF chat template") }
     if count <= 0 { fail reject("invalid prompt or context exceeded") }
     Session { id: id, req: move req, began: began, prompt_tokens: count.to_u64() }
 }

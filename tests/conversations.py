@@ -15,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bench"))
 from measure import digest,INPUTS
 from parity import fingerprint,invoke,oracle,trial
+from prompt_reference import independent,required,shape
 from wire import server,convoy_cmd
 
 MODEL="examples/cues.gguf"
@@ -77,9 +78,23 @@ def run(span=1,layout="slots",sweep=0):
     ref,refs=invoke([*args,"--mode","llama","--lanes",1],rendered)
     expected=signatures(ref)
     assert refs["completed"]==n and len({tuple(r["token_ids"]) for r in expected})>1
+    truth=independent(MODEL,[render(c) for c in CASES],16,LIMIT)
+    for case,row,answer in zip(CASES,truth,expected,strict=True):
+        shape(render(case),row,16,LIMIT)
+        assert answer["token_ids"]==row["token_ids"]
+        assert answer["prompt_eval_count"]==row["prompt_eval_count"]
     opts=["--read-span",str(span),"--cache-layout",layout,*scheduling.flags(sweep)]
     batch,actual=invoke([*args,"--mode","convoy","--lanes",n,"--slots",span,*opts],rendered)
     assert signatures(batch)==expected
+    chat=[json.dumps(dict(model="convoy",messages=messages(c),options=options,stream=False)) for c in CASES]
+    structured,metrics=invoke([*args,"--mode","convoy","--lanes",n,"--slots",span,*opts,
+                               "--chat","--chat-template","model"],chat)
+    assert metrics["completed"]==n and metrics["rank_outputs"]==actual["rank_outputs"]
+    for row,rendered_reply,reply in zip(truth,batch,structured,strict=True):
+        assert reply["status"]==200 and reply["body"]["done"]
+        assert reply["body"]["message"]["content"]==rendered_reply["body"]["response"]
+        for entry in (rendered_reply,reply):
+            assert required(row)=={k:entry["body"][k] for k in row}
     assert actual["decode_shared_reads"]>0
     scheduling.verify(actual,n,sweep)
     cmd=convoy_cmd("convoy",n)
@@ -119,8 +134,9 @@ def run(span=1,layout="slots",sweep=0):
                          ordered_ranks=raw["metrics"]["rank_outputs"],
                          accepted=raw["metrics"]["accepted_tokens"],
                          decode_shared_reads=raw["metrics"]["decode_shared_reads"]),
-                chat=dict(reference="one-lane mmap graph with separately rendered ChatML",
-                          match=fingerprint(expected),turns_per_history=4,
+                chat=dict(reference="independent llama.cpp and one-lane mmap with separately rendered ChatML",
+                          match=fingerprint(expected),rank_reference=fingerprint(truth),
+                          ordered_ranks=actual["rank_outputs"],turns_per_history=4,
                           distinct_outputs=len({tuple(x["token_ids"]) for x in expected}),
                           accepted=actual["accepted_tokens"],decode_shared_reads=actual["decode_shared_reads"],
                           streamed=n,nonstreamed=n,completed=live["completed"],

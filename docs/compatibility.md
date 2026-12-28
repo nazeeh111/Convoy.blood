@@ -41,6 +41,19 @@ The Python and JavaScript suites call `ps()` and check the model and VRAM fields
 The [conversation test](../tests/conversations.py) uses new inputs beyond the 32 training cues. A stock llama.cpp callback checks every generated token ID and ordered routed rank for 16 raw prompts. A separate single-lane memory-mapped run evaluates hand-rendered ChatML. The test then assigns 16 different system, user, assistant and user histories to concurrent clients. It rotates the assignments for the next round on the same connections and compares both reply modes. The [record](../results/paired/conversations.json) measures isolation and equivalence. The content of these untrained answers has no quality score.
 
 
+## Chat framing
+
+By default Convoy uses ChatML with no added system message. Use `--chat-template model` at startup to select the built-in llama.cpp renderer recognized from `tokenizer.chat_template` in the local file. This applies to `/api/chat` and non-raw `/api/generate`. A nonempty list with an empty message still goes through the renderer. An empty list remains a load probe.
+
+```sh
+./convoy inspect --model model.gguf --chat-template model
+./convoy serve --model model.gguf --chat-template model
+```
+
+This setting requires a nonempty scalar template of at most 128 KiB whose format the pinned library recognizes. Startup refuses an absent or unsupported template. The built-in recognizer uses patterns and does not execute arbitrary Jinja. Inspect the [format checks and limitations](prefill.md) before using it with a particular tokenizer. The native renderer rejects embedded NUL bytes and rendered output over 2 MiB. A custom client-supplied template remains unsupported. Use `raw:true` with an already formatted prompt for exact control.
+
+The [recorded check](../results/prefill/conversations.json) matches 6,136 ordered selections in 16 structured histories against the independently rendered input. It also checks decoded text on 32 HTTP requests with rotated histories. Use `./convoy engine --chat --audit` to audit JSON chat lines. Without `--chat`, the engine reads generation bodies.
+
 ## Active requests and disconnections
 
 The [live overload test](../tests/churn.py) starts 16 distinct long prompts before checking a seventeenth request. It closes half the connections, starts eight replacements, then closes the other original connections. The remaining slots accept another eight prompts. A second round rotates all 16 short prompts and swaps endpoints on every reused connection. The [recorded HTTP runs](../results/sharing/churn.json) show 16 active requests both before overload and during the first refill. Each policy recorded 16 cancellations, one 503 for the overload, 32 exact answers and no failures. All cancellations in this test occur during prefill. An abrupt disconnect after a final response is queued may not be observable by the scheduler.
@@ -83,7 +96,7 @@ The exact configured alias and its `:latest` spelling are accepted. A different 
 | `stop` | List of up to 16 nonempty strings, each up to 1,024 bytes. A match may span token boundaries. Matching bytes are withheld. |
 | `keep_alive` | The one startup model remains loaded. Duration hints have no scheduling effect. An explicit numeric zero or `"0"` or `"0s"` unload request is rejected. |
 | `raw:true` | Send the text directly to the tokenizer, including model special-token handling. Cannot combine with `system`. |
-| `raw:false`, chat | Fixed ChatML framing with no default system message, hidden prefix cache or template interpreter. Use only with ChatML-compatible checkpoints. For other vocabularies render the appropriate prompt yourself and use raw generation. |
+| `raw:false`, chat | ChatML by default. An explicit `--chat-template model` selects a recognized GGUF renderer. No hidden prefix cache. |
 | `think`, `logprobs`, `format` | Omitted or false, false and empty respectively. No constrained generation, reasoning channel or suppression of literal reasoning tokens. |
 | Images, tool calls, tool definitions | Empty lists accepted for SDK compatibility. Nonempty lists are rejected. |
 | Go serialization defaults | `options:null` is equivalent to omitted options. Empty `suffix` and `template` strings are accepted on generation. Empty `system` and `template`, a boolean `verbose` and null or empty `options` work for show. |

@@ -13,7 +13,7 @@ The command opens a trusted local file, parses GGUF metadata and checks that eve
 | ---: | --- |
 | 0 | The checked limits pass. Inspect `kv_known` if the KV limit is unset. |
 | 2 | Invalid command, unsupported or unreadable metadata, or an I/O error. Diagnostics go to standard error. |
-| 3 | A budget is insufficient or an explicit KV cap cannot be checked. See `problem` in the JSON. |
+| 3 | A budget is insufficient, a KV cap cannot be checked or the explicitly requested model template is unavailable. See `problem` in the JSON. |
 
 `engine` and `serve` perform the same checks before loading the model or opening a listener. On failure they log the problem and exit 2. On success they load through the same open file descriptor. Replacing the path between inspection and loading in that process does not switch checkpoints. A separate later invocation repeats all checks.
 
@@ -28,11 +28,12 @@ The command opens a trusted local file, parses GGUF metadata and checks that eve
 | `context`, `padded_context`, `lanes` | Requested and allocated token positions per private context, then the number of contexts. |
 | `kv_known`, `kv_bytes_per_token`, `kv_estimate_bytes` | Whether scalar metadata supports an estimate, the estimated per-position payload and the sum across all lanes after padding. A zero estimate with `kv_known:false` means unknown. |
 | `cache_limit_bytes`, `kv_limit_bytes` | Configured byte ceilings. A zero KV ceiling indicates that the optional check is disabled. |
-| `within_limits`, `problem` | Whether the two requested checks pass and an explanation for any failure. |
+| `chat_template`, `model_template_present`, `model_template_supported` | The selected policy, whether the file has a nonempty template string, and whether llama.cpp can render a small probe with it. |
+| `within_limits`, `problem` | Whether the requested checks pass and an explanation for any failure. |
 
 For the supported conventional attention shapes, the [pinned runtime](https://github.com/ggml-org/llama.cpp/blob/aa16847d7c49c1094d076dc8e1cdd2413b485a98/src/llama-context.cpp) rounds each context up to a multiple of 256. With default 16-bit keys and values, multiply two bytes by the layer count, KV head count, sum of key and value head dimensions, padded context and number of lanes. Missing optional scalar dimensions use the pinned [model defaults](https://github.com/ggml-org/llama.cpp/blob/aa16847d7c49c1094d076dc8e1cdd2413b485a98/src/llama-model.cpp). Unsupported dimensions leave the estimate unknown. An explicit `--kv-mib` refuses that case.
 
-**This check cannot guarantee that a machine has enough memory.** Keep headroom for dense weights, metadata, graph workspaces, threads, activations, tokenizer and OS memory. The metadata pass does not validate numerical payload contents or the model’s chat template. Stop if memory pressure is high. Avoid creating a new checkpoint to test capacity on a machine short on disk.
+**This check cannot guarantee that a machine has enough memory.** Keep headroom for dense weights, metadata, graph workspaces, threads, activations, tokenizer and OS memory. The metadata pass cannot verify numerical payload contents or the exact semantics of a recognized chat format. Stop if memory pressure is high. Avoid creating a new checkpoint to test capacity on a machine short on disk.
 
 ### Small reproducible check
 
