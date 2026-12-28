@@ -7,7 +7,6 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
-import hashlib
 import json
 import math
 import os
@@ -24,18 +23,14 @@ import time
 
 from wire import server
 from sampling import measure_http
+from fixtures import F32, digest, fixture
 
 ROOT=Path(__file__).resolve().parents[1]
 NS=1_000_000_000
 CTXT=256
 LIMIT=12
 INPUTS=json.loads((ROOT/"examples/cues.json").read_text())
-MODEL_SHA="4ca9db950fa8fbfeb421a987d7f1bb1fee15558f7e375c7c6f60116a24c86c22"
-
-
-def digest(path):
-    with Path(path).open("rb") as f:
-        return hashlib.file_digest(f,"sha256").hexdigest()
+MODEL_SHA=F32.sha
 
 
 def p95(values):
@@ -225,11 +220,14 @@ def exercise(channels,task_ids,kind):
     return samples,duration
 
 
-def http(cmd,task_ids,mode,n,counters):
+def http(cmd,task_ids,mode,n,counters,*,model_sha=MODEL_SHA,store=None):
     runner=mode=="ollama"
     if runner:
         from ollama_fd import ollama
-        service=ollama(cmd[1],n,cmd[2])
+        if model_sha!=MODEL_SHA and store is None:
+            raise ValueError("the quantized trial needs its own temporary store")
+        opts={} if store is None else {"store":store}
+        service=ollama(cmd[1],n,cmd[2],sha=model_sha,**opts)
     else:
         if mode!="llama-server": cmd[1]="serve"
         service=server(cmd,n,service=mode=="llama-server")
@@ -337,7 +335,8 @@ def plan(a):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("output",type=Path)
-    ap.add_argument("--model",default="examples/cues.gguf")
+    ap.add_argument("--model",default=F32.label)
+    ap.add_argument("--experts-q4",action="store_true",help="quantize only the pinned Cues expert rows in a temporary directory")
     ap.add_argument("--calibrate",action="store_true")
     ap.add_argument("--with-ollama",action="store_true",help="include the pinned Ollama HTTP baseline")
     ap.add_argument("--tuning",type=Path)
@@ -363,22 +362,27 @@ def main():
     if a.range_tuning and not (a.calibrate or a.tuning):
         ap.error("--range-tuning requires --calibrate or --tuning")
     if a.calibrate and a.tuning:ap.error("calibration cannot consume its own results")
-    if Path(a.model).stat().st_size!=1525408:ap.error("requires the 1.5 MB Cues model")
-    inputs=digest(a.model)
-    if inputs!=MODEL_SHA:ap.error("benchmark requires the pinned, locally trained Cues checkpoint")
+    if a.experts_q4 and not a.range_tuning:
+        ap.error("--experts-q4 requires --range-tuning")
     a.output.parent.mkdir(parents=True,exist_ok=True)
     guard(a.output.parent,a.reserve_gib,a.min_free_percent)
+    with fixture(a.model,a.experts_q4) as (info,path,store):
+        run(a,info,path,store)
+
+
+def run(a,info,model,store):
     counters=Counters()
     cases=list(plan(a))
     if not cases: ap.error("empty measurement plan")
     binaries=set()
     for scope,mode,n,key,rep,ids in cases:
-        binaries.add(args_for(mode,n,settings(mode,key),a.model,a.uncached)[0])
+        binaries.add(args_for(mode,n,settings(mode,key),model,a.uncached)[0])
     if "build/ollama-fd" in binaries: binaries.add("build/llama-server-fd")
     suffix=".dylib" if sys.platform=="darwin" else ".so"
     binaries.update("build/lib/libconvoy_"+lib+suffix for lib in ("native","counters"))
     hashes={p:digest(p) for p in sorted(binaries)}
-    manifest=dict(model=inputs,workload=digest("examples/cues.json"),binaries=hashes,
+    manifest=dict(model=info.sha,workload=digest("examples/cues.json"),binaries=hashes,
+                  converter=digest(Path(__file__).with_name("fixtures.py")),
                   cpu=platform.machine(),system=platform.system(),os_version=platform.release(),
                   mem_bytes=os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES"),
                   device=os.getenv("CONVOY_DEVICE","disk0" if sys.platform=="darwin" else None),
@@ -392,7 +396,7 @@ def main():
         prior=json.loads(a.tuning.with_suffix(".manifest.json").read_text())
         for key in ("model","workload","cpu","system","os_version","mem_bytes","device","binaries",
                     "uncached","harness","wire","sampling","ollama","range_tuning",
-                    "reserve_gib","min_free_percent"):
+                    "reserve_gib","min_free_percent","converter"):
             if manifest[key]!=prior.get(key): raise ValueError(f"tuning input changed: {key}")
         winners=calibrated(a.tuning)
         if any(winners.get((scope,mode))!=key for scope,mode,_,key,*_ in cases):
@@ -415,11 +419,11 @@ def main():
         for ix,(scope,mode,n,key,rep,ids) in enumerate(cases[done:],done+1):
             guard(a.output.parent,a.reserve_gib,a.min_free_percent)
             params=settings(mode,key)
-            cmd=args_for(mode,n,params,a.model,a.uncached)
+            cmd=args_for(mode,n,params,model,a.uncached)
             idle=counters.environment()
             if scope=="engine": samples,stats=engine(cmd,ids)
-            else: samples,stats=http(cmd,ids,mode,n,counters)
-            public_cmd=["examples/cues.gguf" if arg==a.model else arg for arg in cmd]
+            else: samples,stats=http(cmd,ids,mode,n,counters,model_sha=info.sha,store=store)
+            public_cmd=[info.label if arg==model else arg for arg in cmd]
             row=result(scope,mode,n,key,rep,ids,stats,samples,idle,public_cmd)
             f.write(json.dumps(row,separators=(",",":"),allow_nan=False)+"\n")
             f.flush()

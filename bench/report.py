@@ -9,7 +9,8 @@ import math
 from pathlib import Path
 import statistics
 
-from measure import MODEL_SHA, args_for, candidates, digest, p95, result, settings, verify
+from fixtures import F32, Q4, checkpoint
+from measure import args_for, candidates, digest, p95, result, settings, verify
 
 FIELDS = ("scope", "mode", "agents", "tuning", "repeat", "order")
 BACKENDS = {
@@ -27,7 +28,9 @@ def require(ok, message):
 def check_run(path, *, calibration=False):
     """Rebuild the advertised rates from the raw, per-request observations."""
     receipt = json.loads(path.with_suffix(".manifest.json").read_text())
-    require(receipt["model"] == MODEL_SHA, "unexpected example model digest")
+    model=checkpoint(receipt["model"])
+    if model==Q4:
+        require(receipt.get("range_tuning") and receipt.get("converter"),"incomplete quantized receipt")
     require(receipt["workload"] == digest(ROOT/"examples/cues.json"), "workload changed")
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     require(len(rows) == len(receipt["plan"]) > 0, "missing or extra measurements")
@@ -44,7 +47,7 @@ def check_run(path, *, calibration=False):
                 "unexpected evaluation partition")
         if receipt.get("range_tuning"):
             require(key in candidates(mode,True),"unscheduled tuning candidate")
-            argv=args_for(mode,n,settings(mode,key),"examples/cues.gguf",receipt["uncached"])
+            argv=args_for(mode,n,settings(mode,key),model.label,receipt["uncached"])
             if scope=="server" and mode in ("convoy","interleaved"):argv[1]="serve"
             require(row["cmd"]==list(map(str,argv)), "wrong invocation")
         stats = row["stats"]
@@ -60,7 +63,7 @@ def check_run(path, *, calibration=False):
             require(stats["pread_calls"] >= 3*batches, "missing matrix reads")
             if receipt.get("range_tuning"):
                 limit=4 if "--read-span" in row["cmd"] else 1
-                require(stats["cache_bytes"]==4*49152 and stats["expert_bytes"]==49152*stats["fetches"],
+                require(stats["cache_bytes"]==4*model.stride and stats["expert_bytes"]==model.stride*stats["fetches"],
                         "unexpected cache budget or payload")
                 require(stats["cache_bands"]==(3 if "--cache-layout" in row["cmd"] else 1),
                         "unexpected cache layout")
@@ -153,11 +156,14 @@ def markdown(cells,receipt):
     count=sum(r["completed"] for rows in cells.values() for r in rows)
     trials=sum(r["trials"] for rows in cells.values() for r in rows)
     with_ollama=any(r["mode"]=="ollama" for r in cells["server"])
+    model=checkpoint(receipt["model"])
+    size="1.5 MB" if model==F32 else "511,616-byte"
+    precision="" if model==F32 else " with Q4_0 experts"
     lines=["# Cues CPU measurements","",
            f"{count:,} checked responses across {trials} timed runs on {receipt['cpu']} {receipt['system']} "
            f"{receipt['os_version']} with {receipt['mem_bytes']/2**30:g} GiB RAM. "
            "Every response matched its target, prompt length and accepted byte-token count. "
-           "Cues is a 1.5 MB locally trained memorization fixture. Its weights fit in memory.","",
+           f"Cues is a {size} locally trained memorization fixture{precision}. Its weights fit in memory.","",
            "The CSV files include every concurrency, pooled p95 to first text, raw trial ranges, "
            "the selected settings and physical read counters. Rates divide completed requests by "
            "total elapsed time. Latencies use nearest rank on all requests in the cell. "
@@ -169,7 +175,7 @@ def markdown(cells,receipt):
            "Unrelated reads can overwhelm these short trials. The process byte counter and logical "
            "expert fetches answer separate questions. A dash means unavailable or inapplicable.",""]
     if receipt.get("range_tuning"):
-        lines.extend(["Each offload arm used four 48 KiB expert slots. Calibration chose settings for "
+        lines.extend([f"Each offload arm used four {model.stride/1024:g} KiB expert slots. Calibration chose settings for "
                       "each scope separately on eight other prompts at one and eight agents. "
                       "The benchmark fixes each winner for all 16 concurrency levels. "
                       "See [the tuning records](tuning.jsonl) and [the protocol](../../docs/benchmark.md).","",
@@ -250,7 +256,7 @@ def files(path,tuning=None,partial=False,also=None):
         cal,training=check_run(tuning,calibration=True)
         for field in ("model","workload","cpu","system","os_version","mem_bytes","device",
                       "binaries","uncached","harness","wire","sampling","ollama","range_tuning",
-                      "reserve_gib","min_free_percent"):
+                      "reserve_gib","min_free_percent","converter"):
             require(receipt.get(field)==cal.get(field),f"calibration differs on {field}")
         scores=defaultdict(list)
         for r in training:

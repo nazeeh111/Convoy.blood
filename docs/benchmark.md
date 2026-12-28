@@ -87,6 +87,22 @@ The first attempt to calibrate stopped on the ninth case when the reader rejecte
 
 The llama.cpp HTTP baseline can send an [event-stream comment](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation) while it waits. The harness counts all elapsed time and ignores those comments when looking for generated text. Truncation, wrong stop reasons, missing answers, duplicate terminal records and unexpected cached prompts still fail the trial. The [reader tests](../tests/benchmark.py) cover these cases.
 
+### Repeat on the same trained model with Q4_0 experts
+
+The smaller variant uses the existing Cues file and converts only the routed gate, up and down tensors to Q4_0. Each expert has 6,912 bytes of payload. The whole file is 511,616 bytes. The [converter](../bench/fixtures.py) checks the source and output digests, makes one temporary file and links it into an isolated local Ollama store. It cleans up when the command exits. The placeholder `generated/cues-Q4_0.gguf` in records identifies this regenerated artifact. No model file is checked in.
+
+```sh
+python3 bench/measure.py build/runs/q4/tuning.jsonl --experts-q4 --range-tuning \
+  --with-ollama --calibrate --repeats 2 --reserve-gib 40 --min-free-percent 16
+python3 bench/measure.py build/runs/q4/main.jsonl --experts-q4 --range-tuning \
+  --with-ollama --tuning build/runs/q4/tuning.jsonl --repeats 4 --reserve-gib 40 --min-free-percent 16
+python3 bench/report.py build/runs/q4/main.jsonl --tuning build/runs/q4/tuning.jsonl --out build/runs/q4
+python3 bench/sensitivity.py build/runs/q4
+python3 bench/chart.py build/runs/q4
+```
+
+These commands use the macOS memory check. Omit `--min-free-percent 16` elsewhere. The [quantized parity audit](../results/layout/quantized.json) gives this variant its own independent routing fingerprint. The 32 target answers happen to stay the same even though some expert choices change. Only compare backends within a single precision, using the same weight bytes and settings chosen on that variant's calibration partition.
+
 ## Cache sensitivity
 
 Use the following optional command on Darwin with the Cues model. It requests F_NOCACHE on each model descriptor. Both offload policies use two expert slots, no intentional wait and synchronous compute. These are matched settings, separate from the tuned run. The OS may still service requests from caches. This experiment neither flushes system caches nor attempts to force a cold device.
