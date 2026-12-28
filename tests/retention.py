@@ -13,30 +13,39 @@ sys.path.insert(0,str(ROOT/"bench"))
 from retention import frequency,COUNTS
 
 
-def literal(seq,size,keys,ranks):
+def literal(seq,size,keys,ranks,unit,mru):
     order=[]
     totals=[0]*keys
-    reads=0
+    reads=clipped=erased=0
     for i,(key,m) in enumerate(seq,1):
         if key in order:
             order.remove(key)
         else:
             reads+=1
             if len(order)==size:
-                order.remove(min(order,key=totals.__getitem__))
+                candidates=order[::-1] if mru else order
+                order.remove(min(candidates,key=totals.__getitem__))
         order.append(key)
-        totals[key]=min(totals[key]+(m if ranks else 1),255)
+        totals[key]+=unit*(m if ranks else 1)
+        if totals[key]>255:
+            clipped+=1
+            totals[key]=255
         if i%keys==0:
+            erased+=sum(n==1 for n in totals)
             totals=[n//2 for n in totals]
-        yield reads,list(order),list(totals)
+        yield (reads,list(order),list(totals)),dict(clipped=clipped,erased=erased)
 
 
-def compare(seq,size,keys,ranks):
-    reference=iter(literal(seq,size,keys,ranks))
+def compare(seq,size,keys,ranks,unit=1,mru=False):
+    reference=iter(literal(seq,size,keys,ranks,unit,mru))
+    expected=None
     def check(reads,resident,history):
-        assert next(reference)==(reads,sorted(resident,key=resident.get),list(history))
-    n=frequency(seq,size,keys,ranks=ranks,observe=check)
-    assert next(reference,None) is None
+        nonlocal expected
+        actual,expected=next(reference)
+        assert actual==(reads,sorted(resident,key=resident.get),list(history))
+    stats={}
+    n=frequency(seq,size,keys,ranks=ranks,observe=check,unit=unit,mru=mru,stats=stats)
+    assert next(reference,None) is None and stats==expected
     return n
 
 
@@ -46,13 +55,16 @@ def algorithms():
         for cap,ranks in itertools.product((1,2,3),(True,False)):
             compare(seq,cap,3,ranks)
             total+=1
+    scan=[(i%3,1) for i in range(18)]
+    assert compare(scan,2,3,False,0,False)==18
+    assert compare(scan,2,3,False,0,True)==10
     rng=random.Random(87018)
     for keys in (1,3,19,65):
         for _ in range(12):
             seq=[(rng.randrange(keys),rng.choice([1,2,16,256])) for _ in range(keys*9+2)]
             s=rng.randint(1,keys)
-            for ranks in (True,False):
-                compare(seq,s,keys,ranks)
+            for ranks,unit,mru in itertools.product((True,False),(0,1,16),(True,False)):
+                compare(seq,s,keys,ranks,unit,mru)
                 total+=1
     print(total,"counter traces checked at every access",flush=True)
 
@@ -79,10 +91,37 @@ def stored(file):
     print(len(seen),"retention rows checked against original LRU and offline wave bounds")
 
 
+def followup(path,original):
+    def key(r):return tuple(r[k] for k in ("model","agents","first","skew","slots"))
+    with (ROOT/"results/trace/waves.csv").open() as f:
+        floors={key(r):int(r["offline"]) for r in csv.DictReader(f)}
+    with original.open() as f:
+        baseline={key(r):r for r in csv.DictReader(f)}
+    observed=set()
+    ages={}
+    with path.open() as f:
+        for r in csv.DictReader(f):
+            i=key(r)
+            assert i not in observed
+            observed.add(i)
+            old=baseline[i]
+            assert all(r[k]==old[k] for k in ("union","lru","tokens","demand"))
+            assert all(floors[i]<=int(r[k])<=int(r["union"])
+                       for k in ("mru","reverse","precise","both"))
+            counts=tuple(int(r[k]) for k in ("clipped","erased","clipped16","erased16"))
+            assert all(0<=v<=int(r["union"]) for v in counts)
+            assert ages.setdefault(i[:-1],counts)==counts
+    assert observed==set(baseline)
+    print(len(observed),"aging controls, shared inputs and per-trace clipping counts checked")
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--algorithms-only",action="store_true")
     p.add_argument("--path",type=Path,default=ROOT/"results/trace/retention.csv")
+    p.add_argument("--diagnostic",type=Path,default=ROOT/"results/trace/aging.csv")
     args=p.parse_args()
     algorithms()
-    if not args.algorithms_only:stored(args.path)
+    if not args.algorithms_only:
+        stored(args.path)
+        followup(args.diagnostic,args.path)

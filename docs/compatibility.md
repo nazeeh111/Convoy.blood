@@ -36,10 +36,24 @@ Use `make go-clients` with Go 1.26.11 and the upstream source from `make ollama`
 | Ollama Go API v0.40.22 | Yes | Yes | Both endpoints | 400, 404 | Go HTTP transport with inherited sockets |
 | Ollama CLI | Untested | Untested | Untested | Untested | No CLI claim |
 
-Both client suites call `ps()` and check the model and VRAM fields. [Python](../results/preflight/python.json) and [JavaScript](../results/preflight/javascript.json) records include those calls with four-key reads and tensor planes enabled.
+The Python and JavaScript suites call `ps()` and check the model and VRAM fields. [Python](../results/preflight/python.json) and [JavaScript](../results/preflight/javascript.json) records include those calls with four-key reads and tensor planes enabled.
 
 The [conversation test](../tests/conversations.py) uses new inputs beyond the 32 training cues. A stock llama.cpp callback checks every generated token ID and ordered routed rank for 16 raw prompts. A separate single-lane memory-mapped run evaluates hand-rendered ChatML. The test then assigns 16 different system, user, assistant and user histories to concurrent clients. It rotates the assignments for the next round on the same connections and compares both reply modes. The [record](../results/paired/conversations.json) measures isolation and equivalence. The content of these untrained answers has no quality score.
 
+
+## Active requests and disconnections
+
+The [live overload test](../tests/churn.py) starts 16 distinct long prompts before checking a seventeenth request. It closes half the connections, starts eight replacements, then closes the other original connections. The remaining slots accept another eight prompts. A second round rotates all 16 short prompts and swaps endpoints on every reused connection. The [recorded HTTP runs](../results/sharing/churn.json) show 16 active requests both before overload and during the first refill. Each policy recorded 16 cancellations, one 503 for the overload, 32 exact answers and no failures. All cancellations in this test occur during prefill. An abrupt disconnect after a final response is queued may not be observable by the scheduler.
+
+Use `GET /metrics` to inspect the following counts without exposing prompt or token content.
+
+| Fields | Meaning |
+| --- | --- |
+| `admitted`, `active_requests`, `peak_active_requests` | Started inference requests, those still running and their high-water mark. A load probe or rejected request never starts a graph. Active equals admitted minus completed, cancelled and failed requests. |
+| `parked_requests`, `pending_ranks` | Requests with outstanding expert work registered on the Blood scheduler and the total number of such ranks. Prefill can contribute several tokens per request. |
+| `max_lanes_on_miss`, `max_decoders_on_miss` | Largest distinct request count and largest decode-only request count on any one freshly fetched expert. The maxima need not come from the same load. Cache hits do not count. |
+
+An owner turn can involve several dispatches and variable I/O. The maximum gap is a bound in owner turns, independent of the per-request wall-clock deadline. Run `python3 tests/churn.py` against a build and the recorded Cues model. For an offline check use `python3 tests/churn.py --check results/sharing/churn.json`.
 
 ## Endpoints
 

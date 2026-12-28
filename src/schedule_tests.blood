@@ -81,6 +81,23 @@ test "a prefill-owned miss serving two decoders enters both decode counts once" 
     assert b.decode_misses == 1
     assert b.decode_shared_reads == 1
     assert b.same_read == 2
+    assert b.max_lanes_on_miss == 3 && b.max_decoders_on_miss == 2
+    record(mut b, Work { lanes: 7, decoding: 5 }, false)
+    assert b.max_lanes_on_miss == 3 && b.max_decoders_on_miss == 2
+}
+
+test "active counts exclude warm probes and all terminal requests" {
+    let m = Metrics { mode: "convoy", started_ns: 0 }
+    assert active_count(m) == 0
+    admit(mut m)
+    admit(mut m)
+    m.rejected += 1
+    m.completed += 1
+    admit(mut m)
+    assert m.admitted == 3 && m.peak_active_requests == 2
+    m.failures += 1
+    m.cancelled += 1
+    assert active_count(m) == 0 && m.peak_active_requests == 2
 }
 
 test "the byte budget bounds full groups before allocating a cache" {

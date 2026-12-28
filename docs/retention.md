@@ -25,3 +25,13 @@ One confound is rounding. Halving a counter set to one immediately erases its hi
 This is exploratory and uses the same inputs. Preserve the first report. Change the dispatch increment from 1 to 16 within the same byte and count every saturation. Independently flip the recency tie-break from least to most recent. Run both changes, each alone and the combination, and add a plain most-recently-used control with no counters. A tie on counter value is resolved only among installed entries. Every free slot comes first. Each miss still admits its demanded key. All other rules remain fixed.
 
 The new primary candidate combines a 16-unit increment and most-recent tie-break. Apply the same 5% threshold in all four cells before considering a live trial. The individual changes isolate mechanisms. They cannot replace a failing primary candidate. With no clipping, the 16-unit counter retains four extra binary digits after aging. Where clipping occurs it changes the dynamic range as well.
+
+### What changed
+
+The [diagnostic replay](../results/trace/AGING.md) also passes two primary cells. For aligned OLMoE with 16 requests, the larger increment reduces erasures from 12,103 to 352 without clipping once. It still gives zero hits with the LRU tie-break. For aligned Granite with 12 requests, erasures drop from 2,557 to 37 with the same outcome. Rounding alone cannot explain the absence of hits.
+
+Reversing the tie-break with the original increment saves 5.33% and 8.07% on those two aligned traces. Plain MRU saves 6.28% and 7.55%. Combining reversed ties with the larger increment saves only 0.17% and 0.70%. The interactions are large, and the additional precision actually hurts the primary policy on both aligned traces. The combined policy also loses 3.45% against LRU at four skewed OLMoE requests with eight slots.
+
+Both planned candidates failed. The other variants remain diagnostic controls. A future test of reversed ties needs disjoint positions or prompts and a scheduler that lets actual arrivals and grouped reads change the sequence of demands. No change to the serving policy follows from these experiments.
+
+Run `python3 bench/retention.py` and `python3 bench/retention_report.py` from the repository root. Repeat both commands with `--diagnostic` for the follow-up. Each replay needs NumPy and the pinned trace downloads. The [offline tests](../tests/retention.py) check all 852 original and diagnostic rows against the earlier LRU counts and their offline lower bounds. They also compare every cache transition, counter and clipping event against a separate implementation on small inputs.

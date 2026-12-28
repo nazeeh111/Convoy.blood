@@ -22,6 +22,8 @@ pub struct Board {
     pub max_wait_ns: u64 = 0
     pub visits: u64 = 0
     pub same_read: u64 = 0
+    pub max_lanes_on_miss: u64 = 0
+    pub max_decoders_on_miss: u64 = 0
     pub together: u64 = 0
     pub decode_together: u64 = 0
     pub decode_shared_reads: u64 = 0
@@ -252,6 +254,8 @@ priv fn record(mut b: Board, w: Work, missed: bool) {
     b.decode_jobs += w.decoding
     if w.decoding > 1 { b.decode_together += w.decoding - 1 }
     if missed {
+        b.max_lanes_on_miss = std.num.max(b.max_lanes_on_miss, w.lanes)
+        b.max_decoders_on_miss = std.num.max(b.max_decoders_on_miss, w.decoding)
         b.same_read += w.lanes - 1
         if w.decoding > 0 { b.decode_misses += 1 }
         if w.decoding > 1 { b.decode_shared_reads += 1 }

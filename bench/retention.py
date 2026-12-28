@@ -13,7 +13,7 @@ from replay import lru,selections
 COUNTS=(1,4,8,12,16)
 
 
-def frequency(accesses,capacity,keys,*,ranks=False,observe=None):
+def frequency(accesses,capacity,keys,*,ranks=False,observe=None,unit=1,mru=False,stats=None):
     """Always admit. Count past dispatches for evicted keys as well.
 
     The heap may contain stale recency stamps. Its size stays bounded by
@@ -21,6 +21,9 @@ def frequency(accesses,capacity,keys,*,ranks=False,observe=None):
     its existing slot table on misses.
     """
     if not 0<capacity<=keys:raise ValueError("invalid capacity")
+    if unit not in (0,1,16):raise ValueError("invalid increment")
+    direction=-1 if mru else 1
+    clipped=erased=0
     history=bytearray(keys)
     resident={}
     heap=[]
@@ -32,24 +35,41 @@ def frequency(accesses,capacity,keys,*,ranks=False,observe=None):
             if len(resident)==capacity:
                 while True:
                     _,stamp,old=heapq.heappop(heap)
-                    if resident.get(old)==stamp:
+                    if resident.get(old)==direction*stamp:
                         del resident[old]
                         break
         resident[key]=tick
-        history[key]=min(255,history[key]+(multiplicity if ranks else 1))
+        score=history[key]+unit*(multiplicity if ranks else 1)
+        clipped+=int(score>255)
+        history[key]=min(255,score)
         halve=tick%keys==0
         if halve:
+            erased+=history.count(1)
             history=bytearray(x>>1 for x in history)
         if halve or len(heap)>=capacity*2:
-            heap=[(history[k],t,k) for k,t in resident.items()]
+            heap=[(history[k],direction*t,k) for k,t in resident.items()]
             heapq.heapify(heap)
         else:
-            heapq.heappush(heap,(history[key],tick,key))
+            heapq.heappush(heap,(history[key],direction*tick,key))
         if observe is not None:observe(reads,resident,history)
+    if stats is not None:stats.update(clipped=clipped,erased=erased)
     return reads
 
 
-def trial(name,experts,layers,streams):
+def diagnostic(accesses,slots,keys):
+    # No policy changes the sequence of touches. Clipping and erasure
+    # therefore depend only on the increment, regardless of tie order.
+    a,b={},{}
+    plain=frequency(accesses,slots,keys,mru=True,unit=0)
+    reverse=frequency(accesses,slots,keys,mru=True,stats=a)
+    precise=frequency(accesses,slots,keys,unit=16,stats=b)
+    both=frequency(accesses,slots,keys,mru=True,unit=16)
+    return dict(mru=plain,reverse=reverse,precise=precise,both=both,
+                clipped=a["clipped"],erased=a["erased"],
+                clipped16=b["clipped"],erased16=b["erased"])
+
+
+def trial(name,experts,layers,streams,*,followup=False):
     steps=min(32,min(map(len,streams.values()))-4)
     if steps<1:raise ValueError("insufficient generated suffix")
     seq=[]
@@ -76,18 +96,20 @@ def trial(name,experts,layers,streams):
                 if demand!=n*steps*layers*8:raise ValueError("lost selection")
                 for slots in (8,64,keys//4):
                     baseline=lru(waves,slots,True)
-                    dispatch=frequency(accesses,slots,keys)
-                    ranks=frequency(accesses,slots,keys,ranks=True)
+                    if followup:
+                        data=diagnostic(accesses,slots,keys)
+                    else:
+                        data=dict(dispatch=frequency(accesses,slots,keys),
+                                  ranks=frequency(accesses,slots,keys,ranks=True))
                     yield dict(model=name,agents=n,first=first,skew=skew,tokens=n*steps,
-                               slots=slots,demand=demand,union=len(accesses),lru=baseline,
-                               dispatch=dispatch,ranks=ranks)
+                               slots=slots,demand=demand,union=len(accesses),lru=baseline,**data)
 
 
-def run(cache):
+def run(cache,followup=False):
     buf=io.StringIO()
     writer=None
     for source in selections(cache):
-        for row in trial(*source):
+        for row in trial(*source,followup=followup):
             if writer is None:
                 writer=csv.DictWriter(buf,list(row),lineterminator="\n")
                 writer.writeheader()
@@ -100,9 +122,12 @@ def run(cache):
 if __name__=="__main__":
     ap=argparse.ArgumentParser()
     ap.add_argument("--cache",type=Path,default=Path(".local/traces"))
-    ap.add_argument("--out",type=Path,default=Path("results/trace/retention.csv"))
+    ap.add_argument("--diagnostic",action="store_true")
+    ap.add_argument("--out",type=Path)
     a=ap.parse_args()
-    data=run(a.cache)
+    if a.out is None:
+        a.out=Path("results/trace")/("aging.csv" if a.diagnostic else "retention.csv")
+    data=run(a.cache,a.diagnostic)
     if a.out.exists():
         if a.out.read_text()!=data:raise ValueError("counts differ, choose a fresh output")
     else:

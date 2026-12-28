@@ -36,6 +36,13 @@ pub struct Metrics {
     pub started_ns: u64
     pub elapsed_ns: u64 = 0
     pub accepted_tokens: u64 = 0
+    pub admitted: u64 = 0
+    pub active_requests: u64 = 0
+    pub peak_active_requests: u64 = 0
+    pub parked_requests: u64 = 0
+    pub pending_ranks: u64 = 0
+    pub max_lanes_on_miss: u64 = 0
+    pub max_decoders_on_miss: u64 = 0
     pub completed: u64 = 0
     pub failures: u64 = 0
     pub cancelled: u64 = 0
@@ -75,8 +82,27 @@ pub struct Metrics {
     pub max_first_dispatch_ns: u64 = 0
 }
 
+// Only a successfully started graph counts as an admission. Catalog
+// requests, warm probes and rejections never consume a decoder lane.
+priv fn active_count(m: Metrics) -> u64 {
+    m.admitted - m.completed - m.cancelled - m.failures
+}
+
+priv fn admit(mut m: Metrics) {
+    m.admitted += 1
+    m.peak_active_requests = std.num.max(m.peak_active_requests, active_count(m))
+}
+
 priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str needs { Host } {
     let report = m.clone()
+    report.active_requests = active_count(m)
+    for row in b.rows {
+        if row.left == 0 { continue }
+        report.parked_requests += 1
+        report.pending_ranks += row.left
+    }
+    report.max_lanes_on_miss = b.max_lanes_on_miss
+    report.max_decoders_on_miss = b.max_decoders_on_miss
     report.elapsed_ns = Host.now() - m.started_ns
     report.peak_rss_bytes = Host.peak()
     let device = Host.device(0)

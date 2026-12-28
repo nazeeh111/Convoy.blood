@@ -92,7 +92,7 @@ curl -N http://127.0.0.1:11435/api/generate \
   -d '{"model":"convoy","prompt":"The capital of France is","raw":true,"stream":true,"options":{"temperature":0,"num_predict":12}}'
 ```
 
-The default port leaves a separate Ollama installation alone. Point an unmodified Ollama SDK at that origin. Use `GET /api/ps` for the loaded model and `GET /metrics` for counters. Read the [compatibility matrix](docs/compatibility.md) before relying on optional fields. This build serves text with greedy decoding and one local model.
+The default port leaves a separate Ollama installation alone. Point an unmodified Ollama SDK at that origin. Use `GET /api/ps` for the loaded model and `GET /metrics` for request counts, pending work and the largest number of decoders that used one fresh read. The [disconnect and recovery test](docs/compatibility.md#active-requests-and-disconnections) checks a full 16-lane server during two waves of cancellations. Read the [compatibility matrix](docs/compatibility.md) before relying on optional fields. This build serves text with greedy decoding and one local model.
 
 ### Small reproducible example
 

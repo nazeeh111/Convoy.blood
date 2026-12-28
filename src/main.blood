@@ -70,7 +70,10 @@ priv fn intake(mut sessions: Vec<Session>, mut metrics: Metrics, mut input: Vec<
             begin(id, lane, meta[2], move req)?
         }
         match move start {
-            .Ok(s) => sessions[lane] = move s
+            .Ok(s) => {
+                if s.id != 0 { admit(mut metrics) }
+                sessions[lane] = move s
+            }
             .Err(e) => {
                 metrics.rejected += 1
                 error(id, e.status, e.reason)
