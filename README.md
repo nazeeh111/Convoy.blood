@@ -2,7 +2,7 @@
 
 **One expert read can advance several unrelated conversations.** Convoy is an experimental local inference server for sparse GGUF models whose expert weights exceed RAM. A Blood scheduler collects real router decisions, fetches only selected experts and computes every matching request’s pending work while those weights are resident.
 
-[Run the server](#run-the-server) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
+[Run the server](#run-the-server) · [Verify offline](#verify-the-results-offline) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
 
 ## One load in the running engine
 
@@ -12,7 +12,7 @@ In this [16-lane audit](docs/sharing.md), **189 of 190 fresh expert loads shared
 
 ## Consecutive expert reads
 
-Convoy can now finish pending work on a cache entry before eviction and read consecutive selected experts together. Use `--read-span 4` with at least four slots. It reads from the original GGUF and never fills gaps with unselected experts. One expert is still the default.
+Convoy can finish pending work on a cache entry before eviction and read consecutive selected experts together. Use `--read-span 4` with at least four slots. It reads from the original GGUF and never fills gaps with unselected experts. One expert is still the default.
 
 In a separate four-slot study with file caching discouraged on Apple M4, grouping up to four experts improved the HTTP task rate by a median **60.6%** against the original same-key sharing policy at 8–16 agents. It cut positional read calls per token by 65.9%, process disk bytes per token by 19.6% and p95 by 40.7%. It won 34 of 36 paired HTTP trials in that range. These comparisons use Cues. They measure the effect of the scheduling and loader changes within Convoy.
 
@@ -28,7 +28,7 @@ Add `--cache-layout planes` to put adjacent tensor slices together in the same m
 
 ## What the runs show
 
-**Convoy reduced model reads and still lost to tuned Ollama and llama.cpp.** In the four-slot CPU study, it beat interleaved offloading on HTTP throughput at 11 of 16 concurrency levels. Its engine won at only two. The upstream servers won at every concurrency. All 10,752 timed responses matched their targets. These tests use Cues, a 1.5 MB memorization model that fits in RAM.
+**Convoy fetched fewer expert groups than interleaving and still lost to tuned Ollama and llama.cpp.** In the four-slot CPU study, it beat interleaved offloading on HTTP throughput at 11 of 16 concurrency levels. Its engine won at only two. The upstream servers won at every concurrency. All 10,752 timed responses matched their targets. These tests use Cues, a 1.5 MB memorization model that fits in RAM.
 
 | 16 agents on Apple M4, 32 GiB | Tasks/h | p95 completion | Peak RSS | SSD reads/token |
 | --- | ---: | ---: | ---: | ---: |
@@ -104,23 +104,17 @@ make test
 
 The smoke test should return `Paris` for `France:`. The recorded artifact digest is in [the parity report](results/parity.json). Numerically different training environments may produce different bytes. Performance scripts require the pinned example digest.
 
-### Inspect without a model
+## Verify the results offline
+
+Use Python 3.11+ from a clean checkout. No compiler, model, SDK, trace download or third-party Python package is needed.
 
 ```sh
-python3 tests/replay.py
-python3 tests/lookahead.py
-python3 tests/evidence.py
-python3 tests/extents.py
-python3 tests/draft_replay.py
-python3 tests/range_results.py
-python3 tests/layout_results.py
-python3 tests/order_results.py
-python3 tests/control_results.py
-python3 tests/graph_evidence.py
-make replay
+make evidence
 ```
 
-The tests check the recorded counts and brute-force the offline bound with the Python standard library. The replay requires NumPy and fetches pinned, hash-checked OLMoE and Granite traces. It also estimates the cost of grouping target positions and [bounds missing draft routes](docs/draft-bounds.md). On the twelve-lane Granite sample, six correct proposals still required one extra file range. [Replay design and literature](docs/research.md) explain the denominators and why alignment matters.
+Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks 77,952 recorded responses from 3,248 timed trials and another 3,488 calibration responses. These are repeated observations on a small fixture. They are not distinct real-world tasks. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
+
+To **rerun** the route experiments, install NumPy and run `make replay`. It fetches two pinned, hash-checked trace files. The replay estimates how alignment affects reuse and [bounds missing draft routes](docs/draft-bounds.md). On the twelve-lane Granite sample, six correct proposals still required one extra file range. [Research and methods](docs/research.md) explain the assumptions.
 
 ## How it works
 

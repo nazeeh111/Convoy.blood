@@ -5,6 +5,14 @@ Start from the [build instructions](../README.md#run-the-server). The recorded c
 ## Run without model weights
 
 ```sh
+make evidence
+```
+
+Alternatively run `python3 -B -E -S tests/offline.py`. The checker uses only Python 3.11+ and the tracked files. It rebuilds the reports in memory, verifies published controls and route data, checks the recorded SDK replies and exercises failure handling on temporary scratch files. It counts all timing observations once by their source trial file, excluding calibration, parity and capacity from the timed total. The checker does not rerun inference or the full trace acquisition. Rebuilding a report from raw data cannot certify the original hardware counters.
+
+For individual components use these commands.
+
+```sh
 python3 tests/replay.py
 python3 tests/storage.py
 python3 tests/capacity.py
