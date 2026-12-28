@@ -16,6 +16,7 @@ RESULTS=ROOT/"results"
 CUES=ROOT/"examples/cues.json"
 TARGETS=json.loads(CUES.read_bytes())
 MODEL="4ca9db950fa8fbfeb421a987d7f1bb1fee15558f7e375c7c6f60116a24c86c22"
+Q4="9c699c37195d28cf7f241a29c7ff75065a66a46f4b77f9e38e0efa2a2e5c007d"
 ARMS={"engine":{"convoy","interleaved","llama-batch"},
       "server":{"convoy","interleaved","llama-server","ollama"}}
 
@@ -27,7 +28,9 @@ def same(raw,number):
 
 def read(folder,stem):
     manifest=json.loads((folder/(stem+".manifest.json")).read_text())
-    assert manifest["model"]==MODEL
+    quantized=folder.name=="q4"
+    stride=6912 if quantized else 49152
+    assert manifest["model"]==(Q4 if quantized else MODEL)
     assert manifest["workload"]==hashlib.sha256(CUES.read_bytes()).hexdigest()
     assert manifest["mem_bytes"]==32*2**30 and manifest["cpu"]=="arm64"
     rows=[json.loads(row) for row in (folder/(stem+".jsonl")).read_text().splitlines()]
@@ -54,7 +57,7 @@ def read(folder,stem):
         same(r["tasks_per_hour"],len(expected)*3.6e12/r["stats"]["elapsed_ns"])
         if r["mode"] in {"convoy","interleaved"}:
             st=r["stats"]
-            assert st["cache_bytes"]==slots*49152
+            assert st["cache_bytes"]==slots*stride
             if expanded:
                 argv=r["cmd"]
                 assert argv[argv.index("--slots")+1]=="4"
@@ -68,7 +71,7 @@ def read(folder,stem):
                 assert 0<st["max_dispatches_per_turn"]<=2*width
                 assert st["read_batches"]+st["merged_fetches"]==st["fetches"]
                 assert 3*st["read_batches"]<=st["pread_calls"]<=st["io_segments"]
-            assert st["fetches"]*49152==st["expert_bytes"]
+            assert st["fetches"]*stride==st["expert_bytes"]
             assert st["max_turn_gap"]<=r["agents"]
             assert 0<=st["decode_shared_reads"]<=st["decode_misses"]<=st["fetches"]
             if r["mode"]=="interleaved" or r["agents"]==1:
@@ -117,11 +120,42 @@ def check(scope,folder,rows,arms,repeats):
     assert not expected
 
 
+def sensitivity(folder,rows):
+    data={(r["scope"],r["mode"],r["agents"],r["repeat"]):r for r in rows}
+    expected={(s,m,n) for s,arms in ARMS.items() for m in arms-{"convoy"} for n in range(1,17)}
+    repeats=sorted({r["repeat"] for r in rows})
+    with (folder/"sensitivity.csv").open() as f:
+        for cell in csv.DictReader(f):
+            s,m,n=cell["scope"],cell["control"],int(cell["agents"])
+            expected.remove((s,m,n))
+            wins=sum(data[s,"convoy",n,i]["stats"]["elapsed_ns"]<data[s,m,n,i]["stats"]["elapsed_ns"]
+                     for i in repeats)
+            assert int(cell["trials"])==len(repeats) and int(cell["faster_pairs"])==wins
+            def measure(mode,skip):
+                keep=[data[s,mode,n,i] for i in repeats if i!=skip]
+                latency=sorted(t["elapsed_ns"] for row in keep for t in row["samples"])
+                # Each repeat has 24 requests. Rounding up to rank 95% is
+                # equivalent to discarding the slowest floor(N/20) requests.
+                return sum(r["stats"]["elapsed_ns"] for r in keep),latency[-1-len(latency)//20]
+            rates,tails=[],[]
+            for skip in [None,*repeats]:
+                x,t=measure("convoy",skip)
+                y,u=measure(m,skip)
+                rates.append(y/x-1)
+                tails.append(t/u-1)
+            same(cell["task_rate_change"],rates[0])
+            same(cell["p95_change"],tails[0])
+            for name,values in (("rate",rates[1:]),("p95",tails[1:])):
+                same(cell["min_"+name+"_change_without_one"],min(values))
+                same(cell["max_"+name+"_change_without_one"],max(values))
+    assert not expected
+
+
 def suite(name):
     folder=RESULTS/name
     meta,rows=read(folder,"main")
     controls=name=="uncached"
-    expanded=name=="guarded"
+    expanded=name in ("guarded","q4")
     assert meta.get("range_tuning",False)==expanded
     repeats=4 if expanded else 2
     assert meta["uncached"]==controls
@@ -157,6 +191,7 @@ def suite(name):
         assert order.setdefault(key,r["order"])==r["order"]
     for scope,modes in ARMS.items():
         check(scope,folder,rows,modes if not controls else {"convoy","interleaved"},repeats)
+    if expanded or name=="paired":sensitivity(folder,rows)
     print(name,len(rows),"verified runs,",sum(len(r["samples"]) for r in rows),"completed tasks")
 
 

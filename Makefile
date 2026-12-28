@@ -56,6 +56,7 @@ test: check example
 	$(PYTHON) tests/storage.py
 	$(PYTHON) tests/capacity.py
 	$(PYTHON) tests/evidence.py
+	$(PYTHON) bench/sensitivity.py results/paired --check
 	$(PYTHON) tests/benchmark.py
 	$(PYTHON) tests/sweep_replay.py
 	$(PYTHON) tests/sharing.py --check results/sharing/reads.json
@@ -106,6 +107,7 @@ compare: example
 	$(PYTHON) bench/measure.py build/runs/guarded/main.jsonl --with-ollama --range-tuning --tuning build/runs/guarded/tuning.jsonl --repeats 4 $(BENCH_GUARD)
 	$(PYTHON) bench/report.py build/runs/guarded/main.jsonl --tuning build/runs/guarded/tuning.jsonl --out build/runs/guarded
 	$(PYTHON) bench/chart.py build/runs/guarded
+	$(PYTHON) bench/sensitivity.py build/runs/guarded
 
 verify-ranges: example
 	$(CXX) -std=c++17 -O1 -Wall -Wextra -Werror tests/range_io.cpp -o build/range-test

@@ -9,6 +9,7 @@ python3 tests/replay.py
 python3 tests/storage.py
 python3 tests/capacity.py
 python3 tests/evidence.py
+python3 bench/sensitivity.py results/paired --check
 python3 bench/report.py results/paired/main.jsonl --tuning results/paired/tuning.jsonl --out results/paired --check
 python3 bench/chart.py results/paired
 python3 bench/report.py results/cues/main.jsonl --partial \
@@ -65,6 +66,12 @@ The [16-lane engine result in the earlier sweep](../results/cues/REPORT.md) was 
 * **Memory** for a single process uses the peak reported by the OS. For Ollama the harness samples the server and its one persistent runner together, targeting 5 ms spacing. The number of samples is recorded. Scheduling delays can make sampling much coarser. RSS may double-count shared mappings. On Linux process sampling uses each process's VmHWM. Neither method includes the OS page cache in its entirety.
 
 Rates use total completed tasks divided by total timed seconds, multiplied by 3,600. Percentiles use nearest rank over all requests in the reported cell. Trial minima and maxima reveal instability. Short repetitions on a shared host do not establish significance.
+
+### Check sensitivity to a single run
+
+The [matched-repeat analysis](../results/paired/SENSITIVITY.md) gives each control a comparison at all 16 levels. Omit the same one repeat from both arms in turn. Recompute rates from elapsed times and percentiles from individual tasks each time. If the comparison ever reverses or ties, treat the direction as sensitive. The original two-slot server result against interleaving was sensitive at seven of the 16 levels. Against the llama.cpp server, Convoy lost in every full and reduced cell. Every headline table retains all measurements.
+
+Use `python3 bench/sensitivity.py DIRECTORY` after generating the full report. The CSV records the smallest and largest remaining percentage changes for both rate and latency as signed fractions. A positive rate change favors Convoy and a positive p95 change favors the control.
 
 ## Four-slot comparison with consecutive reads
 
