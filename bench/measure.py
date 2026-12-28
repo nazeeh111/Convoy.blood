@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import shutil
 import statistics
 import subprocess
@@ -69,12 +70,29 @@ class Counters:
                 "device_ops":delta(a[1],b[1])}
 
 
+def guard(folder,gib,percent):
+    """Pause only before a new measurement, after fsync of the last row."""
+    if shutil.disk_usage(folder).free<gib*2**30:
+        raise SystemExit("Paused at a trial boundary to preserve free storage")
+    if percent:
+        data=subprocess.check_output(["/usr/bin/memory_pressure","-Q"],text=True)
+        available=re.search(r"free percentage:\s*(\d+)%",data)
+        if not available or int(available[1])<percent:
+            raise SystemExit("Paused at a trial boundary to preserve free memory")
+
+
 def settings(mode, key):
     if mode=="ollama": return {"threads":int(key)}
     if mode in ("llama-batch","llama-server"):
         return {"threads":int(key.split("-")[0]),"unified":key.endswith("-unified"),"batch":128}
-    return {"threads":1,"batch":16,"slots":int(key.split("-")[0]),
-            "window":int(key.split("-")[1]),"sync":key.endswith("-sync")}
+    parts=key.split("-")
+    if len(parts) not in (3,4) or parts[2] not in ("sync","pipe"):
+        raise ValueError("invalid offload setting")
+    policy=parts[3] if len(parts)==4 else ""
+    if policy and (mode!="convoy" or policy not in ("drain","span","planes")):
+        raise ValueError("unknown or incompatible read policy")
+    return {"threads":1,"batch":16,"slots":int(parts[0]),
+            "window":int(parts[1]),"sync":parts[2]=="sync","policy":policy}
 
 
 def args_for(mode,n,params,model,uncached):
@@ -90,6 +108,9 @@ def args_for(mode,n,params,model,uncached):
           "--batch",params["batch"],"--threads",params["threads"],"--slots",params["slots"],
           "--window-us",params["window"],"--timeout-ms",300000]
     if params["sync"]: argv.append("--sync")
+    if params["policy"]=="drain": argv.append("--drain-victims")
+    if params["policy"] in ("span","planes"): argv.extend(["--read-span",4])
+    if params["policy"]=="planes": argv.extend(["--cache-layout","planes"])
     if uncached and mode!="llama": argv.append("--uncached")
     return argv
 
@@ -154,8 +175,11 @@ def stream(c,cue,kind):
     for line in r:
         if not line.strip(): continue
         if native:
-            if not line.startswith(b"data: "): raise ValueError(line)
-            line=line[6:]
+            # The pinned server emits SSE comment heartbeats during a wait.
+            # These contribute to elapsed time and never count as first text.
+            if line.startswith(b":"): continue
+            if not line.startswith(b"data:"): raise ValueError(line)
+            line=line[5:]
         data=json.loads(line)
         if final is not None or "error" in data: raise ValueError(data)
         piece=data["content" if native else "response"]
@@ -268,6 +292,21 @@ def calibrated(path):
     return {k:v[1] for k,v in choices.items()}
 
 
+def candidates(mode,range_tuning):
+    if mode=="ollama":
+        return ["1","2","4"]
+    if mode.startswith("llama"):
+        return ["1-unified","2-unified","4-split","4-unified"]
+    slots=4 if range_tuning else 2
+    if mode=="interleaved":
+        return [f"{slots}-0-sync",f"{slots}-0-pipe"]
+    keys=[f"{slots}-{v}" for v in ("0-sync","100-sync","0-pipe")]
+    if range_tuning:
+        # Select on calibration inputs only. Always include the no-range arms.
+        keys += ["4-0-sync-drain"]+[f"{k}-{p}" for k in keys for p in ("span","planes")]
+    return keys
+
+
 def plan(a):
     if a.calibrate:
         choices={}
@@ -276,7 +315,10 @@ def plan(a):
     else:
         choices={}
     for rep in range(a.repeats):
-        for n in a.agents:
+        counts=list(a.agents)
+        if a.range_tuning:
+            random.Random(24491+rep).shuffle(counts)
+        for n in counts:
             todo=[]
             ids=list(range(24,32)) if a.calibrate else list(range(a.tasks))
             random.Random(4594+rep*31+n).shuffle(ids)
@@ -284,13 +326,7 @@ def plan(a):
             for scope in a.scopes:
                 for mode in variants(scope,a.with_ollama):
                     if a.modes and mode not in a.modes: continue
-                    if mode=="ollama":
-                        keys=["1","2","4"]
-                    elif mode.startswith("llama"):
-                        keys=["1-unified","2-unified","4-split","4-unified"]
-                    else:
-                        keys=["2-0-sync","2-100-sync","2-0-pipe"]
-                        if mode=="interleaved": keys.remove("2-100-sync")
+                    keys=candidates(mode,a.range_tuning)
                     if not a.calibrate: keys=[choices.get((scope,mode),keys[0])]
                     for key in keys:
                         todo.append((scope,mode,n,key,rep,ids))
@@ -311,17 +347,27 @@ def main():
     ap.add_argument("--agents",nargs="+",type=int,choices=range(1,17))
     ap.add_argument("--repeats",type=int,default=1)
     ap.add_argument("--uncached",action="store_true")
+    ap.add_argument("--range-tuning",action="store_true",help="four slots, including grouped IO candidates")
+    ap.add_argument("--reserve-gib",type=int,default=2)
+    ap.add_argument("--min-free-percent",type=int,default=0,choices=range(101))
     a=ap.parse_args()
     if a.modes and "ollama" in a.modes:a.with_ollama=True
     if a.uncached and (not a.modes or set(a.modes)-{"convoy","interleaved"}):
         ap.error("the uncached flag is only supported by --modes convoy interleaved")
     if not a.agents:a.agents=[1,8] if a.calibrate else list(range(1,17))
     if a.repeats<1:ap.error("positive repeats required")
+    if a.min_free_percent and sys.platform!="darwin":
+        ap.error("the optional memory guard requires Darwin memory_pressure")
+    if a.reserve_gib<1:ap.error("reserve at least one GiB")
+    if len(set(a.agents))!=len(a.agents):ap.error("duplicate concurrency")
+    if a.range_tuning and not (a.calibrate or a.tuning):
+        ap.error("--range-tuning requires --calibrate or --tuning")
     if a.calibrate and a.tuning:ap.error("calibration cannot consume its own results")
     if Path(a.model).stat().st_size!=1525408:ap.error("requires the 1.5 MB Cues model")
     inputs=digest(a.model)
     if inputs!=MODEL_SHA:ap.error("benchmark requires the pinned, locally trained Cues checkpoint")
     a.output.parent.mkdir(parents=True,exist_ok=True)
+    guard(a.output.parent,a.reserve_gib,a.min_free_percent)
     counters=Counters()
     cases=list(plan(a))
     if not cases: ap.error("empty measurement plan")
@@ -336,14 +382,17 @@ def main():
                   cpu=platform.machine(),system=platform.system(),os_version=platform.release(),
                   mem_bytes=os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES"),
                   device=os.getenv("CONVOY_DEVICE","disk0" if sys.platform=="darwin" else None),
-                  uncached=a.uncached,plan=[list(it) for it in cases],harness=digest(__file__),
+                  uncached=a.uncached,range_tuning=a.range_tuning,
+                  reserve_gib=a.reserve_gib,min_free_percent=a.min_free_percent,
+                  plan=[list(it) for it in cases],harness=digest(__file__),
                   wire=digest(Path(__file__).with_name("wire.py")),
                   sampling=digest(Path(__file__).with_name("sampling.py")),
                   ollama=digest(Path(__file__).with_name("ollama_fd.py")) if a.with_ollama else None)
     if a.tuning:
         prior=json.loads(a.tuning.with_suffix(".manifest.json").read_text())
         for key in ("model","workload","cpu","system","os_version","mem_bytes","device","binaries",
-                    "uncached","harness","wire","sampling","ollama"):
+                    "uncached","harness","wire","sampling","ollama","range_tuning",
+                    "reserve_gib","min_free_percent"):
             if manifest[key]!=prior.get(key): raise ValueError(f"tuning input changed: {key}")
         winners=calibrated(a.tuning)
         if any(winners.get((scope,mode))!=key for scope,mode,_,key,*_ in cases):
@@ -364,8 +413,7 @@ def main():
             done+=1
     with a.output.open("a") as f:
         for ix,(scope,mode,n,key,rep,ids) in enumerate(cases[done:],done+1):
-            if shutil.disk_usage(a.output.parent).free < 2<<30:
-                raise OSError("less than 2 GiB free, pausing before next trial")
+            guard(a.output.parent,a.reserve_gib,a.min_free_percent)
             params=settings(mode,key)
             cmd=args_for(mode,n,params,a.model,a.uncached)
             idle=counters.environment()

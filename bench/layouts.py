@@ -10,13 +10,10 @@ import os
 from pathlib import Path
 import platform
 import random
-import re
-import shutil
 import statistics
-import subprocess
 import sys
 
-from measure import Counters, MODEL_SHA, digest, engine, http, p95, result, verify
+from measure import Counters, MODEL_SHA, digest, engine, guard, http, p95, result, verify
 from ranges import MODEL, BASE, configuration
 
 LAYOUTS=("slots","planes")
@@ -34,16 +31,6 @@ def plan(agents):
                 reverse=(rep in (1,2)) ^ (n%2==0) ^ (scope=="server")
                 for layout in (LAYOUTS[::-1] if reverse else LAYOUTS):
                     yield scope,n,rep,layout,ids
-
-
-def guard(folder,gib,percent):
-    if shutil.disk_usage(folder).free<gib*2**30:
-        raise SystemExit("Paused at a trial boundary to preserve free storage")
-    if percent:
-        data=subprocess.check_output(["/usr/bin/memory_pressure","-Q"],text=True)
-        available=re.search(r"free percentage:\s*(\d+)%",data)
-        if not available or int(available[1])<percent:
-            raise SystemExit("Paused at a trial boundary to preserve free memory")
 
 
 def verify_row(row,case,uncached):

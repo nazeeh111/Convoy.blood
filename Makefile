@@ -15,7 +15,9 @@ export LD_LIBRARY_PATH := $(CURDIR)/build/lib:$(LD_LIBRARY_PATH)
 export DYLD_LIBRARY_PATH := $(CURDIR)/build/lib:$(DYLD_LIBRARY_PATH)
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench ranges verify-ranges
+BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
+
+.PHONY: all setup example native blood check test smoke listen replay baseline ollama clients js-clients audit bench compare ranges verify-ranges
 all: blood
 
 setup:
@@ -54,6 +56,8 @@ test: check example
 	$(PYTHON) tests/storage.py
 	$(PYTHON) tests/capacity.py
 	$(PYTHON) tests/evidence.py
+	$(PYTHON) tests/benchmark.py
+	$(PYTHON) tests/sweep_replay.py
 
 ifeq ($(MODEL),examples/cues.gguf)
 smoke: example
@@ -93,6 +97,12 @@ bench: example
 	$(PYTHON) bench/measure.py build/runs/main.jsonl --with-ollama --tuning build/runs/tuning.jsonl --repeats 2
 	$(PYTHON) bench/report.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --out build/runs
 	$(PYTHON) bench/chart.py build/runs
+
+compare: example
+	$(PYTHON) bench/measure.py build/runs/guarded/tuning.jsonl --with-ollama --range-tuning --calibrate --repeats 2 $(BENCH_GUARD)
+	$(PYTHON) bench/measure.py build/runs/guarded/main.jsonl --with-ollama --range-tuning --tuning build/runs/guarded/tuning.jsonl --repeats 4 $(BENCH_GUARD)
+	$(PYTHON) bench/report.py build/runs/guarded/main.jsonl --tuning build/runs/guarded/tuning.jsonl --out build/runs/guarded
+	$(PYTHON) bench/chart.py build/runs/guarded
 
 verify-ranges: example
 	$(CXX) -std=c++17 -O1 -Wall -Wextra -Werror tests/range_io.cpp -o build/range-test

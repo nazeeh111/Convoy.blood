@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 import statistics
 
-from measure import MODEL_SHA, digest, p95, verify, result
+from measure import MODEL_SHA, args_for, candidates, digest, p95, result, settings, verify
 
 FIELDS = ("scope", "mode", "agents", "tuning", "repeat", "order")
 BACKENDS = {
@@ -42,6 +42,11 @@ def check_run(path, *, calibration=False):
         require(orders.setdefault((n,rep), ids) == ids, "implementations ran different task orders")
         require(sorted(ids) == (list(range(24,32)) if calibration else list(range(len(ids)))),
                 "unexpected evaluation partition")
+        if receipt.get("range_tuning"):
+            require(key in candidates(mode,True),"unscheduled tuning candidate")
+            argv=args_for(mode,n,settings(mode,key),"examples/cues.gguf",receipt["uncached"])
+            if scope=="server" and mode in ("convoy","interleaved"):argv[1]="serve"
+            require(row["cmd"]==list(map(str,argv)), "wrong invocation")
         stats = row["stats"]
         samples = row["samples"]
         verify(ids,samples)
@@ -51,7 +56,18 @@ def check_run(path, *, calibration=False):
         if mode in ("convoy","interleaved"):
             require(stats["max_turn_gap"] <= n, "cyclic service bound exceeded")
             require(stats["dispatches"] == stats["hits"]+stats["fetches"], "inconsistent dispatches")
-            require(stats["pread_calls"] >= 3*stats["fetches"], "missing matrix reads")
+            batches=stats.get("read_batches",stats["fetches"])
+            require(stats["pread_calls"] >= 3*batches, "missing matrix reads")
+            if receipt.get("range_tuning"):
+                limit=4 if "--read-span" in row["cmd"] else 1
+                require(stats["cache_bytes"]==4*49152 and stats["expert_bytes"]==49152*stats["fetches"],
+                        "unexpected cache budget or payload")
+                require(stats["cache_bands"]==(3 if "--cache-layout" in row["cmd"] else 1),
+                        "unexpected cache layout")
+                require(0<stats["widest_read"]<=limit and stats["io_segments"]>=stats["pread_calls"] and
+                        stats["max_dispatches_per_turn"]<=2*limit and
+                        batches+stats["merged_fetches"]==stats["fetches"]<=limit*batches,
+                        "invalid grouping or scheduling counters")
             if mode == "interleaved" or n == 1:
                 require(stats["additional_lanes"] == 0, "unexpected shared work")
         if mode == "ollama":
@@ -152,10 +168,23 @@ def markdown(cells,receipt):
            "The 100 ms pre-run observations in the CSVs measure background traffic. "
            "Unrelated reads can overwhelm these short trials. The process byte counter and logical "
            "expert fetches answer separate questions. A dash means unavailable or inapplicable.",""]
+    if receipt.get("range_tuning"):
+        lines.extend(["Each offload arm used four 48 KiB expert slots. Calibration chose settings for "
+                      "each scope separately on eight other prompts at one and eight agents. "
+                      "The benchmark fixes each winner for all 16 concurrency levels. "
+                      "See [the tuning records](tuning.jsonl) and [the protocol](../../docs/benchmark.md).","",
+                      "| Scope | Implementation | Chosen setting |","| --- | --- | --- |"])
+        for scope,rows in cells.items():
+            for mode in BACKENDS[scope]:
+                chosen={r["tuning"] for r in rows if r["mode"]==mode}
+                if chosen:
+                    require(len(chosen)==1,"setting varies with concurrency")
+                    lines.append(f"| {scope} | {mode} | `{next(iter(chosen))}` |")
+        lines.append("")
     if receipt.get("uncached"):
+        detail="" if receipt.get("range_tuning") else "Both used two slots, zero intentional wait and synchronous execution. "
         lines.extend(["The two offload arms requested Darwin F_NOCACHE on the model descriptor. "
-                      "Both used two slots, zero intentional wait and synchronous execution. "
-                      "Process disk bytes are charged by the OS. Read operations remain device-wide.",""])
+                      +detail+"Process disk bytes are charged by the OS. Read operations remain device-wide.",""])
     for scope,rows in cells.items():
         if not rows:
             continue
@@ -220,11 +249,21 @@ def files(path,tuning=None,partial=False,also=None):
     if tuning:
         cal,training=check_run(tuning,calibration=True)
         for field in ("model","workload","cpu","system","os_version","mem_bytes","device",
-                      "binaries","uncached","harness","wire","sampling","ollama"):
+                      "binaries","uncached","harness","wire","sampling","ollama","range_tuning",
+                      "reserve_gib","min_free_percent"):
             require(receipt.get(field)==cal.get(field),f"calibration differs on {field}")
         scores=defaultdict(list)
         for r in training:
             scores[r["scope"],r["mode"],r["tuning"]].append(r["tasks_per_hour"])
+        if receipt.get("range_tuning"):
+            expected={(scope,mode,key) for scope,mode in {(r["scope"],r["mode"]) for r in rows}
+                      for key in candidates(mode,True)}
+            require(set(scores)==expected,"missing or extra calibration candidate")
+            groups=defaultdict(set)
+            for r in training:
+                groups[r["scope"],r["mode"],r["tuning"]].add((r["agents"],r["repeat"]))
+            require(len({frozenset(group) for group in groups.values()})==1,
+                    "mismatched calibration groups")
         best={}
         for (s,m,key),values in scores.items():
             score=statistics.geometric_mean(values)

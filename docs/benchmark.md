@@ -66,6 +66,16 @@ The [16-lane engine result in the earlier sweep](../results/cues/REPORT.md) was 
 
 Rates use total completed tasks divided by total timed seconds, multiplied by 3,600. Percentiles use nearest rank over all requests in the reported cell. Trial minima and maxima reveal instability. Short repetitions on a shared host do not establish significance.
 
+## Four-slot comparison with consecutive reads
+
+After the same build and fixture steps as above, run `make compare`. This separate experiment uses normal OS caching. It evaluates 140 calibration cases and 448 timed cases. The two sets use disjoint prompt IDs and the same binary and workload digests. The locked winner for each implementation and scope runs four full permutations at each concurrency from one through 16. Concurrency blocks and the order of implementations within each block are shuffled with fixed seeds.
+
+Both offload arms have four 48 KiB slots. Interleaving explores synchronous and pipelined computation. Convoy includes those settings, a synchronous 100 microsecond window, a run with eviction assistance only and the three base settings under each of the two four-key read layouts. The `span` suffix selects ordinary slots. The `planes` suffix selects the tensor layout. The `drain` suffix serves resident work before eviction with single-key reads. Calibration keeps the original thread and unified KV candidates for the upstream engines. The largest geometric mean rate over four calibration trials wins, even if a different choice later appears attractive on an evaluation prompt.
+
+The default comparison target checks for 40 GiB free storage and, on macOS, at least 16% in the system memory pressure query before starting each trial. Adjust `BENCH_GUARD` for a different host. A pause preserves every completed row. Rerun with identical inputs to resume. Keep the receipts and raw results together. The 1.5 MB Cues digest is mandatory. The runner never constructs a larger model.
+
+The llama.cpp HTTP baseline can send an [event-stream comment](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation) while it waits. The harness counts all elapsed time and ignores those comments when looking for generated text. Truncation, wrong stop reasons, missing answers, duplicate terminal records and unexpected cached prompts still fail the trial. The [reader tests](../tests/benchmark.py) cover these cases.
+
 ## Cache sensitivity
 
 Use the following optional command on Darwin with the Cues model. It requests F_NOCACHE on each model descriptor. Both offload policies use two expert slots, no intentional wait and synchronous compute. These are matched settings, separate from the tuned run. The OS may still service requests from caches. This experiment neither flushes system caches nor attempts to force a cold device.
