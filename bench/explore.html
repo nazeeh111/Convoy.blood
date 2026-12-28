@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Convoy.blood  ·  CPU results</title>
+<style>
+:root{color-scheme:light;--ink:#102a3c;--paper:#faf9f6;--pale:#f0f2ed;--dim:#4e6370;--rule:#cbd4d3;--green:#006955;--loss:#9d3932;--white:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1440px;margin:auto;padding:0 40px 40px}
+header,header div,.pair,.legend,.filters,.above,.axis{display:flex;align-items:center}
+header{justify-content:space-between;border-bottom:1px solid var(--rule);padding:20px 0}
+header div{gap:12px;font-size:18px;font-weight:600}
+small,.label,.legend,p,.axis{font-size:14px;color:var(--dim)}
+small{font-weight:400}
+h1,h2,p{margin:0}
+h1{font-size:clamp(26px,3vw,40px);line-height:1.2;font-weight:500;letter-spacing:-.025em}
+h2{font-size:20px;font-weight:600;line-height:1.4}
+.intro{max-width:860px;padding:32px 0 24px}
+.intro p{margin-top:8px;font-size:16px}
+.filters{gap:16px;flex-wrap:wrap;padding-bottom:24px}
+label{display:grid;gap:4px;flex:1;font-size:13px;font-weight:500;color:var(--dim)}
+select,button,input{font:inherit;cursor:pointer;color:var(--ink)}
+select,button{background:var(--white);border:1px solid #aebbbd;border-radius:8px;height:40px;padding:0 12px;font-size:15px;text-align:left;font-weight:500}
+select{width:100%;min-width:136px}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--green);outline-offset:3px}
+.dashboard{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(368px,1fr);border-top:2px solid var(--ink);border-bottom:1px solid var(--rule)}
+section,aside{min-width:0;padding:24px 0}
+section{padding-right:32px}
+aside{border-left:1px solid var(--rule);padding-left:32px}
+.above,.axis{justify-content:space-between;gap:12px;flex-wrap:wrap}
+.above strong{font-size:15px;font-weight:500}
+.stats{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;margin:16px 0 0}
+#score{font-size:44px;line-height:1.1;font-weight:500;letter-spacing:-.04em}
+#caption{font-size:16px;line-height:1.4}
+#plot{display:block;width:100%;height:288px;touch-action:pan-y;cursor:crosshair}
+.legend{gap:8px 20px;flex-wrap:wrap;margin-top:8px}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend b{width:12px;height:12px;border-radius:50%;background:var(--green)}
+.legend b.bad{background:var(--loss);border-radius:1px}
+.legend b.line{height:16px;width:2px;background:var(--ink);border-radius:0;margin:0 4px}
+.axis{margin-top:4px}
+#hint{max-width:700px;margin-top:12px;line-height:1.5}
+.pair{gap:12px;margin-bottom:12px}
+#agentCount{min-width:100px;color:var(--ink);font-weight:600;font-size:18px}
+input[type=range]{accent-color:var(--green);min-width:80px;width:100%;height:28px;margin:0}
+table{width:100%;border-collapse:collapse;font-size:14px;color:var(--ink)}
+th,td{text-align:right;padding:8px 0 8px 8px;border-bottom:1px solid var(--rule)}
+th{font-weight:500}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead{color:var(--dim)}
+thead th{vertical-align:bottom}
+tbody th{font-weight:400}
+tbody td{font-family:ui-monospace,"SFMono-Regular",Menlo,monospace;font-size:13px}
+tbody tr.active{background:#e3eee9}
+#insight{margin-top:16px;font-size:15px;color:var(--ink)}
+#configs{margin-top:8px;font-family:ui-monospace,"SFMono-Regular",Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+footer{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin-top:24px}
+footer h2{font-size:15px;margin-bottom:4px}
+details{margin-top:24px;border-top:1px solid var(--rule);padding-top:16px}
+summary{cursor:pointer;color:var(--green);font-size:15px;font-weight:500}
+details [role=region]{overflow:auto;margin-top:12px}
+details table{min-width:620px}
+#allrows tbody th{width:104px}
+#allrows button{background:none;color:var(--green);height:auto;font-size:14px;text-decoration:underline;border:0;padding:0}
+@media(max-width:940px){main{padding:0 24px 28px}.dashboard{grid-template-columns:1fr}section{padding-right:0}aside{border:0;border-top:1px solid var(--rule);padding-left:0}footer{gap:20px}.filters label{min-width:40%}}
+@media(max-width:620px){main{padding:0 16px 24px}header{align-items:start;flex-direction:column;gap:8px;padding:16px 0}.intro{padding:20px 0 16px}.filters{gap:12px;padding-bottom:16px}select{min-width:0;padding:0 4px;font-size:14px}.intro p{font-size:14px}h2{font-size:18px}#score{font-size:36px}section,aside{padding-top:20px}footer{grid-template-columns:1fr;gap:16px}.axis,.legend{font-size:13px}#plot{height:244px}th,td{font-size:13px;padding:8px 0 8px 4px}tbody td{font-size:12px}#configs{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><svg viewBox="0 0 36 32" width="36" height="32" aria-hidden="true" fill="none" stroke="#006955" stroke-width="3">
+<path d="M2 4h6c8 0 6 12 14 12h12M2 28h6c8 0 6-12 14-12M2 16h14"/>
+<path d="M29 11l5 5-5 5"/></svg>Convoy.blood</div>
+<small>Apple M4　/　32 GiB　/　CPU only</small>
+</header>
+<div class="intro">
+<h1>When does sharing a read pay off?</h1>
+<p>Compare Convoy with another runtime on Cues, a small memorization model that fits in RAM.</p>
+</div>
+<noscript>Enable local JavaScript to use the chart or read the CSV files in the results directory.</noscript>
+<div class="filters">
+<label>Workload<select id="study"></select></label>
+<label>Scope<select id="scope"><option value="server">Streaming HTTP</option><option value="engine">Direct engine</option></select></label>
+<label>Compare with<select id="baseline"></select></label>
+<label>Plot<select id="metric"><option value="rate">Tasks per hour</option><option value="p95">p95 completion</option></select></label>
+</div>
+<div class="dashboard">
+<section>
+<div class="above"><h2 id="measure">Change in task rate</h2><strong id="lead"></strong></div>
+<div class="stats" aria-live="polite"><span id="score"></span><span id="caption"></span></div>
+<svg id="plot" role="img" aria-label="Select an agent count with the slider below the chart"></svg>
+<div class="axis"><span>Concurrent agents</span><span>Select a column or move the slider</span></div>
+<div class="legend"><span><b></b>Convoy ahead</span><span><b class="bad"></b>Control ahead</span><span><b class="line"></b>Range after omitting one repeat</span></div>
+<p id="hint"></p>
+</section>
+<aside aria-label="Selected hardware results">
+<div class="pair"><label for="agents" id="agentCount">16 agents</label><input type="range" id="agents" min="1" max="16" value="16" step="1" aria-label="Concurrent agents"></div>
+<table id="selected"><thead><tr><th>Per configuration</th><th>Convoy</th><th id="other"></th></tr></thead><tbody id="metrics"></tbody></table>
+<p id="insight"></p><p id="configs"></p>
+</aside>
+</div>
+<footer>
+<div><h2>Same completed work</h2><p id="basis"></p></div>
+<div><h2>Drive activity</h2><p>SSD operations count the whole drive, including other apps. Process bytes use OS accounting. Neither is an expert load count.</p></div>
+<div><h2>Timing and memory</h2><p id="memory"></p></div>
+</footer>
+<details><summary>All 16 comparisons and repeat ranges</summary>
+<div role="region" aria-label="Full comparison table" tabindex="0"><table id="allrows">
+<thead><tr><th>Agents</th><th>Convoy</th><th id="against"></th><th id="gap"></th><th>Omit one · low</th><th>Omit one · high</th></tr></thead><tbody id="rows"></tbody></table></div>
+</details>
+</main>
+<script type="application/json" id="records">{{TABLES}}</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const data=JSON.parse(el("records").textContent);
+const names={"convoy":"Convoy","interleaved":"Interleaved","llama-batch":"llama.cpp","llama-server":"llama.cpp","ollama":"Ollama"};
+const number=(v,n=0)=>v==null?"—":v.toLocaleString("en-US",{minimumFractionDigits:n,maximumFractionDigits:n});
+const pct=v=>(v>0?"+":v<0?"−":"")+number(Math.abs(v)*100,1)+"%";
+const svgNS="http://www.w3.org/2000/svg";
+const plot=el("plot");
+const ns=(n)=>n===1?"1 agent":n+" agents";
+const set=(key,value)=>{el(key).textContent=value};
+function options(control,entries){
+    const old=control.value;
+    control.replaceChildren(...entries.map(([key,title])=>new Option(title,key)));
+    if(entries.some(([k])=>k===old))control.value=old;
+}
+function compare(source,control,rate){
+    const metric=rate?"tasks_per_hour":"p95_ms";
+    const points=source.convoy.map((a,k)=>{
+        const b=source[control][k];
+        const value=(a[metric]/b[metric]-1)*(rate?1:-1);
+        const [lo,hi]=b[rate?"rate":"p95"];
+        return {a,b,value,lo,hi};
+    });
+    return {metric,points};
+}
+function selection(){
+    const scope=el("scope").value, study=el("study").value;
+    const control=el("baseline").value, rate=el("metric").value==="rate";
+    const i=Number(el("agents").value)-1;
+    return {scope,study,control,rate,i,...compare(data[study][scope],control,rate)};
+}
+function svg(tag,attrs,text){
+    const node=document.createElementNS(svgNS,tag);
+    for(const [key,v] of Object.entries(attrs))node.setAttribute(key,String(v));
+    if(text!=null)node.textContent=text;
+    plot.append(node);
+}
+function bounds(){
+    const width=Math.max(240,plot.clientWidth), height=plot.clientHeight;
+    return {width,height,x:width<520?43:52,top:24,bottom:height-32};
+}
+function scale(points){
+    const values=points.flatMap(p=>[p.value,p.lo,p.hi]);
+    const minimum=Math.min(...values,0), maximum=Math.max(...values,0);
+    const raw=Math.max((maximum-minimum)/5,.01), power=10**Math.floor(Math.log10(raw));
+    const step=[1,2,2.5,5,10].map(n=>n*power).find(k=>k>=raw)||10*power;
+    const low=Math.floor(minimum/step), high=Math.max(low+1,Math.ceil(maximum/step));
+    return {step,low,high};
+}
+function draw(state){
+    const {points,i}=state;
+    const {width,height,x,top,bottom}=bounds();
+    const {step,low,high}=scale(points);
+    const y=v=>bottom-(v/step-low)/(high-low)*(bottom-top);
+    const pitch=(width-x-4)/16;
+    plot.setAttribute("viewBox","0 0 "+width+" "+height);
+    plot.replaceChildren();
+    svg("rect",{x:x+pitch*i,y:8,width:pitch,height:height-10,fill:"#e3eee9",rx:4});
+    for(let j=low;j<=high;j++){
+        const row=y(j*step);
+        svg("line",{x1:x,x2:width-4,y1:row,y2:row,stroke:j===0?"#708891":"#d1d9d7"});
+        svg("text",{x:x-8,y:row+4,"text-anchor":"end",fill:"#4e6370","font-size":width<520?10:12},Math.round(j*step*100)+"%");
+    }
+    points.forEach((p,k)=>{
+        const pos=x+pitch*(k+.5), ink=p.value>0?"#006955":p.value<0?"#9d3932":"#4e6370";
+        const r=Math.min(pitch*.22,k===i?7:5);
+        svg("line",{x1:pos,x2:pos,y1:y(0),y2:y(p.value),stroke:ink,"stroke-opacity":.25,"stroke-width":Math.min(16,pitch*.56)});
+        svg("path",{d:"M"+(pos-r*.8)+" "+y(p.hi)+"h"+(r*1.6)+"M"+pos+" "+y(p.hi)+"V"+y(p.lo)+"M"+(pos-r*.8)+" "+y(p.lo)+"h"+(r*1.6),stroke:"#17384a","stroke-width":1.6});
+        if(p.value>=0)svg("circle",{cx:pos,cy:y(p.value),r,fill:ink});
+        else svg("rect",{x:pos-r,y:y(p.value)-r,width:r*2,height:r*2,fill:ink,rx:1});
+        svg("text",{x:pos,y:height-9,"text-anchor":"middle",fill:k===i?"#006955":"#344f60","font-size":width<520?10:13,"font-weight":k===i?600:400},String(k+1));
+    });
+}
+function row(parent,label,items,selected,buttonIndex){
+    const tr=document.createElement("tr"),th=document.createElement("th");
+    if(selected)tr.className="active";
+    th.scope="row";
+    if(buttonIndex!=null){
+        const button=document.createElement("button");
+        button.textContent=label;
+        button.addEventListener("click",()=>{choose(buttonIndex);el("agents").focus()});
+        th.append(button);
+    }else th.textContent=label;
+    tr.append(th);
+    for(const item of items){
+        const td=document.createElement("td");
+        td.textContent=item;
+        tr.append(td);
+    }
+    parent.append(tr);
+}
+function update(){
+    const s=selection(), {points,rate,metric,i,control,scope}=s;
+    const {a,b,value,lo,hi}=points[i], name=names[control];
+    const win=points.filter(p=>p.value>0).length;
+    set("agentCount",ns(i+1));
+    set("measure",rate?"Change in task rate":"Reduction in p95 latency");
+    set("lead","Convoy ahead at "+win+" of 16 levels");
+    set("score",pct(value));
+    el("score").style.color=value>0?"#006955":value<0?"#9d3932":"#4e6370";
+    set("caption",(rate?"task rate change":"p95 reduction")+" at "+ns(i+1));
+    set("other",name);
+    set("against",name);
+    set("gap",rate?"Rate change":"p95 reduction");
+    const stable=Math.min(lo,value)>0||Math.max(hi,value)<0;
+    set("hint","Omitting one matched repeat gives "+pct(lo)+" to "+pct(hi)+". "+
+        (stable?"The direction holds in every reduced sample.":"The comparison can reverse or tie.")+" This range is not a confidence interval.");
+    set("basis","Each arm has 96 replies and 400 accepted tokens from four runs of 24 prompts. Both settings were tuned separately. A dash marks an unavailable counter.");
+    set("memory",(scope==="engine"?"Direct engines exclude the HTTP stack. ":"Streaming uses connected local sockets. ")+
+        (control==="ollama"?"Ollama RSS samples include its runner and can miss brief peaks.":"Peak memory is the highest process RSS recorded in a trial."));
+    set("insight","Convoy had a higher task rate in "+b.wins+" of 4 matched repeats. "+
+        number(a.shared)+" of "+number(a.decode)+" decode misses served multiple decoders.");
+    set("configs","Convoy "+a.tuning+"  /  "+name+" "+b.tuning);
+    const fields=[["Tasks per hour","tasks_per_hour",0],["p95 completion · ms","p95_ms",1],
+        [scope==="engine"?"p95 first decision · ms":"p95 first text · ms","p95_first_ms",1],["Peak RSS · MiB","peak_mib",1],
+        ["SSD ops / token","device_read_ops_per_token",2],["Process KiB / token","process_disk_bytes_per_token",2,1024],
+        ["Expert loads / token","loads",2]];
+    if(a.prompts!=null)fields.push(["Cached prompt tokens","cached",0]);
+    el("insight").title=b.loads==null?"Upstream expert load counters are unavailable.":"";
+    el("metrics").replaceChildren();
+    for(const [label,key,d,base=1] of fields){
+        row(el("metrics"),label,[a,b].map(item=>item[key]==null?"—":number(item[key]/base,d)),key===metric);
+    }
+    el("rows").replaceChildren();
+    points.forEach((p,k)=>row(el("rows"),ns(k+1),
+        [number(p.a[metric],rate?0:1),number(p.b[metric],rate?0:1),pct(p.value),pct(p.lo),pct(p.hi)],k===i,k+1));
+    plot.setAttribute("aria-label",(rate?"Relative task rate":"Relative reduction in p95 completion time")+
+        " at one through sixteen agents. Positive values favor Convoy. The table below gives each value.");
+    draw(s);
+}
+function choose(n){
+    el("agents").value=Math.max(1,Math.min(16,n));
+    update();
+}
+function scopes(){
+    const controls=Object.keys(data[el("study").value][el("scope").value]).filter(k=>k!=="convoy");
+    const previous=names[el("baseline").value];
+    options(el("baseline"),controls.map(k=>[k,names[k]]));
+    const match=controls.find(k=>names[k]===previous);
+    el("baseline").value=match||controls[0];
+    update();
+}
+options(el("study"),Object.entries(data).map(([k,v])=>[k,v.title]));
+el("scope").addEventListener("change",scopes);
+el("study").addEventListener("change",scopes);
+el("baseline").addEventListener("change",update);
+el("metric").addEventListener("change",update);
+el("agents").addEventListener("input",update);
+plot.addEventListener("click",event=>{
+    const {width,x}=bounds();
+    const rel=event.clientX-plot.getBoundingClientRect().left;
+    if(rel>=x)choose(Math.floor((rel-x)/((width-x-4)/16))+1);
+});
+window.addEventListener("resize",()=>draw(selection()));
+scopes();
+</script>
+</body>
+</html>

@@ -29,6 +29,7 @@ def stored(folder,expected):
 
 def reports():
     import chart
+    import explore
     import holdout_report
     import meeting_report
     import report
@@ -49,6 +50,7 @@ def reports():
         if name in ("paired","guarded","q4"):
             expected.update(sensitivity.outputs(folder))
         count+=stored(folder,expected)
+    count+=stored(RESULTS,{"explore.html":explore.render()})
     folder=RESULTS/"sharing"
     proof=json.loads((folder/"reads.json").read_text())
     count+=stored(folder,{"load75.svg":witness.draw(proof,75)})
@@ -149,7 +151,7 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout",
                    "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates"):
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates","explore"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
         if script=="churn":args+=["--check","results/sharing/churn.json"]

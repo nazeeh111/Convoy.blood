@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat control-q4 ranges verify-ranges sweep verify-sweep graphs
+.PHONY: all setup example native blood check test evidence explore smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat control-q4 ranges verify-ranges sweep verify-sweep graphs
 all: blood
 
 setup:
@@ -45,6 +45,11 @@ check:
 
 evidence:
 	"$(PYTHON)" -B -E -S tests/offline.py
+
+explore:
+	"$(PYTHON)" -B -E -S bench/explore.py --check --out results/explore.html
+	"$(PYTHON)" -B -E -S tests/explore.py results/explore.html
+	node tests/explore.mjs results/explore.html
 
 test: check example evidence
 	cd src && "$(BLOOD)" test --engine vm

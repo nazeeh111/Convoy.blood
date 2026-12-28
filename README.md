@@ -44,7 +44,7 @@ How much can timing buy once requests already line up? With two requests and no 
 
 SSD operations include **all activity on the drive**. The median pre-run sample saw 17,128 reads per second. These counters cannot establish physical savings attributable to Convoy. Ollama memory is sampled across the Go process and its llama.cpp runner. The other peaks are OS high-water marks. HTTP used connected local sockets. The [protocol](docs/benchmark.md) explains the timing boundaries, adapter changes and tuning.
 
-[Full results](results/guarded/REPORT.md) · [Engine CSV](results/guarded/engine.csv) · [Server CSV](results/guarded/server.csv) · [448 trials](results/guarded/main.jsonl) · [140 tuning trials](results/guarded/tuning.jsonl) · [Timing sensitivity](results/guarded/SENSITIVITY.md)
+[Explore the comparisons offline](results/explore.html) · [Full results](results/guarded/REPORT.md) · [Engine CSV](results/guarded/engine.csv) · [Server CSV](results/guarded/server.csv) · [448 trials](results/guarded/main.jsonl) · [140 tuning trials](results/guarded/tuning.jsonl) · [Timing sensitivity](results/guarded/SENSITIVITY.md)
 
 ![Logical fetches avoided and throughput changes relative to interleaving for 1 through 16 agents](results/guarded/sharing.svg)
 
@@ -114,6 +114,8 @@ printf '%s\n' '{"model":"convoy","messages":[{"role":"user","content":"France:"}
 ```
 
 ## Verify the results offline
+
+Open [`results/explore.html`](results/explore.html) in a browser from the checkout. It needs no server, network or installation. Select the workload, HTTP or direct engine, comparison runtime and agent count. Each vertical line shows the range obtained by dropping one matched repeat at a time. Positive changes favor Convoy. The first table compares absolute values, including p95 latency, memory and SSD activity. GitHub shows the source of the HTML file. Open a downloaded copy to use the chart.
 
 Use Python 3.11+ from a clean checkout. No compiler, model, SDK, trace download or third-party Python package is needed.
 
