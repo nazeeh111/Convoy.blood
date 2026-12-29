@@ -134,6 +134,7 @@ def check(doc,ref):
         assert marks["idle"]["admitted"]==0 and marks["admitted"]["admitted"]==16
         assert marks["reclaimed"]["admitted"]==16 and marks["reclaimed"]["cancelled"]==8
         assert marks["replaced"]["admitted"]==24
+        assert marks["reclaimed"]["active_requests"]==8 and marks["replaced"]["active_requests"]==16
         for j in range(1,4):
             m=marks["round"+str(j)]
             assert m["completed"]==16*j and m["cancelled"]==8 and m["active_requests"]==0

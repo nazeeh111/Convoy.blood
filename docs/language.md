@@ -26,7 +26,13 @@ In timed measurements use all 16 concurrency levels and every evaluation input e
 
 The [quality and router report](../results/language/QUALITY.md) shows 53.37% next-character accuracy and 2.3155 bits per byte. The previous-three-token model scored 47.61% and 2.7691 bits. When generating from its own predictions, the MoE reproduced zero full held-out suffixes. It yielded 58 distinct continuations. Every one of the eight audited execution paths matched all 2,048 independent token choices and 36,608 ordered ranks.
 
-At 16 lanes, [grouped reads](../results/language/grouped.json) served 2,480 fresh loads to multiple decoders. Of these, 2,464 served a pair with differing generated prefixes, 2,162 served a diverged pair at different steps and 1,315 served a diverged pair that chose that expert at different ranks. These categories overlap. The [stream cancellation experiment](compatibility.md#active-requests-and-disconnections) tests lane reuse during open-ended generation.
+At 16 lanes, [grouped reads](../results/language/grouped.json) served 2,480 fresh loads to multiple decoders. Of these, 2,464 served a pair with differing generated prefixes, 2,162 served a diverged pair at different steps and 1,315 served a diverged pair that chose that expert at different ranks. These categories overlap.
+
+![Eleven generated prefixes using the same loaded expert at different steps](../results/language/continuations.svg)
+
+The [illustration](../bench/language_figure.py) selects the grouped load with the most decoders that are all distinct at the shortest common length. Ties favor more different steps, then the earlier load. At load 3,813 the 11 continuations already differed within their first two output tokens. All 11 selected expert 2 at layer 2 as their first choice. The output shows the model's repetitions as well as the differing prefixes. The [independent check](../tests/language_figure.py) validates every box against its token ID.
+
+The [stream cancellation experiment](compatibility.md#active-requests-and-disconnections) tests lane reuse during open-ended generation.
 
 The [verification replay](../results/language/VERIFICATION.md) measured 3,599 rollbacks with no prefix or retained-route discrepancy. The [per-request work limit and ideal schedules](../results/language/BUDGET.md) show how much of the resulting expert traffic could be avoided under the stated assumptions. [Build and study fingerprints](../results/language/study.json) describe the original audit.
 
