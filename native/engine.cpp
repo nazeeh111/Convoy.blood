@@ -23,6 +23,9 @@ extern "C" void ggml_vec_swiglu_f32(int, float *, const float *, const float *);
 namespace {
 // /metrics may sample while the optional compute worker is active.
 std::atomic<u64> neon_vectors{0};
+// The controller samples this only after joining the previous multiply.
+// Keep the fixed policy's worker free of clock reads.
+std::atomic<u64> last_multiply_ns{0};
 constexpr unsigned max_lanes = 16;
 constexpr unsigned max_top = 16;
 constexpr unsigned max_chunk = 64;
@@ -328,6 +331,7 @@ extern "C" u64 cv_info(u64 which) {
         case 8:return model->chat.status();
         case 9:return convoy_neon::available;
         case 10:return neon_vectors.load(std::memory_order_relaxed);
+        case 11:return last_multiply_ns.load(std::memory_order_relaxed);
         default:return 0;
     }
 }
@@ -411,7 +415,7 @@ struct Compute {
     std::mutex mu;
     std::condition_variable cv;
     std::thread thread;
-    bool busy = false, closing = false, use_neon = false;
+    bool busy = false, closing = false, use_neon = false, timed = false;
     const Layer * layer = nullptr;
     std::array<const byte *,3> data{};
     std::vector<Job> jobs;
@@ -482,6 +486,7 @@ struct Compute {
             if (closing) return;
             guard.unlock();
             apply();
+            if (timed) last_multiply_ns.store(cv_now(),std::memory_order_relaxed);
             guard.lock();
             busy=false;
             cv.notify_one();
@@ -493,9 +498,11 @@ struct Compute {
 extern "C" int cv_allocate(u64 slots,u64 bytes,u64 flags) {
     try {
         if (!slots || !bytes || slots>65536 || bytes>(u64(32)<<30)/slots) return -1;
-        if (!model || model->layers.empty() || flags>7) return -1;
+        if (!model || model->layers.empty() || flags>15) return -1;
         if ((flags&4) && !convoy_neon::available) return -1;
         compute.use_neon=(flags&4)!=0;
+        compute.timed=(flags&8)!=0;
+        last_multiply_ns.store(0,std::memory_order_relaxed);
         neon_vectors.store(0,std::memory_order_relaxed);
         uint64_t gate=model->layers.front()[0].bytes;
         uint64_t gate_up=gate+model->layers.front()[1].bytes;

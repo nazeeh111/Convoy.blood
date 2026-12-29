@@ -1,7 +1,8 @@
 namespace convoy
 
-// File accounting and cache payloads are separate. Dense pages, graph
-// workspaces, tokenizers, threads and allocator overhead are outside the caps.
+// The optional payload limit charges the GGUF remainder, rounded F16 KV
+// across all lanes and complete expert slots. Workspaces, OS caches, threads
+// and allocator overhead still require headroom beyond this estimate.
 @derive(std.Json)
 pub struct Budget {
     pub architecture: str
@@ -21,6 +22,7 @@ pub struct Budget {
     pub slots: u64
     pub cache_bytes: u64
     pub cache_limit_bytes: u64
+    pub adaptive_reads: bool
     pub requested_span: u64
     pub effective_span: u64
     pub turn_gap_limit: u64
@@ -31,6 +33,11 @@ pub struct Budget {
     pub kv_bytes_per_token: u64
     pub kv_estimate_bytes: u64
     pub kv_limit_bytes: u64
+    pub payload_limit_bytes: u64
+    pub minimum_payload_bytes: u64
+    pub estimated_payload_bytes: u64
+    pub max_lanes_at_context: u64
+    pub max_context_at_lanes: u64
     pub within_limits: bool
     pub problem: str
 }
@@ -43,15 +50,46 @@ priv fn architecture() -> str needs { Host } {
 // each context to 256 tokens. Unknown dimensions fail an explicit KV cap.
 priv fn plan_budget(store: Loader, cfg: Config, file: u64, family: str, kv: u64) -> Budget {
     let groups = store.layers.len() * store.experts
-    let slots = if cfg.mode == "llama" { 0u64 } else { slot_count(groups, store.stride, cfg) }
+    let direct = cfg.mode == "llama"
+    let wanted = if direct { 0u64 } else { slot_count(groups, store.stride, cfg) }
     let padded = (cfg.context + 255) / 256 * 256
     let bytes = kv * padded * cfg.lanes
-    let problem = if slots == 0 && cfg.mode != "llama" {
+    // The file fits signed off_t, KV dimensions and request limits bound
+    // bytes to 2^61, and the independent cache cap is at most 32 GiB.
+    let weights = if direct { file } else { file - store.expert_bytes }
+    let minimum = if direct { weights } else { weights + store.stride }
+    let base = weights + bytes
+    let limit = cfg.payload_mib * 1048576
+    let slots = wanted
+    if limit > 0 && !direct {
+        // Check the fixed cost before subtracting. Never silently shrink
+        // a lane's context, its private KV history or the selected top-k.
+        if kv == 0 || base >= limit || store.stride == 0 { slots = 0 } else {
+            slots = std.num.min(wanted, (limit - base) / store.stride)
+        }
+    }
+    // Two independent suggestions. Each holds the other dimension fixed
+    // and reserves one expert slot in offload mode. Zero means unavailable.
+    let lanes: u64 = 0
+    let context: u64 = 0
+    if kv > 0 && (wanted > 0 || direct) && (limit > 0 || cfg.kv_mib > 0) {
+        let room = if cfg.kv_mib == 0 { std.u64.MAX } else { cfg.kv_mib * 1048576 }
+        if limit > 0 {
+            room = if limit < minimum { 0u64 } else { std.num.min(room, limit - minimum) }
+        }
+        lanes = std.num.min(16u64, room / kv / padded)
+        context = std.num.min(131072u64, room / kv / cfg.lanes / 256 * 256)
+    }
+    let problem = if wanted == 0 && !direct {
         "one complete expert exceeds --cache-mib"
     } else if cfg.kv_mib > 0 && kv == 0 {
         "cannot verify --kv-mib from model metadata"
     } else if cfg.kv_mib > 0 && bytes > cfg.kv_mib * 1048576 {
         "estimated KV exceeds --kv-mib, reduce --ctx or --lanes"
+    } else if limit > 0 && kv == 0 {
+        "cannot verify --payload-mib from model metadata"
+    } else if limit > 0 && minimum + bytes > limit {
+        "minimum payload exceeds --payload-mib, inspect minimum_payload_bytes"
     } else { "" }
     Budget {
         architecture: family.clone(), mode: cfg.mode.clone(), chat_template: cfg.chat_template.clone(),
@@ -59,10 +97,15 @@ priv fn plan_budget(store: Loader, cfg: Config, file: u64, family: str, kv: u64)
         layers: store.layers.len(), experts: store.experts, top_k: store.top,
         slot_bytes: store.stride, slots: slots, cache_bytes: slots * store.stride,
         cache_limit_bytes: cfg.cache_mib * 1048576, requested_span: cfg.read_span,
+        adaptive_reads: cfg.adaptive_reads,
         effective_span: span_limit(cfg.read_span, slots, store.stride, store.experts),
         turn_gap_limit: cfg.lanes + cfg.sweep_turns,
         lanes: cfg.lanes, context: cfg.context, padded_context: padded, kv_known: kv > 0,
         kv_bytes_per_token: kv, kv_estimate_bytes: bytes, kv_limit_bytes: cfg.kv_mib * 1048576,
+        payload_limit_bytes: limit,
+        minimum_payload_bytes: if kv > 0 { minimum + bytes } else { 0 },
+        estimated_payload_bytes: if kv > 0 && (direct || slots > 0) { base + slots * store.stride } else { 0 },
+        max_lanes_at_context: lanes, max_context_at_lanes: context,
         within_limits: problem.is_empty(), problem: problem
     }
 }

@@ -54,4 +54,6 @@ python3 -B bench/blood_trace.py --out build/runs/controller
 python3 -B -E -S bench/blood_trace.py --check build/runs/controller
 ```
 
+A guarded pause leaves a private checkpoint beside the output directory. Rerun the same command to validate and resume the prefix. It pins the executable, trace sources and test implementation. A changed configuration, corrupted record or incomplete line stops the run. A complete output directory is never overwritten.
+
 The last command validates the result, compares overlapping cells with the earlier [sweep table](../results/trace/sweep.csv) and reproduces the report without loading trace data or a native library.

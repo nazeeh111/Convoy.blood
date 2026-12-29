@@ -1,0 +1,115 @@
+namespace convoy
+
+// Feedback is global to one loaded model. Only elapsed times and counts
+// survive the turn. A hit contributes service time and zero read stall.
+pub struct Feedback {
+    pub ceiling: u64 = 1
+    pub width: u64 = 1
+    pub peak: u64 = 1
+    pub samples: u64 = 0
+    pub exposed_ns: u64 = 0
+    pub active_ns: u64 = 0
+    pub blocked: u64 = 0
+    pub service: u64 = 0
+    pub slow: u64 = 0
+    pub fast: u64 = 0
+    pub stall_permille: u64 = 0
+    pub grant_ns: u64 = 0
+    pub latest_ns: u64 = 0
+    pub increases: u64 = 0
+    pub decreases: u64 = 0
+    pub waits: u64 = 0
+    pub waited_ns: u64 = 0
+    pub slow_windows: u64 = 0
+    pub fast_windows: u64 = 0
+    pub overlapped_groups: u64 = 0
+    pub grouped: u64 = 0
+}
+
+// The previous multiply may finish before, during or after a read.
+// The worker timestamps completion. The controller checks that timestamp
+// after joining, before another multiply can replace it.
+priv fn covered_ns(began: u64, ended: u64, finished: u64) -> u64 {
+    if finished <= began || ended <= began { return 0 }
+    std.num.min(ended, finished) - began
+}
+
+priv fn observe(mut f: Feedback, elapsed: u64, stalled: u64) {
+    let read = std.num.min(stalled, elapsed)
+    f.samples += 1
+    f.exposed_ns += read
+    f.active_ns += elapsed
+    f.latest_ns = read
+    // Give tiny memory hits a floor and bound a single OS descheduling
+    // outlier. The clipping preserves the stall fraction of long turns.
+    let total = std.num.max(32000u64, elapsed)
+    while total > 4000000 {
+        total = total / 2
+        read = read / 2
+    }
+    f.blocked += read
+    f.service += total
+    // A single long interruption must neither enable grouping nor keep
+    // it enabled across three fast turns.
+    if 2 * read >= total { f.slow += 1 }
+    if 4 * read <= total { f.fast += 1 }
+    if f.samples % 4 != 0 { return }
+    f.stall_permille = 1000 * f.blocked / f.service
+    // Change at most one step per four turns. Keep the previous width in
+    // the middle band, but disable deliberate waiting outside the high band.
+    f.grant_ns = 0
+    if f.slow >= 3 && 2 * f.blocked >= f.service {
+        f.slow_windows += 1
+        if f.width < f.ceiling {
+            f.width = std.num.min(f.ceiling, f.width * 2)
+            f.peak = std.num.max(f.width, f.peak)
+            f.increases += 1
+        }
+        f.grant_ns = f.blocked / 32
+    } else if f.fast >= 3 || 4 * f.blocked <= f.service {
+        f.fast_windows += 1
+        if f.width > 1 {
+            f.width = (f.width + 1) / 2
+            f.decreases += 1
+        }
+    }
+    f.slow = 0
+    f.fast = 0
+    f.blocked = 0
+    f.service = 0
+}
+
+// No grace after a hit or short read, even in the middle of a high-stall
+// window. choose() also clips to the oldest outstanding row's deadline.
+priv fn allowance(f: Feedback, limit: u64) -> u64 {
+    if f.width == 1 || f.latest_ns < 16000 { return 0 }
+    std.num.min(limit, std.num.min(f.grant_ns, f.latest_ns / 8))
+}
+
+priv fn remaining_us(grace: u64, elapsed: u64) -> u64 {
+    if elapsed >= grace { return 0 }
+    (grace - elapsed) / 1000
+}
+
+// Do not hold up a parked hit. Duplicate destinations or an adjacent
+// selected key in the same layer are also enough to proceed now.
+priv fn group_ready(b: Board, c: Choice, store: Loader) -> bool {
+    let layer = c.key / store.experts
+    let found = false
+    for i in 0..b.rows.len() {
+        let row = b.rows[i]
+        if row.left == 0 { continue }
+        for id in row.ids {
+            if id == std.u32.MAX { continue }
+            let key = row.layer * store.experts + id.to_u64()
+            if lookup(store, key).is_some() { return true }
+            if row.layer != layer { continue }
+            if key == c.key {
+                if found || i != c.lane { return true }
+                found = true
+            }
+            if key + 1 == c.key || key == c.key + 1 { return true }
+        }
+    }
+    false
+}

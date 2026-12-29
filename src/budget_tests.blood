@@ -18,3 +18,51 @@ test "KV cap includes the rounded context for each lane" {
     assert !plan_budget(s, c, 8192, "olmoe", 1024).within_limits
     assert !plan_budget(s, c, 8192, "olmoe", 0).within_limits
 }
+
+test "payload budgets clip whole slots before reducing span" {
+    let mib: u64 = 1048576
+    let s = Loader { layers: [[]], experts: 8, top: 2, stride: mib, expert_bytes: 8 * mib }
+    let c = Config { context: 256, lanes: 4, slots: 8, read_span: 4, payload_mib: 6 }
+    let p = plan_budget(s, c, 10 * mib, "olmoe", 1024)
+    assert p.within_limits && p.slots == 3 && p.cache_bytes == 3 * mib
+    assert p.effective_span == 3 && p.minimum_payload_bytes == 4 * mib
+    assert p.estimated_payload_bytes == p.payload_limit_bytes && p.payload_limit_bytes == 6 * mib
+    assert p.max_lanes_at_context == 12 && p.max_context_at_lanes == 768
+    let fewer = plan_budget(s, c, 10 * mib + 1, "olmoe", 1024)
+    assert fewer.within_limits && fewer.slots == 2 && fewer.effective_span == 2
+    c.cache_mib = 1
+    assert plan_budget(s, c, 10 * mib, "olmoe", 1024).slots == 1
+    c.kv_mib = 1
+    let constrained = plan_budget(s, c, 10 * mib, "olmoe", 1024)
+    assert constrained.max_lanes_at_context == 4 && constrained.max_context_at_lanes == 256
+    c.payload_mib = 3
+    let full = plan_budget(s, c, 10 * mib, "olmoe", 1024)
+    assert !full.within_limits && full.slots == 0 && full.effective_span == 0
+    assert full.max_lanes_at_context == 0 && full.max_context_at_lanes == 0
+    assert !plan_budget(s, c, 10 * mib, "olmoe", 0).within_limits
+}
+
+test "mmap accounting covers the whole file and never allocates slots" {
+    let mib: u64 = 1048576
+    let s = Loader { layers: [[]], experts: 8, top: 2, stride: mib, expert_bytes: 8 * mib }
+    let c = Config { context: 256, lanes: 4, mode: "llama", payload_mib: 11 }
+    let p = plan_budget(s, c, 10 * mib, "olmoe", 1024)
+    assert p.within_limits && p.estimated_payload_bytes == 11 * mib
+    assert p.slots == 0 && p.cache_bytes == 0
+    assert !plan_budget(s, c, 10 * mib + 1, "olmoe", 1024).within_limits
+}
+
+test "suggested lane and context ceilings are tight with private padding" (seed: u64) {
+    let mib: u64 = 1048576
+    let s = Loader { layers: [[]], experts: 8, top: 2, stride: mib, expert_bytes: 8 * mib }
+    let c = Config { context: 32 + seed % 8192, lanes: 1 + seed % 16, payload_mib: 4 + seed % 96 }
+    let cap = plan_budget(s, c, 10 * mib, "olmoe", 2048)
+    assert cap.max_lanes_at_context <= 16 && cap.max_context_at_lanes <= 131072
+    let room = (c.payload_mib - 3) * mib
+    let unit = cap.padded_context * 2048
+    assert cap.max_lanes_at_context * unit <= room
+    assert cap.max_lanes_at_context == 16 || (cap.max_lanes_at_context + 1) * unit > room
+    assert cap.max_context_at_lanes * c.lanes * 2048 <= room
+    assert cap.max_context_at_lanes == 131072 || (cap.max_context_at_lanes + 256) * c.lanes * 2048 > room
+    assert cap.within_limits == (cap.max_lanes_at_context >= c.lanes)
+}

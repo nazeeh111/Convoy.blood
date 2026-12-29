@@ -4,6 +4,7 @@ priv fn help() -> str {
     """
 Convoy.blood • local greedy MoE inference
 
+  ./convoy doctor --model MODEL.gguf [--plan] [--compare]  (checkout launcher)
   convoy inspect --model MODEL.gguf [--kv-mib LIMIT]  (JSON, metadata only)
   convoy serve  --model MODEL.gguf [--name convoy] [--port 11435]
   convoy engine --model MODEL.gguf [--chat] [--audit] < requests.jsonl
@@ -19,12 +20,14 @@ Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
   --slots 8                         maximum resident expert groups
   --cache-mib 512                   expert buffer budget in MiB, excluding KV
   --kv-mib LIMIT                    optional cap on estimated F16 KV payload, all lanes
+  --payload-mib LIMIT               combined non-expert file bytes, KV and slots, excluding scratch
   --ctx 2048                        private context tokens per lane
   --batch 16                        prefill chunk, 1 through 64
   --threads 1                       graph threads per lane
   --drain-victims                   serve parked hits before eviction
   --cache-layout slots              slots or planes, for consecutive reads in RAM
-  --read-span 1                     join 1 to 16 consecutive cold IDs, implies drain above one
+  --read-span 1                     join 1 to 16 consecutive cold IDs, fixed spans above one drain
+  --adaptive-reads                  online stall feedback, --read-span caps width (default cap 4)
   --sweep-turns 0                   cyclic by default, 1 to 4096 sets the urgency threshold
   --window-us 100                   maximum intentional wait per router visit
   --timeout-ms 120000               per-request deadline, checked between jobs
@@ -178,28 +181,54 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
     let sessions = Vec.filled(cfg.lanes, Session {})
     let decoding = Vec.filled(cfg.lanes, false)
     let board = Board { rows: Vec.filled(cfg.lanes, Pending {}), sweep_turns: cfg.sweep_turns }
+    if cfg.adaptive_reads {
+        board.wait_cap_ns = cfg.window_us * 1000
+        board.feedback.ceiling = span_limit(cfg.read_span, store.slots.len(), store.stride, store.experts)
+    }
     let input = Vec.filled<u8>(1048576, 0)
     let share = cfg.mode == "convoy"
     let device = Host.device(0)
     let ops = Host.device(1)
     let disk = Host.disk()
-    let m = Metrics { mode: cfg.mode.clone(), f32_neon: cfg.f32_neon, started_ns: Host.now(), device_read_bytes: device, device_read_ops: ops }
+    let m = Metrics { mode: cfg.mode.clone(), f32_neon: cfg.f32_neon, adaptive_reads: cfg.adaptive_reads, started_ns: Host.now(), device_read_bytes: device, device_read_ops: ops }
     let eof = false
     let fault = false
     while Host.stopping() == 0 {
         let epoch = Host.epoch()
         if !eof { eof = intake(mut sessions, mut m, mut input, cfg, board, store, disk) }
         let running = poll_lanes(mut sessions, mut board, mut decoding, mut m, store, cfg)
-        if choose(board, store, Host.now(), cfg.window_us * 1000, running, share) is .Some(next) {
-            if next.wait_ns > 0 {
-                Host.wait(epoch, (next.wait_ns + 999) / 1000)
-                continue
+        let grace = if cfg.adaptive_reads { allowance(board.feedback, board.wait_cap_ns) } else { cfg.window_us * 1000 }
+        let selected = Host.now()
+        if choose(board, store, selected, grace, running, share) is .Some(next) {
+            if next.wait_ns > 0 && (!cfg.adaptive_reads || !group_ready(board, next, store)) {
+                if !cfg.adaptive_reads {
+                    Host.wait(epoch, (next.wait_ns + 999) / 1000)
+                    continue
+                }
+                // Scanning the board uses part of the original budget. Never
+                // round up or enter the host if no whole microsecond remains.
+                let before = Host.now()
+                let micros = remaining_us(next.wait_ns, before - selected)
+                if micros > 0 {
+                    Host.wait(epoch, micros)
+                    board.feedback.waits += 1
+                    board.feedback.waited_ns += Host.now() - before
+                    continue
+                }
             }
+            let before = store.read_ns - store.hidden_ns
+            let loads = store.misses
+            let began = if cfg.adaptive_reads { Host.now() } else { 0u64 }
             if !issue(mut board, next, mut store, mut sessions, mut decoding, cfg) {
                 fault = true
                 break
             }
             release_rows(mut board)
+            if cfg.adaptive_reads {
+                let stall = store.read_ns - store.hidden_ns - before
+                observe(mut board.feedback, Host.now() - began, stall)
+                if store.misses - loads > 1 { board.feedback.grouped += 1 }
+            }
         } else {
             if eof && running == 0 { break }
             if cfg.engine && !eof && idle(sessions).is_some() { continue }

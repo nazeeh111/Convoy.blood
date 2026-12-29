@@ -10,6 +10,8 @@ A router selects *K* experts per token and layer. Two prompts can have unrelated
 * [Exact speculative decoding](https://arxiv.org/abs/2211.17192) verifies proposals against a target. For an offloaded MoE, a rejected branch can still require its own expert reads. [SpecFit](https://arxiv.org/abs/2610.15417) treats transfer cost as a reason to choose the verification subtree carefully. [MoE-Spec](https://arxiv.org/abs/2602.16052) budgets experts during verification. Convoy has no draft model, router prediction, expert substitution or pruning. Every decoded token comes from the original target's greedy decision. Speculation is a research comparison. There is no claim of a speculative decoding speedup.
 * The [llama.cpp MoE cache](https://github.com/ggml-org/llama.cpp/blob/master/docs/moe-cache.md) addresses CPU/GPU placement. A page-cache hit, a resident CPU slot, a shared device transfer and an avoided SSD operation are different events. This study records them separately where observable.
 
+[APRO-MoE](https://arxiv.org/abs/2612.16084) stores a low-precision base in memory and fetches selected refinements. That is a different numerical contract. The [feedback policy](adaptive.md) changes transfer width and intentional waiting while using the original GGUF bytes for every selected rank. It treats time overlapped with a previous multiply separately from exposed stalls.
+
 The [compiled controller replay](controller-replay.md) checks the fixed scheduler against the independent CPU model at every transfer, destination and dispatch boundary. The [486-run receipt](../results/trace/CONTROLLER.md) covers two external trace sets. It also checks short reads and partial-transfer failures without model weights.
 
 ## Replay before native expert execution

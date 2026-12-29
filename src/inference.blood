@@ -82,6 +82,22 @@ pub struct Metrics {
     pub sweep_turns: u64 = 0
     pub urgent_turns: u64 = 0
     pub max_first_dispatch_ns: u64 = 0
+    pub adaptive_reads: bool = false
+    pub adaptive_span: u64 = 0
+    pub adaptive_peak_span: u64 = 0
+    pub adaptive_increases: u64 = 0
+    pub adaptive_decreases: u64 = 0
+    pub adaptive_wait_calls: u64 = 0
+    pub adaptive_wait_ns: u64 = 0
+    pub adaptive_grace_ns: u64 = 0
+    pub adaptive_slow_windows: u64 = 0
+    pub adaptive_fast_windows: u64 = 0
+    pub adaptive_overlapped_groups: u64 = 0
+    pub adaptive_grouped_reads: u64 = 0
+    pub adaptive_active_ns: u64 = 0
+    pub adaptive_stall_ns: u64 = 0
+    pub adaptive_stall_permille: u64 = 0
+    pub overlapped_read_ns: u64 = 0
 }
 
 // Only a successfully started graph counts as an admission. Catalog
@@ -127,6 +143,23 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
     report.eviction_assists = b.assists
     report.owner_turns = b.turn
     report.max_dispatches_per_turn = b.max_jobs_per_turn
+    if m.adaptive_reads {
+        report.adaptive_span = b.feedback.width
+        report.adaptive_peak_span = b.feedback.peak
+        report.adaptive_increases = b.feedback.increases
+        report.adaptive_decreases = b.feedback.decreases
+        report.adaptive_wait_calls = b.feedback.waits
+        report.adaptive_wait_ns = b.feedback.waited_ns
+        report.adaptive_grace_ns = allowance(b.feedback, b.wait_cap_ns)
+        report.adaptive_slow_windows = b.feedback.slow_windows
+        report.adaptive_fast_windows = b.feedback.fast_windows
+        report.adaptive_overlapped_groups = b.feedback.overlapped_groups
+        report.adaptive_grouped_reads = b.feedback.grouped
+        report.adaptive_active_ns = b.feedback.active_ns
+        report.adaptive_stall_ns = b.feedback.exposed_ns
+        report.adaptive_stall_permille = b.feedback.stall_permille
+        report.overlapped_read_ns = store.hidden_ns
+    }
     report.hits = store.hits
     report.rank_outputs = b.visits
     report.neon_vectors = Host.info(10)

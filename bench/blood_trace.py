@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 
+import checkpoint
 from fixtures import digest
 from measure import guard
 from replay import INPUTS,selections
@@ -239,12 +240,16 @@ def plans(name,sequences):
                     yield profile,n,first,policy
 
 
-def test_real(runtime,o):
-    records=[]
+def test_real(runtime,o,records,append):
+    completed = len(records)
+    cursor = 0
     for model,experts,layers,streams in selections(o.routes):
         paths=pack(streams,experts,layers)
         previous=None
         for profile,n,first,policy in plans(model,len(paths)):
+            if cursor < completed:
+                cursor += 1
+                continue
             if previous!=(profile,n):
                 print(model,profile,n,"agents",len(records),"cohorts checked so far",flush=True)
                 guard(Path(tempfile.gettempdir()),o.reserve_gib,o.min_free_percent)
@@ -253,7 +258,10 @@ def test_real(runtime,o):
             width,slack=POLICIES[policy]
             data=run(runtime,group,layers,experts,COSTS[profile],width=width,slack=slack,
                      share=policy!="interleaved",fault=int(profile=="cheap"),planar=profile=="cheap")
-            records.append(dict(model=model,profile=profile,agents=n,first=first,policy=policy,**data))
+            row = dict(model=model,profile=profile,agents=n,first=first,policy=policy,**data)
+            append(row)
+            records.append(row)
+            cursor += 1
     return records
 
 
@@ -397,9 +405,18 @@ def main():
         language=natural(runtime)
         print("12 measured language cohorts and 35,712 rank destinations verified",flush=True)
         if not o.out:return
-        cases=test_real(runtime,o)
         doc=dict(schema=1,controller=digest(runtime[0]),controls=controls,language=language,
-                 inputs={k:v[1] for k,v in INPUTS.items()},runs=cases)
+                 inputs={k:v[1] for k,v in INPUTS.items()})
+        o.out.parent.mkdir(parents=True,exist_ok=True)
+        expected=[(name,*x) for name,count in (("olmoe",36),("granite",12)) for x in plans(name,count)]
+        def prior(index,row):
+            fields=("model","profile","agents","first","policy")
+            need(index<len(expected) and tuple(row[k] for k in fields)==expected[index],
+                 "wrong trace checkpoint order")
+        header=dict(metadata=doc.copy(),harness={k:digest(ROOT/"bench"/k) for k in
+                    ("blood_trace.py","trace_host.cpp","sweep_replay.py","replay.py","checkpoint.py")})
+        with checkpoint.resume(o.out,header,prior) as (saved,append):
+            doc["runs"]=test_real(runtime,o,saved,append)
     text=report(doc)
     o.out.mkdir(mode=0o700,parents=True)
     with (o.out/"controller.json").open("x") as f:
@@ -407,6 +424,8 @@ def main():
         f.write("\n")
     with (o.out/"CONTROLLER.md").open("x") as f:f.write(text)
     verify(o.out)
+    need(json.loads((o.out/"controller.json").read_text())==doc,"changed result on readback")
+    checkpoint.finish(o.out,header,doc["runs"])
 
 
 if __name__=="__main__":main()

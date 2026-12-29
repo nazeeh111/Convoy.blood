@@ -13,6 +13,8 @@ pub struct Pending {
 
 pub struct Board {
     pub rows: Vec<Pending>
+    pub feedback: Feedback = Feedback {}
+    pub wait_cap_ns: u64 = 0
     pub cursor: u64 = 0
     pub pivot: u64 = 0
     pub sweep_turns: u64 = 0
@@ -201,14 +203,23 @@ priv fn join_arrivals(mut b: Board, span: Extent, store: Loader, mut sessions: V
 
 priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
     let share = cfg.mode == "convoy"
-    if cfg.drain_victims && lookup(store, choice.key).is_none() {
-        return issue_span(mut b, choice, mut store, mut sessions, mut decoding, cfg)
+    let width = if cfg.adaptive_reads { b.feedback.width } else { cfg.read_span }
+    if (cfg.drain_victims || width > 1) && lookup(store, choice.key).is_none() {
+        let part = extent(b, store, choice.key, width)
+        // Preserve the overlapped single-key path if no neighbor is ready.
+        if cfg.drain_victims || part.count > 1 {
+            return issue_span(mut b, choice, part, mut store, mut sessions, mut decoding, cfg)
+        }
     }
     let misses = store.misses
+    let measuring = cfg.adaptive_reads && cfg.pipeline && b.pinned.is_some()
     let dest = fetch(mut store, choice.key, b.pinned)
     Host.join()
     b.pinned = .None
     let .Some(slot) = dest else { return false }
+    if measuring && store.misses > misses {
+        store.hidden_ns += covered_ns(store.read_started, store.read_ended, Host.info(11))
+    }
     // A graph may have reached this very layer during pread. Give it the
     // in-hand read immediately, before a different key can evict the slot.
     if share && store.misses > misses {

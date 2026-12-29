@@ -1,0 +1,106 @@
+namespace convoy
+
+test "adaptive widths step up on read stalls and back down on cache hits" {
+    let f = Feedback { ceiling: 4 }
+    assert allowance(f, 100000) == 0
+    for _ in 0..3u64 { observe(mut f, 100000, 90000) }
+    assert f.width == 1 && f.increases == 0
+    observe(mut f, 100000, 90000)
+    assert f.width == 2 && allowance(f, 100000) == 11250
+    assert allowance(f, 1000) == 1000 && allowance(f, 0) == 0
+    for _ in 0..4u64 { observe(mut f, 100000, 90000) }
+    assert f.width == 4 && f.increases == 2 && f.stall_permille == 900
+    observe(mut f, 1000, 0)
+    assert allowance(f, 100000) == 0
+    for _ in 0..7u64 { observe(mut f, 1000, 0) }
+    assert f.width == 1 && f.decreases == 2 && f.stall_permille == 0
+    assert f.samples == 16 && f.exposed_ns == 720000 && f.active_ns == 808000
+}
+
+test "adaptive reads ignore low-latency traffic and hold the middle band" {
+    let f = Feedback { ceiling: 3 }
+    for _ in 0..64u64 { observe(mut f, 1500, 1400) }
+    assert f.width == 1 && f.increases == 0 && allowance(f, 100000) == 0
+    for _ in 0..8u64 { observe(mut f, 100000, 50000) }
+    assert f.width == 3 && f.peak == 3
+    for _ in 0..16u64 { observe(mut f, 100000, 40000) }
+    assert f.width == 3 && allowance(f, 100000) == 0
+    for _ in 0..8u64 { observe(mut f, 100000, 25000) }
+    assert f.width == 1 && f.decreases == 2
+}
+
+test "one scheduling outlier cannot create or sustain grace" {
+    let f = Feedback { ceiling: 4 }
+    for _ in 0..4u64 {
+        for _ in 0..3u64 { observe(mut f, 3000, 2000) }
+        observe(mut f, 50000000, 49000000)
+        assert f.width == 1 && allowance(f, 100000) == 0
+    }
+    for _ in 0..8u64 { observe(mut f, 500000, 400000) }
+    assert f.width == 4 && f.slow_windows == 2
+    for _ in 0..3u64 { observe(mut f, 3000, 2000) }
+    observe(mut f, 50000000, 49000000)
+    assert f.width == 2 && allowance(f, 100000) == 0 && f.fast_windows == 5
+}
+
+test "hidden compute cannot be billed as a read stall" {
+    assert covered_ns(100, 400, 0) == 0
+    assert covered_ns(100, 400, 100) == 0
+    assert covered_ns(100, 400, 230) == 130
+    assert covered_ns(100, 400, 400) == 300
+    assert covered_ns(100, 400, 500) == 300
+    let f = Feedback { ceiling: 1 }
+    for _ in 0..20u64 { observe(mut f, 20000000, 19000000) }
+    assert f.width == 1 && f.peak == 1 && allowance(f, 100000) == 0
+    assert f.stall_permille == 950
+}
+
+test "existing contiguous and shared work cancels adaptive grace" {
+    let s = Loader { experts: 8, top: 2 }
+    let b = Board { rows: Vec.filled(3, Pending {}) }
+    assert register(mut b, 0, 1, [7, 3], s, 100)
+    let c = Choice { lane: 0, key: 15 }
+    assert !group_ready(b, c, s)
+    assert register(mut b, 1, 2, [0, 6], s, 101)
+    assert !group_ready(b, c, s)
+    assert register(mut b, 2, 1, [6, 2], s, 102)
+    assert group_ready(b, c, s)
+    s.resident = Vec.filled(24, 0)
+    s.resident[14] = 1
+    assert group_ready(b, c, s)
+    b.rows[2] = Pending {}
+    s.resident[16] = 1
+    assert group_ready(b, c, s)
+    s.resident[16] = 0
+    assert !group_ready(b, c, s)
+    assert register(mut b, 2, 1, [0, 7], s, 103)
+    assert group_ready(b, c, s)
+}
+
+test "time spent scanning the board comes out of adaptive grace" {
+    assert remaining_us(3000, 0) == 3
+    assert remaining_us(3000, 1) == 2
+    assert remaining_us(3000, 2001) == 0
+    assert remaining_us(3000, 3000) == 0
+    assert remaining_us(3000, 8000) == 0
+}
+
+test "read feedback stays within requested width and original deadline" (seed: u64) {
+    let ceiling = seed % 16 + 1
+    let f = Feedback { ceiling: ceiling }
+    for i in 0..40u64 {
+        let duration = (seed % 1000000 + 1909 * i) % 500000 + 1
+        let stall = if i % 13 < 6 { duration } else { 0u64 }
+        observe(mut f, duration, stall)
+        assert f.width >= 1 && f.width <= ceiling && f.peak <= ceiling
+        assert f.stall_permille <= 1000 && f.exposed_ns <= f.active_ns
+        assert allowance(f, 100000) <= 100000
+        if stall == 0 { assert allowance(f, 100000) == 0 }
+    }
+    let s = Loader { experts: 8, top: 2 }
+    let b = Board { rows: Vec.filled(2, Pending {}) }
+    assert register(mut b, 0, 0, [0, 6], s, 1)
+    let .Some(c) = choose(b, s, 100001, allowance(f, 100000), 1, true) else { assert false
+        return }
+    assert c.wait_ns == 0
+}

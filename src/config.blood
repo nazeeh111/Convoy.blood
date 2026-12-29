@@ -26,9 +26,11 @@ pub struct Config {
     pub slots: u64 = 8
     pub cache_mib: u64 = 512
     pub kv_mib: u64 = 0
+    pub payload_mib: u64 = 0
     pub planar: bool = false
     pub f32_neon: bool = false
     pub read_span: u64 = 1
+    pub adaptive_reads: bool = false
     pub drain_victims: bool = false
     pub sweep_turns: u64 = 0
     pub window_us: u64 = 100
@@ -51,11 +53,14 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     }
     c.engine = args[0] == "engine"
     c.inspect = args[0] == "inspect"
+    let span_set = false
     let i: u64 = 1
     while i < args.len() {
         let opt = args[i].clone()
         i += 1
         if opt == "--uncached" { c.uncached = true
+            continue }
+        if opt == "--adaptive-reads" { c.adaptive_reads = true
             continue }
         if opt == "--drain-victims" { c.drain_victims = true
             continue }
@@ -87,11 +92,15 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
             "--slots" => c.slots = integer(v, 1, 65536)?
             "--cache-mib" => c.cache_mib = integer(v, 1, 32768)?
             "--kv-mib" => c.kv_mib = integer(v, 1, 1048576)?
+            "--payload-mib" => c.payload_mib = integer(v, 1, 1048576)?
             "--cache-layout" => {
                 if v != "planes" && v != "slots" { fail reject("cache layout must be slots or planes") }
                 c.planar = v == "planes"
             }
-            "--read-span" => c.read_span = integer(v, 1, 16)?
+            "--read-span" => {
+                c.read_span = integer(v, 1, 16)?
+                span_set = true
+            }
             "--sweep-turns" => c.sweep_turns = integer(v, 0, 4096)?
             "--window-us" => c.window_us = integer(v, 0, 10000)?
             "--timeout-ms" => c.timeout_ms = integer(v, 1, 3600000)?
@@ -104,7 +113,10 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     if c.mode != "convoy" && c.mode != "interleaved" && c.mode != "llama" {
         fail reject("--mode must be convoy, interleaved or llama")
     }
-    if c.read_span > 1 { c.drain_victims = true }
+    if c.adaptive_reads {
+        if c.mode != "convoy" { fail reject("adaptive reads require convoy mode") }
+        if !span_set { c.read_span = 4 }
+    } else if c.read_span > 1 { c.drain_victims = true }
     if c.sweep_turns > 0 && c.mode != "convoy" { fail reject("layer ordering requires convoy mode") }
     if c.drain_victims && c.mode != "convoy" { fail reject("grouped reads require convoy mode") }
     if c.mode == "llama" && c.f32_neon { fail reject("mmap reference uses its own kernels") }

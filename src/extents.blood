@@ -97,9 +97,10 @@ priv fn fill_span(mut store: Loader, slots: Vec<u64>, span: Extent) -> bool need
         if slot.touch != 0 { store.resident[slot.key] = 0 }
         store.slots[id] = Slot {}
     }
-    let start = Host.now()
+    store.read_started = Host.now()
     let ok = transfer_span(mut store, slots, span.first)
-    store.read_ns += Host.now() - start
+    store.read_ended = Host.now()
+    store.read_ns += store.read_ended - store.read_started
     if !ok { return false }
     for offset in 0..slots.len() {
         let key = span.first + offset
@@ -122,6 +123,10 @@ priv fn serve_victims(mut b: Board, mut store: Loader, slots: Vec<u64>, decoding
         if old.touch == 0 { continue }
         let w = gather(mut b, old.key, store, decoding, .None, Host.now())
         if w.lanes == 0 { continue }
+        if b.pinned.is_some() {
+            Host.join()
+            b.pinned = .None
+        }
         if Host.apply(id, old.key / store.experts, old.key % store.experts, w.jobs) != 0 { return false }
         Host.join()
         store.hits += 1
@@ -145,16 +150,32 @@ priv fn order_slots(mut slots: Vec<u64>) {
     }
 }
 
-priv fn issue_span(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
-    let span = extent(b, store, choice.key, cfg.read_span)
+priv fn issue_span(mut b: Board, choice: Choice, span: Extent, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
     let slots = reserve(store.slots, span.count)
     if slots.len() != span.count { return false }
-    Host.join()
-    b.pinned = .None
+    // In adaptive mode an in-flight multiply can use its immutable slot
+    // while an entire disjoint extent is read. An actual eviction assist
+    // joins first. Reservation still uses the same deterministic LRU set.
+    let overlap = false
+    if cfg.adaptive_reads && cfg.pipeline && b.pinned is .Some(pin) {
+        overlap = !slots.contains(pin)
+    }
+    if !overlap {
+        Host.join()
+        b.pinned = .None
+    }
     start_turn(mut b, choice.lane)
     if !serve_victims(mut b, mut store, slots, decoding) { return false }
     if cfg.planar { order_slots(mut slots) }
-    if !fill_span(mut store, slots, span) { return false }
+    let ok = fill_span(mut store, slots, span)
+    if b.pinned.is_some() {
+        Host.join()
+        b.pinned = .None
+        let hidden = covered_ns(store.read_started, store.read_ended, Host.info(11))
+        store.hidden_ns += hidden
+        if hidden > 0 && span.count > 1 { b.feedback.overlapped_groups += 1 }
+    }
+    if !ok { return false }
     if !join_arrivals(mut b, span, store, mut sessions, mut decoding, cfg.audit) { return false }
     // All keys in the extent are demanded. Compute the original owner's
     // choice first, then consume the other keys in the same scheduling turn.

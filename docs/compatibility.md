@@ -70,6 +70,8 @@ Use `GET /metrics` to inspect the following counts without exposing prompt or to
 | `parked_requests`, `pending_ranks` | Requests with outstanding expert work registered on the Blood scheduler and the total number of such ranks. Prefill can contribute several tokens per request. |
 | `max_lanes_on_miss`, `max_decoders_on_miss` | Largest distinct request count and largest decode-only request count on any one freshly fetched expert. The maxima need not come from the same load. Cache hits do not count. |
 
+With [adaptive reads](adaptive.md#reading-the-counters), the same endpoint exposes the current read width, recent stall fraction, actual wait calls, measured overlap and changes of direction. The scheduler never sends this information in a chat or generation stream.
+
 An owner turn can involve several dispatches and variable I/O. The maximum gap is a bound in owner turns, independent of the per-request wall-clock deadline. Run `python3 tests/churn.py` against a build and the recorded Cues model. For an offline check use `python3 tests/churn.py --check results/sharing/churn.json`.
 
 ## Endpoints

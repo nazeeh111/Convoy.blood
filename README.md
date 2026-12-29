@@ -2,7 +2,15 @@
 
 **One expert read can advance several unrelated conversations.** Convoy is an experimental local inference server for sparse GGUF models whose expert weights exceed RAM. A Blood scheduler collects real router decisions, fetches only selected experts and computes every matching request’s pending work while those weights are resident.
 
-[Run the server](#run-the-server) · [Verify offline](#verify-the-results-offline) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
+[Run the server](#run-the-server) · [Check your own model](docs/adaptive.md) · [Verify offline](#verify-the-results-offline) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
+
+## Check a model in one command
+
+After the [build](#run-the-server), run `./convoy doctor --model /path/to/model.gguf`. It checks the fit, compares greedy output and tests live Ollama streams without opening a port. It also counts fresh expert reads that served decoders **after their answers diverged**. Add `--plan` for metadata only. Build the [stock reference](docs/benchmark.md) to check every rank against independent llama.cpp.
+
+[Adaptive reads](docs/adaptive.md) are opt-in. Pass `--adaptive-reads` to `serve` or `engine` to widen contiguous reads during sustained stalls and stop waiting on warm work. Run `./convoy doctor --model /path/to/model.gguf --compare` for a matched comparison including the slowest request. The default stays fixed. A repeatable gain on a RAM-capped pretrained model remains unproven.
+
+The [1–16 lane adaptive audit](docs/adaptive.md#what-ran-on-the-release-build) matched 94,816 ordered expert selections, 2,576 output IDs and 512 HTTP replies on two small checkpoints. Of 2,370 fresh shared decoder reads, 1,861 served requests with different generated prefixes.
 
 ## One load in the running engine
 
@@ -32,7 +40,7 @@ The [matched kernel comparison](docs/runtime-comparison.md) kept all 30,720 resp
 
 ### Open-ended continuation after divergence
 
-A [379,520-parameter MoE trained on Shakespeare](docs/language.md) predicted 53.37% of held-out characters correctly. It reproduced zero complete 32-byte passages when generating from its own decisions. All eight [audited modes](results/language/QUALITY.md) followed the independent decoder on every token and expert rank. In the grouped run **2,464 of 2,480 shared decoder loads** served an already-diverged pair. One load served 11 requests at nine different generation positions.
+A [379,520-parameter MoE trained on Shakespeare](docs/language.md) predicted 53.37% of held-out characters correctly. It reproduced zero complete 32-byte passages when generating from its own decisions. All eight [audited modes](results/language/QUALITY.md) followed the independent decoder on every token and expert rank. In the grouped run **2,464 of 2,480 shared decoder loads** served an already-diverged pair. [One load](results/language/continuations.svg) served 11 requests at nine different generation positions.
 
 [Real speculative branches](results/language/VERIFICATION.md) explain one decision to keep a proposed optimization out of the server. At 16 agents, allowing guesses to use any already selected expert saved 11.9% of cold logical loads, but only 1.8% of read ranges, for 49.0% more rank work. A [hard work limit per request](results/language/BUDGET.md) reduced the extra computation to 8.2% with 7.4% fewer loads and 2.6% fewer ranges. These are CPU replay counts.
 
@@ -120,7 +128,7 @@ make
 ./convoy serve --model /path/to/model.gguf --name convoy --lanes 4 --slots 8 --kv-mib 2048
 ```
 
-Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The [model coverage matrix](docs/model-coverage.md) covers Qwen3MoE plus synthetic OLMoE and Mixtral-style Llama graphs. Fifteen small GGUF variants exercise all 13 supported expert tensor formats. Each policy matched 40,325 ordered ranks and 644 output IDs against independent llama.cpp. The dense backbone, KV caches, scratch and configured expert slots must fit. The loader takes the smaller of the slot count and the number of complete expert buffers fitting in `--cache-mib` (default 512 MiB). This budget covers the expert buffers alone. [Inspect the model](docs/preflight.md) before allocating any contexts. The optional `--kv-mib` limit applies to the estimated KV payload across all lanes. Reduce `--lanes` and `--ctx` to shrink the private KV allocation. The default chat format is ChatML. Use `--chat-template model` on both `inspect` and `serve` to select a recognized template from the GGUF. For a custom format, send your own rendered prompt with `raw:true`.
+Bring a trusted, single-file GGUF. No model weights are distributed. The loader expects a top-k SwiGLU expert bank with separate gate, up and down tensors in every layer. The [model coverage matrix](docs/model-coverage.md) covers Qwen3MoE plus synthetic OLMoE and Mixtral-style Llama graphs. Fifteen small GGUF variants exercise all 13 supported expert tensor formats. Each policy matched 40,325 ordered ranks and 644 output IDs against independent llama.cpp. The dense backbone, KV caches, scratch and configured expert slots must fit. The loader takes the smaller of the slot count and the number of complete expert buffers fitting in `--cache-mib` (default 512 MiB). This budget covers the expert buffers alone. [Inspect the model](docs/preflight.md) before allocating any contexts. The optional `--kv-mib` limit applies to the estimated KV payload across all lanes. Use [`--payload-mib`](docs/preflight.md#fit-slots-to-the-remaining-budget) to fit whole expert slots after reserving the other file bytes and private KV. Keep additional headroom for runtime and OS overhead. Reduce `--lanes` and `--ctx` to shrink the private KV allocation. The default chat format is ChatML. Use `--chat-template model` on both `inspect` and `serve` to select a recognized template from the GGUF. For a custom format, send your own rendered prompt with `raw:true`.
 
 ```sh
 curl -N http://127.0.0.1:11435/api/generate \
@@ -162,6 +170,8 @@ make evidence
 ```
 
 Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks **137,856 replies from 5,232 timed trials**. These include 88,704 Cues replies and 49,152 Swatch replies. Calibration adds 5,856 observations from 732 trials. The same small task sets recur across configurations. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
+
+A [separate run through the compiled Blood scheduler](results/trace/CONTROLLER.md) matched 22,197,855 ordered simulation events on recorded routes. It checks every destination and all three symbolic matrix stripes, including interrupted transfers.
 
 To **rerun** the route experiments, install NumPy and run `make replay`. It fetches two pinned, hash-checked trace files. The replay estimates how alignment affects reuse and [bounds missing draft routes](docs/draft-bounds.md). On the twelve-lane Granite sample, six correct proposals still required one extra file range. [Research and methods](docs/research.md) explain the assumptions.
 

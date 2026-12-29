@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline branches ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime compare-language control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
+.PHONY: all setup example native blood check test doctor check-feedback evidence explore smoke probe listen replay baseline branches ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime compare-language control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
 all: blood
 
 setup:
@@ -39,6 +39,15 @@ native:
 blood: native
 	"$(PYTHON)" tools/toolchain.py --check "$(BLOOD)"
 	cd src && "$(BLOOD)" build convoy.main --release -o ../build/convoy
+
+doctor:
+	./convoy doctor --model "$(MODEL)"
+
+check-feedback:
+	"$(PYTHON)" -B -E -S tests/adaptive.py
+	"$(PYTHON)" -B -E -S tests/diagnostics.py
+	"$(PYTHON)" -B -E -S tests/controller.py
+	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
 
 check:
 	cd src && "$(BLOOD)" check && "$(BLOOD)" lint

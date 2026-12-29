@@ -30,6 +30,9 @@ pub struct Loader {
     pub merged: u64 = 0
     pub widest: u64 = 0
     pub read_ns: u64 = 0
+    pub read_started: u64 = 0
+    pub read_ended: u64 = 0
+    pub hidden_ns: u64 = 0
 }
 
 priv fn in_bounds(s: Span, experts: u64, file_size: u64) -> bool {
@@ -75,7 +78,8 @@ priv fn allocate(mut store: Loader, size: u64, cfg: Config) needs { Host } fails
     if cfg.mode == "llama" { return }
     // Bit 0 starts the compute worker. Bit 1 requests shared tensor planes.
     // Bit 2 permits the exact-order F32 NEON register tile.
-    let flags = flag(cfg.pipeline) + 2 * flag(cfg.planar) + 4 * flag(cfg.f32_neon)
+    // Bit 3 requests worker completion timestamps for adaptive reads.
+    let flags = flag(cfg.pipeline) + 2 * flag(cfg.planar) + 4 * flag(cfg.f32_neon) + 8 * flag(cfg.adaptive_reads)
     if size == 0 || Host.allocate(size, store.stride, flags) != 0 {
         fail reject("cannot allocate the requested expert cache")
     }
@@ -143,9 +147,10 @@ priv fn fetch(mut store: Loader, key: u64, pinned: Option<u64>) -> Option<u64> n
     let old = store.slots[slot]
     if old.touch != 0 { store.resident[old.key] = 0 }
     store.slots[slot] = Slot {}
-    let began = Host.now()
+    store.read_started = Host.now()
     let ok = transfer(mut store, slot, key)
-    store.read_ns += Host.now() - began
+    store.read_ended = Host.now()
+    store.read_ns += store.read_ended - store.read_started
     if !ok { return .None }
     store.misses += 1
     store.widest = std.num.max(store.widest, 1)
