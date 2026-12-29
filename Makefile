@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
+.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline branches ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
 all: blood
 
 setup:
@@ -102,6 +102,9 @@ replay:
 
 baseline:
 	"$(PYTHON)" bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)
+
+branches:
+	"$(PYTHON)" bench/build_server.py --source "$(LLAMA_DIR)" --reuse --branches-only
 
 ollama:
 	"$(PYTHON)" bench/build_ollama.py

@@ -32,3 +32,16 @@ Assume each layer starts cold and equal-size expert groups. Count one logical lo
 ## Decision rule
 
 The primary comparison is covered versus greedy on the full 64 requests. Require exact output and retained route parity, no extra keys at any layer, at least 5% fewer cold loads and at least 5% fewer ranges at both 8 and 16 agents, and no more than 20% additional routed rank work at either count. A failure leaves this mechanism in the research code. A pass warrants an experimental implementation and a separate timing decision. Continue to report the full and one-extra alternatives even if they win a different objective.
+
+## Inspect the implementation
+
+The [C++ target probe](../bench/llama_branches.cpp) runs with an unmodified llama.cpp library. It requests one output for each candidate input and rolls the KV cache back after every tentative pass. It shares the [router capture callback](../bench/llama_tap.hpp) with the independent engine. The [CPU simulator](../bench/verification.py) separately reconstructs the donor choice and checks every shorter pass against the longest branch. A position cut at a later layer still pays for its earlier multiplications.
+
+After `make baseline`, run `make branches` to reuse the same verified static build. The following checks need no Shakespeare training. The second one uses Cues to exercise the live library and requires `make example`.
+
+```sh
+python3 -B -E -S tests/verification.py
+python3 -B -E -S tests/verification.py --live build/llama-branches
+```
+
+The hand tests include a fully rejected proposal, a late cut and another lane supplying every missing key. The independent search tries every vector of admissible prefix lengths on small random frontiers. The live fixture places a request before and after other continuations to detect history leakage. These checks include corrupted donor and prediction records.

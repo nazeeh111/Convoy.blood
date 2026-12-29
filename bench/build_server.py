@@ -38,14 +38,14 @@ SERVE = """
 """
 
 
-def link_batch(cmd,folder,src,dest):
+def link_batch(cmd,folder,src,dest,entry="llama_batch.cpp"):
     # Link the engine oracle against the exact static libraries from the
     # unmodified server build. Import no router hooks or HTTP overrides.
     args=cmd.copy()
     main=next(i for i,x in enumerate(args) if x.endswith("/main.cpp.o"))
     args[main:main+1]=["-std=c++17","-Wno-deprecated-declarations",
                        "-I",str(src/"include"),"-I",str(src/"ggml/include"),
-                       str(ROOT/"bench/llama_batch.cpp")]
+                       str(ROOT/"bench"/entry)]
     args[args.index("-o")+1]=str(dest)
     if sys.platform=="darwin":args+=["-framework","IOKit","-framework","CoreFoundation"]
     subprocess.run(args,cwd=folder,check=True)
@@ -67,6 +67,9 @@ def run(args):
         subprocess.run(["cmake","--build",out,"--target","llama-server","-j",str(args.jobs)],check=True)
     folder=out/"tools/server"
     cmd=shlex.split((folder/"CMakeFiles/llama-server.dir/link.txt").read_text())
+    if args.branches_only:
+        link_batch(cmd,folder,src,dest.with_name("llama-branches"),"llama_branches.cpp")
+        return
     link_batch(cmd,folder,src,dest.with_name("llama-batch"))
     if args.batch_only:return
     original=(src/"vendor/cpp-httplib/httplib.cpp").read_text()
@@ -94,7 +97,9 @@ if __name__=="__main__":
     ap=argparse.ArgumentParser()
     ap.add_argument("--source",type=Path,default=ROOT/".local"/"llama.cpp")
     ap.add_argument("--build",type=Path,default=ROOT/"build"/"baseline")
-    ap.add_argument("--batch-only",action="store_true",help="only link the clean engine oracle")
+    binary=ap.add_mutually_exclusive_group()
+    binary.add_argument("--batch-only",action="store_true",help="only link the clean engine oracle")
+    binary.add_argument("--branches-only",action="store_true",help="only link the independent branch verifier")
     ap.add_argument("--reuse",action="store_true",help="use an existing trusted stock static CMake build")
     ap.add_argument("--out",type=Path,default=ROOT/"build"/"llama-server-fd")
     ap.add_argument("-j","--jobs",type=int,default=2)
