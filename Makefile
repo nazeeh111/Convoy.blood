@@ -98,6 +98,7 @@ replay:
 	"$(PYTHON)" bench/holdout_report.py
 	"$(PYTHON)" bench/shadow.py --out results/trace/shadow.csv
 	"$(PYTHON)" bench/shadow_report.py results/trace
+	"$(PYTHON)" bench/shadow_figure.py results/trace/shadow.svg
 
 baseline:
 	"$(PYTHON)" bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)

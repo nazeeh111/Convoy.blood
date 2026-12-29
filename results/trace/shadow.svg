@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 520" role="img" aria-labelledby="title desc">
+<title id="title">Logical expert loads saved at a fixed cache order</title>
+<desc id="desc">Four CPU replay comparisons. A bar measures actual savings from shadow scheduling. A ring marks the largest possible savings with the given tag order and deadlines. Staggered Granite stays below ten percent even at that limit.</desc>
+<rect width="1120" height="520" rx="16" fill="#faf9f6"/>
+<g font-family="system-ui, sans-serif">
+<text x="32" y="47" fill="#142f45" font-size="30" font-weight="700" text-anchor="start">How much can sharing save at a fixed cache order?</text>
+<text x="32" y="78" fill="#425e70" font-size="17" font-weight="450" text-anchor="start">Logical loads avoided relative to interleaving    /    eight expert slots    /    CPU replay</text>
+<path d="M33 113h30" stroke="#00695e" stroke-width="12"/>
+<text x="74" y="118" fill="#142f45" font-size="15" font-weight="500" text-anchor="start">Shadow policy</text>
+<path d="M232 113h33" stroke="#142f45" stroke-width="2"/>
+<circle cx="265" cy="113" r="6" fill="#faf9f6" stroke="#142f45" stroke-width="2.5"/>
+<text x="279" y="118" fill="#142f45" font-size="15" font-weight="500" text-anchor="start">Best possible at the same order</text>
+<path d="M583 102v21" stroke="#ac4325" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="598" y="118" fill="#ac4325" font-size="15" font-weight="550" text-anchor="start">10% requirement</text>
+<text x="32" y="164" fill="#425e70" font-size="15" font-weight="600" text-anchor="start">Trace</text>
+<text x="166" y="164" fill="#425e70" font-size="15" font-weight="600" text-anchor="start">Arrival</text>
+<text x="959" y="164" fill="#425e70" font-size="15" font-weight="600" text-anchor="end">Saved</text>
+<text x="1085" y="164" fill="#425e70" font-size="15" font-weight="600" text-anchor="end">Limit</text>
+<text x="307.0" y="164" fill="#425e70" font-size="14" font-weight="500" text-anchor="middle">0%</text>
+<path d="M307.0 178V409" stroke="#d7dfe2" stroke-width="1"/>
+<text x="413.0" y="164" fill="#425e70" font-size="14" font-weight="500" text-anchor="middle">5%</text>
+<path d="M413.0 178V409" stroke="#d7dfe2" stroke-width="1"/>
+<text x="519.0" y="164" fill="#425e70" font-size="14" font-weight="500" text-anchor="middle">10%</text>
+<path d="M519.0 178V409" stroke="#d7dfe2" stroke-width="1"/>
+<text x="625.0" y="164" fill="#425e70" font-size="14" font-weight="500" text-anchor="middle">15%</text>
+<path d="M625.0 178V409" stroke="#d7dfe2" stroke-width="1"/>
+<text x="731.0" y="164" fill="#425e70" font-size="14" font-weight="500" text-anchor="middle">20%</text>
+<path d="M731.0 178V409" stroke="#d7dfe2" stroke-width="1"/>
+<text x="837.0" y="164" fill="#425e70" font-size="14" font-weight="500" text-anchor="middle">25%</text>
+<path d="M837.0 178V409" stroke="#d7dfe2" stroke-width="1"/>
+<text x="32" y="211" fill="#142f45" font-size="17" font-weight="620" text-anchor="start">OLMoE · 16</text>
+<text x="166" y="211" fill="#425e70" font-size="16" font-weight="480" text-anchor="start">Together</text>
+<rect x="307" y="194" width="431.53" height="22" rx="3" fill="#00695e"><title>62,201 private loads, 49,540 with shadow scheduling</title></rect>
+<path d="M738.53 205H738.53" stroke="#142f45" stroke-width="2.5"/>
+<circle cx="738.53" cy="205" r="6.5" fill="#faf9f6" stroke="#142f45" stroke-width="2.5"><title>49,540 minimum logical loads</title></circle>
+<text x="959" y="211" fill="#00695e" font-size="19" font-weight="650" text-anchor="end">20.4%</text>
+<text x="1085" y="211" fill="#142f45" font-size="19" font-weight="650" text-anchor="end">20.4%</text>
+<text x="32" y="269" fill="#142f45" font-size="17" font-weight="620" text-anchor="start">OLMoE · 16</text>
+<text x="166" y="269" fill="#425e70" font-size="16" font-weight="480" text-anchor="start">Staggered</text>
+<rect x="307" y="252" width="232.64" height="22" rx="3" fill="#00695e"><title>101,069 private loads, 89,978 with shadow scheduling</title></rect>
+<path d="M539.64 263H602.28" stroke="#142f45" stroke-width="2.5"/>
+<circle cx="602.28" cy="263" r="6.5" fill="#faf9f6" stroke="#142f45" stroke-width="2.5"><title>86,992 minimum logical loads</title></circle>
+<text x="959" y="269" fill="#00695e" font-size="19" font-weight="650" text-anchor="end">11.0%</text>
+<text x="1085" y="269" fill="#142f45" font-size="19" font-weight="650" text-anchor="end">13.9%</text>
+<path d="M32 292H1088" stroke="#d7dfe2"/>
+<text x="32" y="327" fill="#142f45" font-size="17" font-weight="620" text-anchor="start">Granite · 12</text>
+<text x="166" y="327" fill="#425e70" font-size="16" font-weight="480" text-anchor="start">Together</text>
+<rect x="307" y="310" width="271.81" height="22" rx="3" fill="#00695e"><title>8,954 private loads, 7,806 with shadow scheduling</title></rect>
+<path d="M578.81 321H578.81" stroke="#142f45" stroke-width="2.5"/>
+<circle cx="578.81" cy="321" r="6.5" fill="#faf9f6" stroke="#142f45" stroke-width="2.5"><title>7,806 minimum logical loads</title></circle>
+<text x="959" y="327" fill="#00695e" font-size="19" font-weight="650" text-anchor="end">12.8%</text>
+<text x="1085" y="327" fill="#142f45" font-size="19" font-weight="650" text-anchor="end">12.8%</text>
+<text x="32" y="385" fill="#142f45" font-size="17" font-weight="620" text-anchor="start">Granite · 12</text>
+<text x="166" y="385" fill="#425e70" font-size="16" font-weight="480" text-anchor="start">Staggered</text>
+<rect x="307" y="368" width="41.61" height="22" rx="3" fill="#ac4325"><title>20,583 private loads, 20,179 with shadow scheduling</title></rect>
+<path d="M348.61 379H436.78" stroke="#142f45" stroke-width="2.5"/>
+<circle cx="436.78" cy="379" r="6.5" fill="#faf9f6" stroke="#142f45" stroke-width="2.5"><title>19,323 minimum logical loads</title></circle>
+<text x="959" y="385" fill="#ac4325" font-size="19" font-weight="650" text-anchor="end">2.0%</text>
+<text x="1085" y="385" fill="#142f45" font-size="19" font-weight="650" text-anchor="end">6.1%</text>
+<path d="M519.0 177V405" stroke="#faf9f6" stroke-width="4"/>
+<path d="M519.0 177V405" stroke="#ac4325" stroke-width="2" stroke-dasharray="6 5"/>
+<rect x="29" y="428" width="1062" height="66" rx="8" fill="#f2ebe2"/>
+<text x="48" y="455" fill="#142f45" font-size="18" font-weight="650" text-anchor="start">Staggered Granite can save at most 1,260 of 20,583 loads with these tag lifetimes.</text>
+<text x="48" y="479" fill="#425e70" font-size="15" font-weight="450" text-anchor="start">Meeting the target would require changing the cache order or the scheduling constraints.</text>
+</g>
+</svg>

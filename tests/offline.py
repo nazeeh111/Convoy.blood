@@ -38,6 +38,7 @@ def reports():
     import retention_report
     import sensitivity
     import shadow_report
+    import shadow_figure
     import sweep_report
     import swatch_figure
     import swatch_report
@@ -67,6 +68,7 @@ def reports():
     folder=RESULTS/"trace"
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "SHADOW.md":shadow_report.report(folder/"shadow.csv"),
+                          "shadow.svg":shadow_figure.draw(folder/"shadow.csv"),
                           "MEETINGS.md":meeting_report.report(folder),
                           "RETENTION.md":retention_report.report(folder),
                           "AGING.md":retention_report.aging(folder),

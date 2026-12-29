@@ -40,6 +40,8 @@ Add `--cache-layout planes` to put adjacent tensor slices together in the same m
 
 How much can timing buy once requests already line up? With two requests and no cache retention, allowing one position of separation saved at most **2.17% on OLMoE and 2.25% on Granite** beyond aligned sharing. The [exact offline calculation](docs/meeting-bound.md) knows both future routes. Counting each key in isolation suggested 5.10% and 7.93%. At higher concurrency the [bounds](results/trace/MEETINGS.md) are wider.
 
+A second experiment asked whether sharing can be guaranteed to use no more logical loads while preserving the interleaved cache order. [The proof and CPU replay](docs/shadow.md) show it can. At maximum concurrency the policy saved 20.4% on aligned OLMoE requests but just 2.0% on staggered Granite. [Even the optimum at that order](results/trace/shadow.svg) missed the 10% requirement on the latter trace, so the policy stays out of the server.
+
 ## What the runs show
 
 **Convoy fetched fewer expert groups than interleaving and still lost to tuned Ollama and llama.cpp.** In the four-slot CPU study, it beat interleaved offloading on HTTP throughput at 11 of 16 concurrency levels. Its engine won at only two. The upstream servers won at every concurrency. All 10,752 timed responses matched their targets. These tests use Cues, a 1.5 MB memorization model that fits in RAM.

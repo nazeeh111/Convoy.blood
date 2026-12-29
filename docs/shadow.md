@@ -32,6 +32,8 @@ Advance to an opt-in Blood implementation if those checks pass and the shadow po
 
 ## Decision and reproduction
 
+![Loads saved relative to interleaving and the largest savings possible at the same cache order](../results/trace/shadow.svg)
+
 The [full replay](../results/trace/SHADOW.md) passed three of the four primary comparisons. OLMoE saved 20.4% of loads with simultaneous arrivals and 11.0% staggered. Granite saved 12.8% together and **2.0% staggered**. No live policy was added. The released cyclic and optional layer-ordered owners keep their existing behavior.
 
 On staggered Granite at 12 agents, even [optimal service within those fixed tag lifetimes](shadow-windows.md) needed **19,323 loads**. Interleaving made 20,583. The most this schedule can save is 1,260 loads, or 6.1%. Hitting 10% would require a different schedule or a different constraint. The conclusion applies to this arrival script and cache size.
