@@ -47,6 +47,8 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/adaptive.py
 	"$(PYTHON)" -B -E -S tests/diagnostics.py
 	"$(PYTHON)" -B -E -S tests/controller.py
+	"$(PYTHON)" -B -E -S tests/cache_bound.py
+	"$(PYTHON)" -B -E -S tests/service_model.py
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
 
 check:

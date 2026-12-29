@@ -153,7 +153,7 @@ def settings(o, rows, plan):
                 tasks_digest=fingerprint(QUESTIONS), model=sha(o.model), model_bytes=o.model.stat().st_size,
                 system=platform.system(), arch=platform.machine(), release=platform.release(), controller=sha(o.binary),
                 harness={name:sha(Path(__file__).with_name(name+".py")) for name in
-                         ("doctor", "pressure", "readstudy", "wire", "measure", "read_audit", "checkpoint")},
+                         ("doctor", "pressure", "readstudy", "wire", "measure", "read_audit", "checkpoint", "cache_bound")},
                 native=sha(lib), oracle=sha(o.oracle), cache_method=o.cache_method)
 
 

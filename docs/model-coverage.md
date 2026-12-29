@@ -38,6 +38,8 @@ The [receipt](../results/graphs/cases.json) and [reference routes](../results/gr
 
 Both Convoy configurations matched all **40,325 ordered expert selections and 644 accepted IDs**. The reference includes prefill and decode selections. End-of-generation decisions are excluded from accepted IDs. Each parallel case had at least one grouped transfer and one shared miss involving multiple decoding requests. The 30 streaming checks all completed with the expected text and token count. No equality of intermediate floating-point values is asserted.
 
+The [adaptive audit](../results/graphs/adaptive.json) repeated these same 15 graphs and 30 HTTP streams with the feedback policy enabled. Every configuration matched the existing reference file. The adaptive controller is free to stay at a single key on warm data. Run `python3 tests/architectures.py --adaptive-reads` to exercise this path. These runs used the first adaptive build. The [subsequent 1–16 lane audit](adaptive.md#what-ran-on-the-release-build) used the revised wait-budget check.
+
 ## Reproduce
 
 Run the stored evidence check with Python 3.11+ and no model files.

@@ -10,6 +10,7 @@ After the [normal build](../README.md#run-the-server), use Python 3.11 or later.
 MODEL=/path/to/local.gguf
 ./convoy doctor --model "$MODEL" --plan
 ./convoy doctor --model "$MODEL"
+./convoy doctor --model "$MODEL" --fit
 ```
 
 The plan reads metadata only. It reports slots, rounded private KV, the number of planned requests and worst-case logical expert bytes over those requests. That byte count allows every layer to miss again on the next row. It is neither space allocated on disk nor a prediction of drive traffic. The [payload budget](preflight.md) leaves runtime scratch and OS caches outside the estimate. By default the diagnostic uses up to four lanes, a 256-token context, eight slots and half the estimated available memory for payload. A smaller fit may reduce an *implicit* lane count. An explicit `--lanes` or `--ctx` stays fixed. Inspect the proposed values before transferring them to serving.
@@ -20,6 +21,8 @@ Without `--plan`, the [diagnostic](../bench/doctor.py) runs these checks in orde
 2. Audit concurrent Blood execution. Check input length, token IDs, end condition, prefill chunk boundaries, layer order, top-k cardinality and uniqueness. Only the empty final-layer callback of a non-final prompt chunk can be omitted. On a mismatch, the diagnostic locates the first differing position without printing the token values.
 3. Reconcile fresh reads with the exact consuming requests and their original ranks. Two generated prefixes qualify as divergent only if a token differs at a position both have reached. Reaching a different length alone cannot qualify. A result of zero is valid. See [the verifier](../bench/read_audit.py).
 4. Exercise streaming chat and raw generation through one server over preconnected HTTP sockets. Render the same ChatML input for the oracle. Check text, accepted counts, prompt counts and the terminal record. The ordinary HTTP API exposes no private token IDs. The exact ID and route comparison belongs to the separate engine audit.
+
+The [cache bound](cache-bound.md) uses the exact order of layers in each request and the configured capacity. It gives the largest number of logical loads any further scheduling improvement could possibly remove. Use `--fit` to verify the sufficient slot count in fresh processes under the same byte limits. This optional confirmation is separate from the matched comparison.
 
 The aligned count in the output is a what-if calculation on the actual selected decoder rows. Within each client wave, put the same decode step and layer together. Count one load per distinct expert, then split each consecutive run at the configured width. Assume a cold cache at each layer. This deliberately ignores real arrival skew and cross-step reuse. The engine witnesses and live HTTP counters describe what actually happened.
 
@@ -63,7 +66,7 @@ The [Blood controller](../src/adaptive.blood) starts at width one with no intent
 * Only the high-stall band offers grace. Bound it by the configured window, one eighth of the latest exposed read and one eighth of the clipped mean exposed time. A hit or a read below 16 μs cancels grace immediately. Require a running peer, a fresh row and no ready hit or useful group. Subtract the age of every parked row and time spent scanning. Round the remaining time down to whole microseconds. A wakeup never resets a row's original arrival time.
 * Each group contains already selected, absent, contiguous expert IDs in one layer. Never fill a hole by reading an unselected expert. A shared hit or adjacent demand needs no waiting. When the previous multiply owns a different slot, a group can be read while that multiply runs. Join first if any destination is pinned or a parked victim must be served.
 
-The [owner rule](../src/schedule.blood) is unchanged. With N lanes, cyclic service leaves at most N owner turns between opportunities for any continuously parked lane. With `--sweep-turns D`, the limit is N + D. Once urgent, at most N − 1 other owners can precede that lane because serving one renews its age. Group members never generate recursive owner turns. These bounds count scheduling decisions. A blocked system call or late OS wakeup can still increase wall time.
+The [owner rule](../src/schedule.blood) is unchanged. The [service model](service-model.md) checks cancellation, late arrivals and bounded grace, including a separate enumeration of all reachable three-lane states. With N lanes, cyclic service leaves at most N owner turns between opportunities for any continuously parked lane. With `--sweep-turns D`, the limit is N + D. Once urgent, at most N − 1 other owners can precede that lane because serving one renews its age. Group members never generate recursive owner turns. These bounds count scheduling decisions. A blocked system call or late OS wakeup can still increase wall time.
 
 The controller reads no prompts, predicted experts, phase labels, OS memory levels or benchmark counters. Every conversation retains private KV and rank destinations. Storage feedback is aggregate state local to one loaded model.
 

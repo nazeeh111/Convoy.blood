@@ -1,0 +1,28 @@
+{
+  "engine": "TLC 2.19 5a47802",
+  "files": {
+    "Service.tla": "133fb1196ca277eed78a7f522e9bd6dee80defa044d3819e731fa3b64f5e150b",
+    "Cyclic.cfg": "1089f3f811fa8a9f667082e9e782d936b24c2b89942c70887857593507178e0b",
+    "Sweep.cfg": "6dfa5c57a18e89319b70db0eca624ad366338946ce319fdc254f99b48637e715"
+  },
+  "checks": [
+    "ServiceBound",
+    "NoRestart",
+    "WarmSkipsWait",
+    "CanServe",
+    "IdleIsClean",
+    "NoDeadlock"
+  ],
+  "runs": {
+    "Cyclic": {
+      "generated": 188371,
+      "distinct": 4236,
+      "depth": 11
+    },
+    "Sweep": {
+      "generated": 575605,
+      "distinct": 8694,
+      "depth": 11
+    }
+  }
+}

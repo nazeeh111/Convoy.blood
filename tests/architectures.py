@@ -69,10 +69,10 @@ def prompts():
         "Capital of Japan 東京","0, 1, 1, 2, 3,","Finish the first line of a poem about winter."]
 
 
-def quantizer():
+def quantizer(library=LIB):
     import numpy as np
     import gguf
-    lib=ctypes.CDLL(str(LIB))
+    lib=ctypes.CDLL(str(library))
     op=lib.ggml_quantize_chunk
     op.argtypes=[ctypes.c_int,ctypes.c_void_p,ctypes.c_void_p,ctypes.c_int64,
                  ctypes.c_int64,ctypes.c_int64,ctypes.c_void_p]
@@ -177,17 +177,19 @@ def make(path,shape,quantize):
     return payload
 
 
-def exercise(path,shape,payload,neon=False):
+def exercise(path,shape,payload,neon=False,*,adaptive=False,binary=ROOT/'build/convoy'):
     questions=prompts()
-    argv=["build/convoy","inspect","--model",path,"--ctx",256,"--lanes",16,
+    argv=[binary,"inspect","--model",path,"--ctx",256,"--lanes",16,
           "--slots",4,"--cache-mib",2,"--kv-mib",16,"--read-span",4,"--cache-layout","planes"]
     if neon:argv.append("--f32-neon")
+    if adaptive:argv.append("--adaptive-reads")
     probe=subprocess.run(list(map(str,argv)),capture_output=True,text=True,timeout=120)
     if probe.returncode:
         raise ValueError((shape,probe.stderr[-500:],probe.stdout[-500:]))
     plan=json.loads(probe.stdout)
     stride=payload//shape.layers//shape.experts
     assert plan["f32_neon"]==neon and (not neon or plan["f32_neon_available"])
+    assert plan.get('adaptive_reads',False)==adaptive
     assert plan["architecture"]==shape.arch and plan["slot_bytes"]==stride and plan["slots"]==4
     assert plan["expert_bytes"]==payload and plan["top_k"]==shape.top
     assert plan["kv_known"] and plan["kv_bytes_per_token"]==2*shape.layers*shape.kv*64
@@ -237,7 +239,17 @@ def exercise(path,shape,payload,neon=False):
              fingerprint=fingerprint(observed),fetches=stats["fetches"],merged=stats["merged_fetches"],
              neon_vectors=stats["neon_vectors"],
              cache_bytes=stats["cache_bytes"],shared=stats["decode_shared_reads"],gap=stats["max_turn_gap"]))
-    cmd=convoy_cmd(lanes=1,model=path)
+        if adaptive:
+            assert stats["adaptive_reads"] and 1<=stats["adaptive_span"]<=stats["adaptive_peak_span"]<=width
+            assert stats["read_ns"]==stats["adaptive_stall_ns"]+stats["overlapped_read_ns"]
+            assert stats["adaptive_stall_ns"]<=stats["adaptive_active_ns"]
+            assert stats["adaptive_grouped_reads"]<=stats["merged_fetches"]
+            assert stats["adaptive_overlapped_groups"]<=stats["adaptive_grouped_reads"]
+            assert stats["adaptive_fast_windows"]+stats["adaptive_slow_windows"]<=stats["owner_turns"]//4
+            report["trials"][-1].update({k:v for k,v in stats.items()
+                if k.startswith("adaptive_") or k in ("read_ns","overlapped_read_ns","owner_turns")})
+    cmd=convoy_cmd(lanes=1,model=path,binary=binary)
+    if adaptive:cmd.append("--adaptive-reads")
     cmd.extend(["--sync","--read-span","2","--batch","64","--timeout-ms","300000"])
     if neon:cmd.append("--f32-neon")
     with server(cmd,1) as (channels,ctrl,_):
@@ -251,6 +263,7 @@ def exercise(path,shape,payload,neon=False):
             assert events[-1]["eval_count"]==len(reference[i]["token_ids"])
             assert "".join(x["response"] for x in events)==outputs[i]
         metrics=ctrl.json("/metrics")
+        assert metrics.get("adaptive_reads",False)==adaptive
         assert metrics["f32_neon"]==neon
         assert bool(metrics["neon_vectors"])==(neon and shape.precision=="F32")
         report["http_neon_vectors"]=metrics["neon_vectors"]
@@ -264,6 +277,8 @@ def main():
     p.add_argument("--out",type=Path)
     p.add_argument("--case",type=int,choices=range(len(CASES)))
     p.add_argument("--f32-neon",action="store_true")
+    p.add_argument("--adaptive-reads",action="store_true")
+    p.add_argument("--binary",type=Path,default=ROOT/"build/convoy")
     p.add_argument("--reserve-gib",type=int,default=2)
     p.add_argument("--min-free-percent",type=int,default=0)
     a=p.parse_args()
@@ -273,7 +288,8 @@ def main():
     if a.reserve_gib<1 or not 0<=a.min_free_percent<=100 or (a.min_free_percent and sys.platform!="darwin"):
         p.error("choose an appropriate disk and memory reserve")
     guard(Path(tempfile.gettempdir()),a.reserve_gib,a.min_free_percent)
-    convert=quantizer()
+    library=a.binary.resolve(strict=True).parent/'lib'/LIB.name
+    convert=quantizer(library)
     rows=[]
     reference_rows=[]
     for i,case in enumerate(CASES):
@@ -283,14 +299,15 @@ def main():
             data=Path(folder)/"tiny.gguf"
             payload=make(data,case,convert)
             print(i,case.arch,case.precision,data.stat().st_size,"bytes",flush=True)
-            result,reference=exercise(data,case,payload,a.f32_neon)
+            result,reference=exercise(data,case,payload,a.f32_neon,adaptive=a.adaptive_reads,binary=a.binary)
             rows.append(result)
             reference_rows.append(reference)
             print("matched",rows[-1]["ranks"],"ranks,",rows[-1]["accepted"],"accepted",flush=True)
         assert not data.exists()
     if a.out:
         a.out.parent.mkdir(parents=True,exist_ok=True)
-        doc=dict(source=F32.sha,engine=digest("build/convoy"),library=digest(LIB),f32_neon=a.f32_neon,
+        doc=dict(source=F32.sha,engine=digest(a.binary),library=digest(library),f32_neon=a.f32_neon,
+                 adaptive_reads=a.adaptive_reads,
                  oracle=digest("build/llama-batch"),prompts=len(prompts()),limit=LIMIT,cases=rows)
         details=a.out.with_suffix(".routes.jsonl")
         if details.exists() or details.is_symlink():raise FileExistsError(details)

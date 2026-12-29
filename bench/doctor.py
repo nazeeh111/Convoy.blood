@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from copy import copy
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ import threading
 import time
 
 from pressure import Cap, MIB, delta, identity, require
+from cache_bound import diagnose
 from wire import Channel
 from read_audit import group as consumers, prefill_rows, verify as verify_consumers
 
@@ -100,9 +102,6 @@ def inspect(o, cap):
     room = o.payload_mib if o.plan and o.payload_mib is not None else cap.budget()
     if o.payload_mib is None:
         o.payload_mib = room
-    else:
-        require(o.plan or o.payload_mib <= room,
-                f"requested payload exceeds diagnostic headroom ({room} MiB). Use --plan to inspect only")
     def probe():
         p = subprocess.run(common(o, "inspect", o.model), capture_output=True, text=True, timeout=120)
         if p.returncode not in (0, 3):
@@ -116,6 +115,11 @@ def inspect(o, cap):
     if not plan["within_limits"] and o.automatic_lanes and 0 < plan["max_lanes_at_context"] < o.lanes:
         o.lanes = plan["max_lanes_at_context"]
         plan = probe()
+    # A high optional ceiling is harmless when the actual allocation is
+    # small. Limit what the probe can allocate, not the input number.
+    if plan["within_limits"] and not o.plan:
+        require(plan["estimated_payload_bytes"] <= room*MIB,
+                f"planned payload exceeds diagnostic headroom ({room} MiB). Use --plan to inspect only")
     return plan
 
 
@@ -295,6 +299,7 @@ def audit(o, tasks, plan, cap):
     result = dict(oracle="stock llama.cpp" if stock else "unhooked single-lane graph",
                   tasks=len(tasks), token_ids=tokens, checked_ranks=ranks if stock else None,
                   observed_ranks=ranks, sharing=shared, aligned=locality(rows, o.batch, plan),
+                  cache_bound=diagnose(checked, plan, m),
                   metrics=difference(None, m))
     return rows, result
 
@@ -384,11 +389,57 @@ def live(o, tasks, rows, cap):
                 slowest_ns=max(s["elapsed_ns"] for s in samples), metrics=difference(before, after))
 
 
+def confirm(o, tasks, rows, audit_result, http_result, plan, cap):
+    """Test a sufficient slot count on the same work, with no second oracle."""
+    limit = audit_result["cache_bound"]
+    count = limit["sufficient_slots"]
+    base = plan["estimated_payload_bytes"] - plan["cache_bytes"]
+    target = base + count*plan["slot_bytes"]
+    result = dict(slots=count, payload_bytes=target, verified=False)
+    if count <= plan["slots"]:
+        require(audit_result["metrics"]["fetches"] == http_result["metrics"]["fetches"] == count,
+                "the full working set fits but a key was fetched twice")
+        return dict(result, status="already_resident", verified=True)
+    if count > 65536 or target > plan["payload_limit_bytes"] or count*plan["slot_bytes"] > plan["cache_limit_bytes"]:
+        return dict(result, status="over_budget")
+    if target > cap.budget()*MIB:
+        return dict(result, status="low_headroom")
+    if o.min_free_percent:
+        from measure import guard
+        guard(ROOT, 0, o.min_free_percent)
+    candidate = copy(o)
+    candidate.slots = count
+    candidate.automatic_lanes = False
+    probe = inspect(candidate, cap)
+    require(probe["within_limits"] and probe["slots"] == count and probe["lanes"] == plan["lanes"]
+            and probe["estimated_payload_bytes"] == target, "cache confirmation plan changed")
+    cmd = [*common(candidate, "engine", o.model), "--audit"]
+    observed, metrics = invoke(cmd, [json.dumps(t.body(o.tokens, False)) for t in tasks], cap=cap)
+    validate(metrics, candidate)
+    for i, (ref, actual) in enumerate(zip(rows, observed, strict=True)):
+        compare_row(ref, actual, i, plan["top_k"])
+        require(actual["done_reason"] == ref["done_reason"] and actual["response"] == ref["response"],
+                f"cache confirmation changed reply {i+1}")
+    require(metrics["rank_outputs"] == audit_result["observed_ranks"] and
+            metrics["accepted_tokens"] == audit_result["token_ids"] and metrics["fetches"] == count,
+            "full-cache engine did not reach the compulsory load count")
+    second = live(candidate, tasks, rows, cap)
+    require(second["metrics"]["fetches"] == count and
+            second["metrics"]["rank_outputs"] == metrics["rank_outputs"],
+            "full-cache HTTP did not reach the compulsory load count")
+    return dict(result, status="confirmed", verified=True, engine_loads=count, http_loads=count,
+                engine_saved=audit_result["metrics"]["fetches"]-count,
+                http_saved=http_result["metrics"]["fetches"]-count,
+                extra_slot_bytes=target-plan["estimated_payload_bytes"])
+
+
 def options(argv):
     p = argparse.ArgumentParser(prog="./convoy doctor", description=__doc__)
     p.add_argument("--model", required=True, type=Path, help="local single-file GGUF")
     p.add_argument("--plan", action="store_true", help="only inspect metadata, never load contexts")
     p.add_argument("--json", action="store_true", help="print sanitized machine-readable results")
+    p.add_argument("--fit", action="store_true",
+                   help="also test enough slots for the observed keys, within the same byte limits")
     p.add_argument("--lanes", type=int, help="1–16, fit up to four when omitted")
     p.add_argument("--tokens", type=int, default=4, help="greedy output limit, 1–32")
     p.add_argument("--ctx", type=int, default=256)
@@ -428,6 +479,8 @@ def options(argv):
         p.error("invalid disk or memory reserve")
     if o.max_audit_ranks <= 0:
         p.error("use a positive --max-audit-ranks")
+    if o.compare and o.fit:
+        p.error("choose --fit for a capacity check or --compare for a matched policy study")
     if o.prompts and o.compare:
         p.error("use the built-in paired workload for --compare")
     if o.repeats != 1 and not o.compare:
@@ -457,7 +510,7 @@ def describe(doc):
         lines.append("No verified swap-free RAM limit. Leave memory for graph scratch and the OS.")
     if "audit" not in doc:
         work = doc["work"]
-        lines.append(f"Planned {work['reference_tasks']} reference, {work['pilot_tasks']} pilot and "
+        lines.append(f"Planned up to {work['reference_tasks']} reference, {work['pilot_tasks']} pilot and "
                      f"{work['comparison_tasks']} timed requests in {work['trials']} comparison trials.")
         lines.append(f"Audit upper bound {work['max_ranks']:,} ranks. Logical expert reads at most "
                      f"{work['max_expert_bytes']/(1<<30):,.2f} GiB at full context with no reuse between rows.")
@@ -474,6 +527,25 @@ def describe(doc):
     w = a["sharing"]
     lines.append(f"On the engine, {w['diverged']} of {w['shared']} shared decoder reads served requests "
                  f"whose generated token IDs had already diverged.")
+    bound = a["cache_bound"]
+    lines.append(f"At least {bound['min_loads']:,} of {a['metrics']['fetches']:,} engine loads were unavoidable "
+                 f"at this capacity. At most {bound['removable_loads_at_most']:,} could be removed by scheduling.")
+    lines.append(f"At least {bound['min_batches']:,} read batches were necessary "
+                 f"at width {p['effective_span']} or less.")
+    lo, hi = bound["min_slots_no_reload"], bound["sufficient_slots"]
+    if hi <= p["slots"]:
+        lines.append("Every expert used in the sample fits. A larger cache cannot reduce these loads.")
+    else:
+        lines.append(f"Eliminating reloads needs at least {lo} slots. {hi} slots hold the complete working set "
+                     f"({hi*p['slot_bytes']/MIB:.2f} MiB for experts).")
+    fit = doc.get("fit")
+    if fit and fit["status"] == "confirmed":
+        lines.append(f"Verified --slots {hi} on fresh runs. An extra {fit['extra_slot_bytes']/MIB:.2f} MiB "
+                     f"eliminated {fit['engine_saved']} engine and {fit['http_saved']} HTTP reloads.")
+    elif fit and not fit["verified"]:
+        lines.append("Skipped the larger run. It would exceed the cache, payload or available-memory limit.")
+    elif not fit and hi > p["slots"] and "comparison" not in doc:
+        lines.append("Use --fit to verify the full working set within your byte limits.")
     c = a["aligned"]
     if c["decode_ranks"]:
         lines.append(f"With aligned, cold decode layers, {c['decode_ranks']} rank requests would need "
@@ -517,9 +589,10 @@ def workload(o, plan, count):
         keys = whole*min(experts, o.batch*k) + min(experts, tail*k)
         positions = max(positions, ((layers-1)*prompt+1+d*layers)*k)
         loads = max(loads, (layers-1)*keys+k+d*layers*k)
-    return dict(reference_tasks=count, pilot_tasks=2*count, comparison_tasks=timed,
+    pilot = (4 if o.fit else 2)*count
+    return dict(reference_tasks=count, pilot_tasks=pilot, comparison_tasks=timed,
                 trials=trials, max_ranks=count*positions, fits_audit=count*positions <= o.max_audit_ranks,
-                max_expert_bytes=(timed+2*count)*loads*plan["slot_bytes"])
+                max_expert_bytes=(timed+pilot)*loads*plan["slot_bytes"])
 
 
 def examine(o):
@@ -545,6 +618,9 @@ def examine(o):
             guard(ROOT, 0, o.min_free_percent)
         rows, doc["audit"] = audit(o, tasks, plan, cap)
         doc["http"] = live(o, tasks, rows, cap)
+        if o.fit:
+            require(identity(o.model) == src, "model changed before cache confirmation")
+            doc["fit"] = confirm(o, tasks, rows, doc["audit"], doc["http"], plan, cap)
         if o.compare:
             from readstudy import study
             doc["comparison"] = study(o, tasks, rows, plan, cap)

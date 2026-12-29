@@ -199,6 +199,15 @@ def live(o):
         assert marker not in raw.stdout+raw.stderr and str(d) not in raw.stdout
         result = json.loads(raw.stdout)
         assert result["http"]["streams"] == 4 and result["audit"]["checked_ranks"] > 0
+        fit = json.loads(run("--fit", "--slots", 4, "--lanes", 16, "--tokens", 8).stdout)
+        assert fit["fit"]["verified"] and fit["fit"]["status"] == "confirmed"
+        assert fit["fit"]["slots"] == fit["fit"]["engine_loads"] == fit["fit"]["http_loads"] == 24
+        assert fit["fit"]["extra_slot_bytes"] == 20*49152
+        assert fit["audit"]["cache_bound"]["min_slots_no_reload"] == 17
+        too_small = json.loads(run("--fit", "--payload-mib", 1, "--lanes", 2).stdout)
+        assert too_small["fit"]["status"] == "over_budget" and not too_small["fit"]["verified"]
+        enough = json.loads(run("--fit", "--slots", 24, "--lanes", 4).stdout)
+        assert enough["fit"]["status"] == "already_resident" and enough["fit"]["verified"]
         fallback = json.loads(run("--oracle", d/"none", "--lanes", 1, "--tokens", 4).stdout)
         assert fallback["audit"]["checked_ranks"] is None and fallback["audit"]["sharing"]["shared"] == 0
         if sys.platform == "darwin":

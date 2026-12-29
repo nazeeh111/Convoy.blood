@@ -20,9 +20,10 @@ def fingerprint(value):
     return hashlib.sha256(payload).hexdigest()
 
 
-def check(folder,neon_file=None):
+def check(folder,neon_file=None,*,adaptive=False):
     records=folder/"cases.routes.jsonl"
-    doc=json.loads((neon_file or folder/"cases.json").read_text())
+    doc=json.loads((neon_file or folder/("adaptive.json" if adaptive else "cases.json")).read_text())
+    assert bool(doc.get("adaptive_reads"))==adaptive
     assert bool(doc.get("f32_neon"))==(neon_file is not None)
     assert doc["routes"]==hashlib.sha256(records.read_bytes()).hexdigest()
     cases=doc["cases"]
@@ -84,10 +85,22 @@ def check(folder,neon_file=None):
             if run["lanes"]==1:
                 assert run["merged"]==run["shared"]==0
                 assert vectors==(private_vectors(ref) if enabled else 0)
-            else:assert run["merged"]>0 and run["shared"]>0
+            elif not adaptive:assert run["merged"]>0 and run["shared"]>0
+            if adaptive:
+                assert run["adaptive_reads"] and 1<=run["adaptive_span"]<=run["adaptive_peak_span"]<=run["span"]
+                assert run["adaptive_grace_ns"]<=100000 and run["adaptive_stall_permille"]<=1000
+                assert 0<=run["adaptive_stall_ns"]<=run["adaptive_active_ns"]
+                assert run["read_ns"]==run["adaptive_stall_ns"]+run["overlapped_read_ns"]
+                assert 0<=run["adaptive_overlapped_groups"]<=run["adaptive_grouped_reads"]<=run["merged"]
+                assert run["adaptive_fast_windows"]+run["adaptive_slow_windows"]<=run["owner_turns"]//4
+                assert run["adaptive_increases"]<=run["adaptive_slow_windows"]
+                assert run["adaptive_decreases"]<=run["adaptive_fast_windows"]
+                if run["lanes"]==1:
+                    assert not (run["adaptive_increases"] or run["adaptive_wait_calls"] or run["adaptive_decreases"])
     assert counts==Counter(ranks=40325,tokens=644,http=30)
     print(len(cases),"GGUF fixtures, 30 engine trials, 30 streams, 40,325 ranks and 644 IDs per policy")
 
 
 if __name__=="__main__":
     check(ROOT/"results/graphs",Path(sys.argv[1]) if len(sys.argv)>1 else None)
+    if len(sys.argv)==1:check(ROOT/"results/graphs",adaptive=True)
