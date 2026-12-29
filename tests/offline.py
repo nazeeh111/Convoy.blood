@@ -32,11 +32,13 @@ def reports():
     import chart
     import explore
     import effect_plot
+    import consumer_bounds
     import holdout_report
     import meeting_report
     import neon
     import report
     import retention_report
+    import runtime_report
     import sensitivity
     import shadow_report
     import shadow_figure
@@ -67,6 +69,11 @@ def reports():
     count+=stored(folder,{"load69.svg":swatch_figure.draw(json.loads((folder/"recall.json").read_text()))})
     count+=stored(folder/"performance",swatch_report.outputs(folder/"performance",folder/"recall.json"))
     count+=stored(folder/"performance",{"effects.svg":effect_plot.base(folder/"performance")})
+    count+=stored(folder/"performance",consumer_bounds.outputs(folder/"performance",False))
+    folder=RESULTS/"runtime"
+    count+=stored(folder,runtime_report.outputs(folder))
+    count+=stored(folder,consumer_bounds.outputs(folder,True))
+    count+=stored(folder,{"effects.svg":effect_plot.kernel(folder)})
     folder=RESULTS/"trace"
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "SHADOW.md":shadow_report.report(folder/"shadow.csv"),
@@ -167,13 +174,14 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout","shadow",
                    "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon","effect_plot"):
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon","effect_plot","consumer_bounds","runtime_plan","runtime_results"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
         if script=="probe":args+=["results/sharing/probe.json"]
         if script=="churn":args+=["--check","results/sharing/churn.json"]
         if script=="prefill":args+=["--check","results/prefill"]
         if script=="templates":args+=["--check","results/prefill/templates.json"]
+        if script=="effect_plot":args+=["results/runtime"]
         if script=="recall":args+=["--check","results/swatch/recall.json"]
         subprocess.run(args,check=True,cwd=ROOT)
     subprocess.run([sys.executable,"-B","-E","-S","tests/graph_evidence.py","results/neon/cases.json"],

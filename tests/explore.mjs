@@ -18,13 +18,17 @@ const {compare,scale} = vm.runInNewContext(functions.join('\n') + '\n;({compare,
 let cells = 0
 for (const [key,record] of Object.entries(data)) {
   if (record.history) {
-    assert.ok(['swatch','grouped'].includes(key))
-    const folder = 'results/swatch/performance'
-    const runs = fs.readFileSync(path.join(folder,'trials.jsonl'),'utf8').trim().split('\n').map(l=>JSON.parse(l))
-    const candidate = key === 'grouped' ? 'span4' : 'convoy'
+    assert.ok(['swatch','grouped','neon'].includes(key))
+    const kernel = key === 'neon'
+    const folder = kernel ? 'results/runtime' : 'results/swatch/performance'
+    const files = kernel ? [1,2,3,4].map(i=>'block'+i+'.jsonl') : ['trials.jsonl']
+    const runs = files.flatMap(file=>fs.readFileSync(path.join(folder,file),'utf8').trim().split('\n').map(l=>JSON.parse(l)))
+    const candidate = kernel ? 'grouped-neon' : key === 'grouped' ? 'span4' : 'convoy'
     for (const scope of ['engine','server']) {
       for (const control of Object.keys(record[scope]).filter(c=>c!=='convoy')) {
-        const raw = control === 'single' ? 'convoy' : control
+        const raw = kernel ?
+          ({ggml:'grouped',interleaved:'interleaved-neon',single:'single-neon'}[control] || control) :
+          control === 'single' ? 'convoy' : control
         for (const rate of [true,false]) {
           const {points,metric}=compare(record[scope],control,rate)
           const axis=scale(points)
@@ -34,7 +38,7 @@ for (const [key,record] of Object.entries(data)) {
             const left=rows(candidate), right=rows(raw)
             const reduced=(values,drop)=>{
               const keep=values.filter(r=>r.repeat!==drop)
-              const t=keep.flatMap(r=>r.samples.map(s=>s.elapsed_ns)).sort((a,b)=>a-b)
+              const t=keep.flatMap(r=>r.samples.map(s=>kernel?s.at(-1):s.elapsed_ns)).sort((a,b)=>a-b)
               return rate ? 3.6e12*t.length/keep.reduce((s,r)=>s+r.stats.elapsed_ns,0) :
                      t[Math.ceil(.95*t.length)-1]/1e6
             }
@@ -82,5 +86,5 @@ for (const [key,record] of Object.entries(data)) {
     }
   }
 }
-assert.equal(cells,864)
+assert.equal(cells,1152)
 console.log(cells,'plotted changes, signs, sensitivity ranges and axis extents checked')

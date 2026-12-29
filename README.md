@@ -18,9 +18,17 @@ To [check another GGUF locally](docs/probe.md), run `python3 -B -E -S bench/prob
 
 In the [Swatch test](docs/swatch.md), 16 histories supplied different pairs of colors. Every client then asked `A?`. After four generated digits, **all 16 output prefixes differed**. One load of expert 6 at layer 1 advanced every request. Fifteen had ranked it first and one had ranked it second. The color values were excluded from training and development. The model answered all 128 histories correctly. Every engine policy matched all 36,096 selections and 768 output IDs. Both streaming endpoints returned all 256 expected replies across reused connections.
 
-The same audit shows why sharing by itself is insufficient. Single-key sharing loaded 1,759 experts versus 1,016 under interleaving, whose cache already had many of the needed weights. Grouping with layer ordering used 1,043. These are logical loads in traced runs. [Inspect the record](results/swatch/recall.json) or run `python3 tests/recall.py --check results/swatch/recall.json` offline.
+The [timed replies and counters](docs/consumer-bounds.md) also establish sharing. At 16 HTTP agents, at least 2,099 of 4,608 decoder rank destinations used a fresh load alongside a peer with a different generated prefix. This lower bound uses the single-key Swatch runs, which recorded no per-request routing trace.
+
+The instrumented audit shows why sharing by itself is insufficient. Single-key sharing loaded 1,759 experts versus 1,016 under interleaving, whose cache already had many of the needed weights. Grouping with layer ordering used 1,043. These are logical loads in traced runs. [Inspect the record](results/swatch/recall.json) or run `python3 tests/recall.py --check results/swatch/recall.json` offline.
 
 The [timed Swatch comparison](results/swatch/performance/REPORT.md) matched all 18,432 expected replies. With 8–16 agents, grouping up to four adjacent experts raised median HTTP throughput by [20.2% versus interleaving](results/swatch/performance/effects.svg). Single-key sharing alone used **6.8% more loads** in the median HTTP comparison. At 16 agents, grouping served 58,000 tasks/hour, ahead of interleaving at 43,202 and behind Ollama at 76,913. [The hit counts](results/swatch/performance/balance.csv) explain how joint work can still cost extra reads. The machine was busy throughout this small-model test.
+
+### Does the faster kernel help?
+
+The [matched kernel comparison](docs/runtime-comparison.md) kept all 30,720 responses correct. At 8–16 agents, enabling NEON for grouped reads raised median HTTP throughput **10.9%** and reduced p95 **16.6%**. Direct engine throughput rose 8.7%, but p95 increased 3.0% and only 17 of 36 blocks ran faster. The kernel stays opt-in. With NEON enabled on both sides, grouped HTTP beat interleaving by a median 18.6%. It still trailed llama.cpp by 28.4% and Ollama by 34.7%.
+
+[Engine](results/runtime/engine.csv) · [Streaming HTTP](results/runtime/server.csv) · [Every loss and gain](results/runtime/effects.svg) · [Sharing during timing](results/runtime/CONSUMERS.md)
 
 ## Consecutive expert reads
 
@@ -147,7 +155,7 @@ Use Python 3.11+ from a clean checkout. No compiler, model, SDK, trace download 
 make evidence
 ```
 
-Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks 88,704 responses from 3,696 Cues timing trials and 18,432 responses from 576 Swatch timing trials. Calibration adds 5,504 Cues and 352 Swatch responses. These counts include repeated observations on two small tasks. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
+Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks **137,856 replies from 5,232 timed trials**. These include 88,704 Cues replies and 49,152 Swatch replies. Calibration adds 5,856 observations from 732 trials. The same small task sets recur across configurations. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
 
 To **rerun** the route experiments, install NumPy and run `make replay`. It fetches two pinned, hash-checked trace files. The replay estimates how alignment affects reuse and [bounds missing draft routes](docs/draft-bounds.md). On the twelve-lane Granite sample, six correct proposals still required one extra file range. [Research and methods](docs/research.md) explain the assumptions.
 

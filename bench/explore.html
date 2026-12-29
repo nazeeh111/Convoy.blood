@@ -99,7 +99,7 @@ details table{min-width:620px}
 </section>
 <aside aria-label="Selected hardware results">
 <div class="pair"><label for="agents" id="agentCount">16 agents</label><input type="range" id="agents" min="1" max="16" value="16" step="1" aria-label="Concurrent agents"></div>
-<table id="selected"><thead><tr><th>Per configuration</th><th>Convoy</th><th id="other"></th></tr></thead><tbody id="metrics"></tbody></table>
+<table id="selected"><thead><tr><th>Per configuration</th><th id="chosen">Convoy</th><th id="other"></th></tr></thead><tbody id="metrics"></tbody></table>
 <p id="insight"></p><p id="configs"></p>
 </aside>
 </div>
@@ -110,7 +110,7 @@ details table{min-width:620px}
 </footer>
 <details><summary>All 16 comparisons and block ranges</summary>
 <div role="region" aria-label="Full comparison table" tabindex="0"><table id="allrows">
-<thead><tr><th>Agents</th><th>Convoy</th><th id="against"></th><th id="gap"></th><th>Omit one · low</th><th>Omit one · high</th></tr></thead><tbody id="rows"></tbody></table></div>
+<thead><tr><th>Agents</th><th id="allchosen">Convoy</th><th id="against"></th><th id="gap"></th><th>Omit one · low</th><th>Omit one · high</th></tr></thead><tbody id="rows"></tbody></table></div>
 </details>
 </main>
 <script type="application/json" id="records">{{TABLES}}</script>
@@ -118,7 +118,7 @@ details table{min-width:620px}
 "use strict";
 const el=id=>document.getElementById(id);
 const data=JSON.parse(el("records").textContent);
-const names={"convoy":"Convoy","single":"Single key","interleaved":"Interleaved","llama-batch":"llama.cpp","llama-server":"llama.cpp","ollama":"Ollama"};
+const names={"convoy":"Convoy","single":"Single key","ggml":"Grouped GGML","interleaved":"Interleaved","llama-batch":"llama.cpp","llama-server":"llama.cpp","ollama":"Ollama"};
 const number=(v,n=0)=>v==null?"—":v.toLocaleString("en-US",{minimumFractionDigits:n,maximumFractionDigits:n});
 const pct=v=>(v>0?"+":v<0?"−":"")+number(Math.abs(v)*100,1)+"%";
 const svgNS="http://www.w3.org/2000/svg";
@@ -217,18 +217,22 @@ function update(){
     set("score",pct(value));
     el("score").style.color=value>0?"#006955":value<0?"#9d3932":"#4e6370";
     set("caption",(rate?"task rate change":"p95 reduction")+" at "+ns(i+1));
+    const selectedName=({swatch:"Single key",grouped:"Grouped",neon:"NEON"})[s.study]||"Convoy";
+    set("chosen",selectedName);
+    set("allchosen",selectedName);
     set("other",name);
     set("against",name);
     set("gap",rate?"Rate change":"p95 reduction");
     const stable=Math.min(lo,value)>0||Math.max(hi,value)<0;
     set("hint","Omitting one matched block gives "+pct(lo)+" to "+pct(hi)+". "+
         (stable?"The direction holds in every reduced sample.":"The comparison can reverse or tie.")+" This range is not a confidence interval.");
-    set("basis",history?
+    set("basis",s.study==="neon"?
+        "128 histories and 768 tokens in the kernel comparison. Grouped GGML changes only the kernel flag. Interleaved and single-key controls use NEON too.":history?
         "128 histories and 768 accepted tokens across four different blocks. Offload settings are matched. Upstream settings were tuned on development data.":
         "96 replies and 400 accepted tokens from four runs of 24 prompts. Both settings were tuned separately. A dash marks an unavailable counter.");
     set("memory",(scope==="engine"?"Direct engines exclude the HTTP stack. ":"Streaming uses connected local sockets. ")+
         (control==="ollama"?"Ollama RSS samples include its runner and can miss brief peaks.":"Peak memory is the highest process RSS recorded in a trial."));
-    set("insight","Convoy had a higher task rate in "+b.wins+" of 4 matched blocks. "+
+    set("insight",selectedName+" had a higher task rate in "+b.wins+" of 4 matched blocks. "+
         number(a.shared)+" of "+number(a.decode)+" decode misses served multiple decoders.");
     set("configs","Convoy "+a.tuning+"  /  "+name+" "+b.tuning);
     const fields=[["Tasks per hour","tasks_per_hour",0],["p95 completion · ms","p95_ms",1],
@@ -236,6 +240,7 @@ function update(){
         ["SSD ops / token","device_read_ops_per_token",2],["Process KiB / token","process_disk_bytes_per_token",2,1024],
         ["Expert loads / token","loads",2]];
     if(a.prompts!=null)fields.push(["Cached prompt tokens","cached",0]);
+    if(a.tile_percent!=null)fields.push(["NEON projections · %","tile_percent",1]);
     el("insight").title=b.loads==null?"Upstream expert load counters are unavailable.":"";
     el("metrics").replaceChildren();
     for(const [label,key,d,base=1] of fields){
@@ -262,7 +267,10 @@ function scopes(){
 }
 options(el("study"),Object.entries(data).map(([k,v])=>[k,v.title]));
 el("scope").addEventListener("change",scopes);
-el("study").addEventListener("change",scopes);
+el("study").addEventListener("change",()=>{
+    if(el("study").value==="neon")el("baseline").value="";
+    scopes();
+});
 el("baseline").addEventListener("change",update);
 el("metric").addEventListener("change",update);
 el("agents").addEventListener("input",update);

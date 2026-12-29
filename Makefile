@@ -141,6 +141,8 @@ compare-runtime:
 	"$(PYTHON)" -B -E -S tests/runtime_plan.py
 	$(SWATCH_ENV) "$(PYTHON)" bench/runtime_matrix.py "$(RUNTIME_OUTPUT)" $(BENCH_GUARD)
 	"$(PYTHON)" -B -E -S bench/runtime_report.py "$(RUNTIME_OUTPUT)"
+	"$(PYTHON)" -B -E -S bench/consumer_bounds.py "$(RUNTIME_OUTPUT)" --kernel
+	"$(PYTHON)" -B -E -S bench/effect_plot.py "$(RUNTIME_OUTPUT)"
 
 compare: RUN_DIR := build/runs/guarded
 compare-q4: RUN_DIR := build/runs/q4

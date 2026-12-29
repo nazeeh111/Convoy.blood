@@ -1,0 +1,146 @@
+{
+  "model": "08849a3ea431f40a5f8b6f20b9cef6578ec2eb2fcbc42b3db90a11804fe03460",
+  "reference": "86d97a55c9585f29bd93a7b8b2d1ca7ea5c77874c1af5905942930141bc9659d",
+  "binaries": {
+    "build/convoy": "0b02bf6f867977276bb06707179ca0b0b2d517431b271bfd19f45d7e72122e72",
+    "build/llama-batch": "020c2b804fea078adab9ced060f8c54b048c47717c41c72d877ad3bad78ad0e6",
+    "build/llama-server-fd": "42ad6600d8b518802aa0bdb131212ee2421e4ba3e4cdff8c4e2cb24a02fd110e",
+    "build/ollama-fd": "51576a77e61d129b21dbe45b0d21e8484d89a9d8598d743da64cafd681b03d3d",
+    "build/lib/libconvoy_native.dylib": "6a4c896a5ae8d66c1426db4fc32c367176570ce6f91636e4b6cebabcbfb82176",
+    "build/lib/libconvoy_counters.dylib": "7ad07fc7ae6cf672ccb1224d771192569d11154cfcbdc8e8e4cdb1bcd59002c5"
+  },
+  "policies": {
+    "interleaved": {
+      "matching_outputs": 128,
+      "matching_routes": 36096,
+      "shared": 0,
+      "diverged": 0,
+      "different_ranks": 0,
+      "different_steps": 0,
+      "extra_decode_consumers": 0,
+      "metrics": {
+        "completed": 128,
+        "accepted_tokens": 768,
+        "rank_outputs": 36096,
+        "dispatches": 6909,
+        "additional_lanes": 0,
+        "max_turn_gap": 16,
+        "neon_vectors": 0,
+        "fetches": 2117,
+        "read_batches": 2117,
+        "decode_misses": 1645,
+        "decode_shared_reads": 0
+      }
+    },
+    "interleaved-neon": {
+      "matching_outputs": 128,
+      "matching_routes": 36096,
+      "shared": 0,
+      "diverged": 0,
+      "different_ranks": 0,
+      "different_steps": 0,
+      "extra_decode_consumers": 0,
+      "metrics": {
+        "completed": 128,
+        "accepted_tokens": 768,
+        "rank_outputs": 36096,
+        "dispatches": 6909,
+        "additional_lanes": 0,
+        "max_turn_gap": 16,
+        "neon_vectors": 92778,
+        "fetches": 2607,
+        "read_batches": 2607,
+        "decode_misses": 1944,
+        "decode_shared_reads": 0
+      }
+    },
+    "single": {
+      "matching_outputs": 128,
+      "matching_routes": 36096,
+      "shared": 953,
+      "diverged": 942,
+      "different_ranks": 234,
+      "different_steps": 627,
+      "extra_decode_consumers": 2253,
+      "metrics": {
+        "completed": 128,
+        "accepted_tokens": 768,
+        "rank_outputs": 36096,
+        "dispatches": 2533,
+        "additional_lanes": 4376,
+        "max_turn_gap": 16,
+        "neon_vectors": 0,
+        "fetches": 2183,
+        "read_batches": 2183,
+        "decode_misses": 1727,
+        "decode_shared_reads": 953
+      }
+    },
+    "single-neon": {
+      "matching_outputs": 128,
+      "matching_routes": 36096,
+      "shared": 944,
+      "diverged": 941,
+      "different_ranks": 231,
+      "different_steps": 694,
+      "extra_decode_consumers": 2339,
+      "metrics": {
+        "completed": 128,
+        "accepted_tokens": 768,
+        "rank_outputs": 36096,
+        "dispatches": 2514,
+        "additional_lanes": 4395,
+        "max_turn_gap": 16,
+        "neon_vectors": 105831,
+        "fetches": 2209,
+        "read_batches": 2209,
+        "decode_misses": 1689,
+        "decode_shared_reads": 944
+      }
+    },
+    "grouped": {
+      "matching_outputs": 128,
+      "matching_routes": 36096,
+      "shared": 811,
+      "diverged": 809,
+      "different_ranks": 191,
+      "different_steps": 589,
+      "extra_decode_consumers": 2071,
+      "metrics": {
+        "completed": 128,
+        "accepted_tokens": 768,
+        "rank_outputs": 36096,
+        "dispatches": 2864,
+        "additional_lanes": 4045,
+        "max_turn_gap": 11,
+        "neon_vectors": 0,
+        "fetches": 2159,
+        "read_batches": 1176,
+        "decode_misses": 1499,
+        "decode_shared_reads": 811
+      }
+    },
+    "grouped-neon": {
+      "matching_outputs": 128,
+      "matching_routes": 36096,
+      "shared": 815,
+      "diverged": 810,
+      "different_ranks": 218,
+      "different_steps": 564,
+      "extra_decode_consumers": 2137,
+      "metrics": {
+        "completed": 128,
+        "accepted_tokens": 768,
+        "rank_outputs": 36096,
+        "dispatches": 2619,
+        "additional_lanes": 4290,
+        "max_turn_gap": 12,
+        "neon_vectors": 105582,
+        "fetches": 1918,
+        "read_batches": 1060,
+        "decode_misses": 1434,
+        "decode_shared_reads": 815
+      }
+    }
+  }
+}

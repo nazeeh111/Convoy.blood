@@ -42,6 +42,10 @@ The figure numbers requests from one. The raw record uses zero-based indices. Lo
 
 The separate [timed experiment](../results/swatch/performance/REPORT.md) covers all 16 concurrency levels. Its [accounting check](../results/swatch/performance/balance.csv) starts from the 6,909 distinct uses in the independent routes. It separates the number of dispatches saved by sharing from the change in cache hits. Load counts can vary with server arrival timing.
 
+### Evidence in timed runs
+
+The timed server ran without routing callbacks. Counting ambiguous answer prefixes and the maximum possible work on cache hits still yields [lower bounds on sharing](consumer-bounds.md). Of 884 fresh single-key loads shared by HTTP decoders at 16 agents, at least 180 served a pair that had already generated different tokens. At least 2,099 of the 4,608 decoder rank destinations had a diverged peer on the same fresh load. These are conservative aggregate counts. The [full results](../results/swatch/performance/CONSUMERS.md) include the grouped policy.
+
 ### Why the server and engine disagreed
 
 ![Grouped reads relative to interleaving, with ranges after leaving out one matched block](../results/swatch/performance/effects.svg)

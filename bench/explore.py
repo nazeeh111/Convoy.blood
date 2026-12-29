@@ -9,8 +9,8 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 PROFILES={"guarded":"Cues · F32 generation","q4":"Cues · Q4_0 generation","chat":"Cues · F32 chat",
-          "swatch":"Swatch · Single key","grouped":"Swatch · Grouped"}
-HISTORY={"swatch":"convoy","grouped":"span4"}
+          "swatch":"Swatch · Single key","grouped":"Swatch · Grouped","neon":"Swatch · Grouped NEON"}
+HISTORY={"swatch":"convoy","grouped":"span4","neon":"grouped-neon"}
 MODES={"server":("convoy","interleaved","llama-server","ollama"),
        "engine":("convoy","interleaved","llama-batch")}
 
@@ -18,8 +18,10 @@ MODES={"server":("convoy","interleaved","llama-server","ollama"),
 def display_modes(scope,candidate):
     # Keys are the controls displayed in the viewer. Values are raw arm names.
     modes={"convoy":candidate}
-    if candidate=="span4":modes["single"]="convoy"
-    modes.update({m:m for m in MODES[scope] if m!="convoy"})
+    if candidate=="grouped-neon":
+        modes.update(ggml="grouped",interleaved="interleaved-neon",single="single-neon")
+    elif candidate=="span4":modes["single"]="convoy"
+    modes.update({m:m for m in MODES[scope] if m not in modes})
     return modes
 
 
@@ -53,6 +55,8 @@ def read(folder,profile=None):
                 if "cached_prompt_tokens" in r:
                     cell["cached"]=int(r["cached_prompt_tokens"])
                     cell["prompts"]=int(r["prompt_tokens"])
+                if r.get("tile_fraction"):
+                    cell["tile_percent"]=100*float(r["tile_fraction"])
                 cells[key].append(cell)
         if not all(len(v)==16 for v in cells.values()):raise ValueError("missing lane count")
         tables[scope]=cells
@@ -83,12 +87,15 @@ def read(folder,profile=None):
 def block_ranges(folder,tables,candidate):
     """Pool each omission over 96 request latencies and three elapsed times."""
     samples={}
-    with (folder/"trials.jsonl").open() as f:
-        for line in f:
-            r=json.loads(line)
-            key=r["scope"],r["arm"],r["agents"],r["repeat"]
-            if key in samples:raise ValueError("duplicate block")
-            samples[key]=r["stats"]["elapsed_ns"],[s["elapsed_ns"] for s in r["samples"]]
+    compact=candidate=="grouped-neon"
+    files=[folder/f"block{i}.jsonl" for i in range(1,5)] if compact else [folder/"trials.jsonl"]
+    for path in files:
+        with path.open() as f:
+            for line in f:
+                r=json.loads(line)
+                key=r["scope"],r["arm"],r["agents"],r["repeat"]
+                if key in samples:raise ValueError("duplicate block")
+                samples[key]=r["stats"]["elapsed_ns"],[s[-1] if compact else s["elapsed_ns"] for s in r["samples"]]
     for scope,arms in tables.items():
         modes=display_modes(scope,candidate)
         for count in range(1,17):
@@ -116,9 +123,10 @@ def block_ranges(folder,tables,candidate):
 
 def render(results=ROOT/"results",profiles=None):
     profiles=PROFILES if profiles is None else profiles
-    data={name:dict(title=title,history=name in HISTORY,
-                    **read(results/("swatch/performance" if name in HISTORY else name),name))
-          for name,title in profiles.items()}
+    data={}
+    for name,title in profiles.items():
+        path="runtime" if name=="neon" else "swatch/performance" if name in HISTORY else name
+        data[name]=dict(title=title,history=name in HISTORY,**read(results/path,name))
     packed=json.dumps(data,separators=(",",":"),ensure_ascii=True,allow_nan=False)
     packed=packed.replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
     page=Path(__file__).with_name("explore.html").read_text()

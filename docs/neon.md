@@ -26,6 +26,10 @@ The [post-integration run](../results/neon/cases.json) exercised 15 generated GG
 
 The standalone test linked the native library before integration. The graph test records the rebuilt library. Each artifact has its own fingerprint. A register tile affects only the matrix projections. Scheduling, memory copies, activation functions and sampling can dominate a complete request.
 
+## End-to-end decision
+
+The [matched Swatch trials](runtime-comparison.md) met the decision rule for HTTP and missed it for the engine. With grouped transfers, enabling the kernel raised the median task rate over 8–16 agents by 10.9% on HTTP and 8.7% in the direct engine. Engine p95 rose 3.0% and only 17 of 36 matched engine blocks were faster. Performance varied by concurrency. At 16 HTTP agents the kernel reduced throughput by 11.2%. Keep it opt-in and test on the intended workload.
+
 ## Use and reproduce
 
 Use `--f32-neon` with `--mode convoy` or `--mode interleaved`. Check availability before allocating a context. A build lacking the matching kernel rejects an explicit request. Modes that never request the flag keep the existing path. The independent mmap reference owns its own kernels. The following assumes that Convoy, the independent llama.cpp engine and Cues have been built.
