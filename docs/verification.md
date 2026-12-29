@@ -44,4 +44,6 @@ python3 -B -E -S tests/verification.py
 python3 -B -E -S tests/verification.py --live build/llama-branches
 ```
 
+To record the real branches, follow the [language reproduction steps](language.md#reproduce) through `make compare-language LANGUAGE_FLAGS="--until branches"`. A successful parity check produces `verification.csv` alongside the individual target choices in `branches.jsonl`. A numerical disagreement preserves the branch records and the failure counts and suppresses exact replay. Use `python3 -B -E -S tests/verification.py --stored build/runs/language` to visit every committed output in every successful replay.
+
 The hand tests include a fully rejected proposal, a late cut and another lane supplying every missing key. The independent search tries every vector of admissible prefix lengths on small random frontiers. The live fixture places a request before and after other continuations to detect history leakage. These checks include corrupted donor and prediction records.

@@ -4,6 +4,8 @@ Start from the [build instructions](../README.md#run-the-server). The recorded c
 
 The same test now has a [separate chat measurement](chat-benchmark.md) and an [offline viewer](../results/explore.html) with Cues F32 generation, Q4_0 generation, F32 chat and the single-key and grouped Swatch policies. The grouped view can use the single-key policy as its control. The [grouped NEON view](runtime-comparison.md) compares with the same grouped policy on GGML by default. The single-key and interleaved controls in that view also use NEON. Swatch omission ranges are recomputed from individual observations in the four raw blocks. To check every plotted change and sensitivity range, run `make explore` with Node and Python. The viewer itself has no external dependencies.
 
+The [open-ended language experiment](language.md) trains a sparse character model on a contiguous public corpus and separates held-out prediction accuracy from exact greedy reproduction. It includes [measured speculative branches](verification.md) and two prefill chunks per request.
+
 For a task with values excluded from training, use [Swatch](swatch-comparison.md). It measures three-turn histories with both possible final questions. Each policy sees the same 128 inputs per concurrency. The [results](../results/swatch/performance/REPORT.md) separate the CPU engine from HTTP and include a [load accounting table](../results/swatch/performance/balance.csv). For this experiment the interleaved and single-key offload policies have identical worker, cache, prefill and grace settings. Only their participation in shared dispatches differs.
 
 ## Check the tuning choices

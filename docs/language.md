@@ -21,3 +21,45 @@ Use the same 1.5 MB GGUF in all implementations. Generate 32 new tokens after ea
 Compare serial offloading with one lane, interleaving, single-key sharing and four-key grouping at 16 lanes. Include with and without the F32 NEON tile on a supported machine. Keep the 64-position prefill chunk, four resident slots, 256-token private contexts, synchronous execution and no intentional wait. Preserve each rank and destination. Check for shared fresh loads after independently generated prefixes differ. Publish all outcomes including zero sharing or a failed numerical check.
 
 In timed measurements use all 16 concurrency levels and every evaluation input exactly once per cell. Each of four blocks contains 16 different continuations and the agent count limits simultaneous requests. Interleave, single-key and grouped execution use the original GGML projection path. This isolates scheduling and keeps the optional kernel separate. Reset the process each trial. Match the [Swatch design](swatch-comparison.md) for the upstream calibration grid, rates, p95, memory and physical drive observations. Use the first eight reserved calibration prompts and no evaluation samples for selection. Use raw `/api/generate` for both Convoy and Ollama, native `/completion` for llama.cpp and identical raw inputs for direct engines. If an implementation differs from greedy, count only exact matches as successful tasks per hour. Keep observations for all completed tasks. No model, corpus or private input file belongs in the published results.
+
+## Reproduce
+
+Use the [CPU build and Python dependencies](benchmark.md) for training Cues. The Cues weights are unnecessary. Build the independent commands and the isolated Ollama comparison binary first. Run these commands from the checkout root.
+
+```sh
+make baseline
+make branches
+make ollama
+make compare-language LANGUAGE_FLAGS="--preflight"
+make compare-language
+```
+
+The [driver](../bench/text_study.py) first checks the data, inference executables and counter libraries. It reads the 1.1 MB public text once over HTTPS. For a fully local input use `LANGUAGE_FLAGS="--corpus /path/to/input.txt"`. The exact length and SHA-256 must match. No data or model download occurs during any trial. The default reserve is 40 GiB free disk space and, on macOS, 16% free memory reported by `memory_pressure -Q`. Training checks the reserve every 64 updates. The model itself occupies less than 1.6 MB. These limits leave space for other work on a busy host.
+
+Add `--neon` on compatible ARM CPUs to include the four additional audited policies. The timing sweep continues to use GGML. Use `--until audit` to stop after the [independent audit](../bench/language_audit.py) or `--until branches` to include the [target verification study](verification.md). For example, on the recorded ARM machine the full command is `make compare-language LANGUAGE_FLAGS="--neon"`. Choose these options before starting. For another run use a fresh `LANGUAGE_OUTPUT=build/runs/other`.
+
+The default driver trains on one CPU thread, writes the checkpoint to a private temporary directory and removes it when the driver exits normally. For repeated development work, `python3 -B tools/train_shakespeare.py build/text-training` creates a new private directory. Pass `--model build/text-training/shakespeare.gguf` to the driver to use that checkpoint with its adjacent training receipt. The driver never deletes a supplied file. The Ollama adapter gets an isolated registry and a disposable copy, leaving the supplied model untouched.
+
+Results go to `build/runs/language` by default. Rerunning the command verifies the original program digests, corpus, model, settings and the complete recorded prefix of timing trials. A fresh training run must regenerate the same model and training receipt to continue. CPU and library differences can change the bytes. A truncated last trial or a changed input stops the run. Keep the old record and choose another output directory. The driver takes an exclusive lock during training and collection. It does not resume a partially trained optimizer.
+
+## How to read a trial
+
+The [timing harness](../bench/language_runs.py) randomizes the order of the 16 agent counts and of configurations inside each count. Each run starts a fresh process. A block contains 16 requests. The client launches up to the chosen number and replaces completed requests until the block ends. At any given count, all policies see the same four blocks in the same seeded request orders. The HTTP client times streaming through the terminal response. The engine uses the native entry point with a line protocol. See [timing boundaries](benchmark.md) for prefill, loader and server initialization.
+
+Each upstream configuration gets four calibration trials. The llama.cpp grid uses one or two threads with unified KV and four with split or unified KV. Ollama gets one, two or four threads. Upstream HTTP can reuse cached prompt tokens. The highest product of exact-answer rates wins for each upstream program. Deterministic grid order breaks ties. The full grid contains 44 trials. The evaluation contains 576 trials across nine program and transport combinations. It reuses none of the calibration inputs.
+
+A row records the input index, returned text digest, accepted count, total and cached prompt counts, first output and completion times. On HTTP, the first output is the first nonempty text, and on the engine it is the reported end of prompt processing. Pooled p95 is observation 61 of 64 in sorted order. Completed and exact tasks per hour both use all elapsed time. Drive operations, drive bytes and process bytes divide by all 2,048 accepted tokens per cell. Drive counters include unrelated activity. Negative or unavailable counters never become zero. Reported server and runner memory for Ollama is the largest sampled sum. Other peaks are process high-water values.
+
+The [independent checker](../tests/language_results.py) recomputes selection, workload coverage, all 144 measurement rows and the 192 paired comparisons directly from raw trial records. The [consumer analysis](../bench/language_consumers.py) applies the [lower bounds](consumer-bounds.md) to the 31 prefixes actually consumed after each prompt. It requires an unambiguous byte spelling and charges every rank of any uncertain reply against the bound. The [audit checks](../tests/language.py) compare these conservative bounds with actual consumer membership and repeat the calculation with one third of the answer hashes withheld.
+
+The [report generator](../bench/language_report.py) has a read-only mode. With `run=build/runs/language`, use the following after a full ARM run.
+
+```sh
+python3 -B -E -S tests/language.py --folder "$run" --neon
+python3 -B -E -S bench/language_report.py "$run" quality --check
+python3 -B -E -S bench/language_report.py "$run" branches --check
+python3 -B -E -S bench/language_report.py "$run/performance" timing --check
+python3 -B -E -S tests/language_results.py "$run/performance"
+```
+
+Supply the pinned corpus to `tests/language.py --corpus` to check the public data offsets, reference predictions against the actual suffixes and both count baselines. The ordinary offline check uses the committed split digests and aggregate scores. It cannot independently rescore the trained network without regenerating its parameters.

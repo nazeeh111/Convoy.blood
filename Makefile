@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline branches ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
+.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline branches ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime compare-language control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
 all: blood
 
 setup:
@@ -137,6 +137,12 @@ compare-swatch:
 	$(SWATCH_ENV) "$(PYTHON)" bench/swatch_runs.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)" $(BENCH_GUARD)
 	"$(PYTHON)" -B -E -S bench/swatch_report.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)"
 	"$(PYTHON)" -B -E -S bench/effect_plot.py "$(SWATCH_OUTPUT)" --base
+
+LANGUAGE_OUTPUT ?= build/runs/language
+LANGUAGE_FLAGS ?=
+
+compare-language:
+	PYTHONPATH="$(LLAMA_DIR)/gguf-py" $(SWATCH_ENV) "$(PYTHON)" -B bench/text_study.py "$(LANGUAGE_OUTPUT)" $(BENCH_GUARD) $(LANGUAGE_FLAGS)
 
 RUNTIME_OUTPUT ?= build/runs/runtime
 
