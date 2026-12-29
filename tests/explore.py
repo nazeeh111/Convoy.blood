@@ -51,15 +51,23 @@ def check(page):
     assert set(data)==set(explore.PROFILES)
     total=0
     for name,group in data.items():
+        is_swatch=name in ("swatch","grouped")
+        assert group["history"]==is_swatch
+        folder="swatch/performance" if is_swatch else name
         for scope in ("engine","server"):
-            with (ROOT/"results"/name/(scope+".csv")).open() as f:
+            seen=set()
+            with (ROOT/"results"/folder/(scope+".csv")).open() as f:
                 for row in csv.DictReader(f):
-                    m=group[scope][row["mode"]][int(row["agents"])-1]
+                    if name=="swatch" and row["mode"]=="span4":continue
+                    key=row["mode"]
+                    if name=="grouped":key={"span4":"convoy","convoy":"single"}.get(key,key)
+                    seen.add((key,int(row["agents"])))
+                    m=group[scope][key][int(row["agents"])-1]
                     for k in ("peak_mib","p95_ms","p95_first_ms","tasks_per_hour",
                               "device_read_ops_per_token","process_disk_bytes_per_token"):
                         assert m[k]==float(row[k])
                     assert m["tuning"]==row["tuning"]
-                    if row["mode"] in ("convoy","interleaved"):
+                    if row["mode"] in ("convoy","interleaved","span4"):
                         assert m["shared"]==int(row["shared_decode_reads"])
                         assert m["decode"]==int(row["decode_misses"])
                         assert m["loads"]==int(row["fetches"])/int(row["accepted_tokens"])
@@ -68,7 +76,8 @@ def check(page):
                         assert m["cached"]==int(row["cached_prompt_tokens"])
                         assert m["prompts"]==int(row["prompt_tokens"])
                     total+=1
-    assert total==112*len(data)
+            assert seen=={(m,n) for m in group[scope] for n in range(1,17)}
+    assert total==592
     print(total,"offline comparison cells verified from measurement and sensitivity CSVs")
 
 

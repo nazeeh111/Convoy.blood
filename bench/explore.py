@@ -8,21 +8,36 @@ import math
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-PROFILES={"guarded":"Generation · F32","q4":"Generation · Q4_0 experts","chat":"Chat · F32"}
+PROFILES={"guarded":"Cues · F32 generation","q4":"Cues · Q4_0 generation","chat":"Cues · F32 chat",
+          "swatch":"Swatch · Single key","grouped":"Swatch · Grouped"}
+HISTORY={"swatch":"convoy","grouped":"span4"}
 MODES={"server":("convoy","interleaved","llama-server","ollama"),
        "engine":("convoy","interleaved","llama-batch")}
 
 
-def read(folder):
+def display_modes(scope,candidate):
+    # Keys are the controls displayed in the viewer. Values are raw arm names.
+    modes={"convoy":candidate}
+    if candidate=="span4":modes["single"]="convoy"
+    modes.update({m:m for m in MODES[scope] if m!="convoy"})
+    return modes
+
+
+def read(folder,profile=None):
+    history=profile in HISTORY
+    candidate=HISTORY.get(profile,"convoy")
     tables={}
-    for scope,modes in MODES.items():
-        cells={m:[] for m in modes}
+    for scope in MODES:
+        names=display_modes(scope,candidate)
+        reverse={v:k for k,v in names.items()}
+        cells={m:[] for m in names}
         with (folder/(scope+".csv")).open() as f:
             for r in csv.DictReader(f):
                 n=int(r["agents"])
                 samples=int(r["completed"])
-                key=r["mode"]
-                if n!=len(cells[key])+1 or samples!=96 or int(r["trials"])!=4:
+                if r["mode"] not in reverse:continue
+                key=reverse[r["mode"]]
+                if n!=len(cells[key])+1 or samples!=(128 if history else 96) or int(r["trials"])!=4:
                     raise ValueError("incomplete or misordered cells")
                 cell={k:float(r[k]) for k in ("tasks_per_hour","p95_ms","p95_first_ms","peak_mib",
                                       "device_read_ops_per_token","process_disk_bytes_per_token")}
@@ -30,7 +45,7 @@ def read(folder):
                     raise ValueError("invalid cell")
                 cell["tuning"]=r["tuning"]
                 tokens=int(r["accepted_tokens"])
-                if tokens!=400:raise ValueError("unexpected work")
+                if tokens!=(768 if history else 400):raise ValueError("unexpected work")
                 if r["fetches"]:
                     cell["loads"]=int(r["fetches"])/tokens
                     cell["shared"]=int(r["shared_decode_reads"])
@@ -42,6 +57,9 @@ def read(folder):
         if not all(len(v)==16 for v in cells.values()):raise ValueError("missing lane count")
         tables[scope]=cells
 
+    if history:
+        block_ranges(folder,tables,candidate)
+        return tables
     seen=set()
     with (folder/"sensitivity.csv").open() as f:
         for r in csv.DictReader(f):
@@ -62,9 +80,45 @@ def read(folder):
     return tables
 
 
+def block_ranges(folder,tables,candidate):
+    """Pool each omission over 96 request latencies and three elapsed times."""
+    samples={}
+    with (folder/"trials.jsonl").open() as f:
+        for line in f:
+            r=json.loads(line)
+            key=r["scope"],r["arm"],r["agents"],r["repeat"]
+            if key in samples:raise ValueError("duplicate block")
+            samples[key]=r["stats"]["elapsed_ns"],[s["elapsed_ns"] for s in r["samples"]]
+    for scope,arms in tables.items():
+        modes=display_modes(scope,candidate)
+        for count in range(1,17):
+            def trials(name):return [samples[scope,modes[name],count,j] for j in range(4)]
+            def reduced(trial,excluded):
+                keep=[item for j,item in enumerate(trial) if j!=excluded]
+                latencies=sorted(t for _,values in keep for t in values)
+                if len(latencies)!=96:raise ValueError("wrong block size")
+                return sum(d for d,_ in keep),latencies[91]
+            selected=trials("convoy")
+            for name,series in arms.items():
+                if name=="convoy":continue
+                control=trials(name)
+                cell=series[count-1]
+                cell["wins"]=sum(x[0]<y[0] for x,y in zip(selected,control,strict=True))
+                rate,p95=[],[]
+                for i in range(4):
+                    a,x=reduced(selected,i)
+                    b,y=reduced(control,i)
+                    rate.append(b/a-1)
+                    p95.append(1-x/y)
+                cell["rate"]=[min(rate),max(rate)]
+                cell["p95"]=[min(p95),max(p95)]
+
+
 def render(results=ROOT/"results",profiles=None):
     profiles=PROFILES if profiles is None else profiles
-    data={name:dict(title=title,**read(results/name)) for name,title in profiles.items()}
+    data={name:dict(title=title,history=name in HISTORY,
+                    **read(results/("swatch/performance" if name in HISTORY else name),name))
+          for name,title in profiles.items()}
     packed=json.dumps(data,separators=(",",":"),ensure_ascii=True,allow_nan=False)
     packed=packed.replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
     page=Path(__file__).with_name("explore.html").read_text()
@@ -83,4 +137,5 @@ if __name__=="__main__":
     else:
         a.out.parent.mkdir(exist_ok=True,parents=True)
         with a.out.open("x") as f:f.write(page)
-    print("verified",len(PROFILES)*112,"matched cells in",a.out.name)
+    count=sum(16*len(display_modes(s,HISTORY.get(p,"convoy"))) for p in PROFILES for s in MODES)
+    print("verified",count,"displayed cells in",a.out.name)

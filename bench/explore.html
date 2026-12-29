@@ -79,11 +79,11 @@ details table{min-width:620px}
 </header>
 <div class="intro">
 <h1>When does sharing a read pay off?</h1>
-<p>Compare Convoy with another runtime on Cues, a small memorization model that fits in RAM.</p>
+<p>Compare policies and runtimes on Cues memorization and Swatch color recall. Both models fit in RAM.</p>
 </div>
 <noscript>Enable local JavaScript to use the chart or read the CSV files in the results directory.</noscript>
 <div class="filters">
-<label>Workload<select id="study"></select></label>
+<label>Run and policy<select id="study"></select></label>
 <label>Scope<select id="scope"><option value="server">Streaming HTTP</option><option value="engine">Direct engine</option></select></label>
 <label>Compare with<select id="baseline"></select></label>
 <label>Plot<select id="metric"><option value="rate">Tasks per hour</option><option value="p95">p95 completion</option></select></label>
@@ -94,7 +94,7 @@ details table{min-width:620px}
 <div class="stats" aria-live="polite"><span id="score"></span><span id="caption"></span></div>
 <svg id="plot" role="img" aria-label="Select an agent count with the slider below the chart"></svg>
 <div class="axis"><span>Concurrent agents</span><span>Select a column or move the slider</span></div>
-<div class="legend"><span><b></b>Convoy ahead</span><span><b class="bad"></b>Control ahead</span><span><b class="line"></b>Range after omitting one repeat</span></div>
+<div class="legend"><span><b></b>Selected policy ahead</span><span><b class="bad"></b>Control ahead</span><span><b class="line"></b>Range after omitting one block</span></div>
 <p id="hint"></p>
 </section>
 <aside aria-label="Selected hardware results">
@@ -108,7 +108,7 @@ details table{min-width:620px}
 <div><h2>Drive activity</h2><p>SSD operations count the whole drive, including other apps. Process bytes use OS accounting. Neither is an expert load count.</p></div>
 <div><h2>Timing and memory</h2><p id="memory"></p></div>
 </footer>
-<details><summary>All 16 comparisons and repeat ranges</summary>
+<details><summary>All 16 comparisons and block ranges</summary>
 <div role="region" aria-label="Full comparison table" tabindex="0"><table id="allrows">
 <thead><tr><th>Agents</th><th>Convoy</th><th id="against"></th><th id="gap"></th><th>Omit one · low</th><th>Omit one · high</th></tr></thead><tbody id="rows"></tbody></table></div>
 </details>
@@ -118,7 +118,7 @@ details table{min-width:620px}
 "use strict";
 const el=id=>document.getElementById(id);
 const data=JSON.parse(el("records").textContent);
-const names={"convoy":"Convoy","interleaved":"Interleaved","llama-batch":"llama.cpp","llama-server":"llama.cpp","ollama":"Ollama"};
+const names={"convoy":"Convoy","single":"Single key","interleaved":"Interleaved","llama-batch":"llama.cpp","llama-server":"llama.cpp","ollama":"Ollama"};
 const number=(v,n=0)=>v==null?"—":v.toLocaleString("en-US",{minimumFractionDigits:n,maximumFractionDigits:n});
 const pct=v=>(v>0?"+":v<0?"−":"")+number(Math.abs(v)*100,1)+"%";
 const svgNS="http://www.w3.org/2000/svg";
@@ -212,7 +212,8 @@ function update(){
     const win=points.filter(p=>p.value>0).length;
     set("agentCount",ns(i+1));
     set("measure",rate?"Change in task rate":"Reduction in p95 latency");
-    set("lead","Convoy ahead at "+win+" of 16 levels");
+    const history=data[s.study].history;
+    set("lead","Ahead at "+win+" of 16 levels");
     set("score",pct(value));
     el("score").style.color=value>0?"#006955":value<0?"#9d3932":"#4e6370";
     set("caption",(rate?"task rate change":"p95 reduction")+" at "+ns(i+1));
@@ -220,12 +221,14 @@ function update(){
     set("against",name);
     set("gap",rate?"Rate change":"p95 reduction");
     const stable=Math.min(lo,value)>0||Math.max(hi,value)<0;
-    set("hint","Omitting one matched repeat gives "+pct(lo)+" to "+pct(hi)+". "+
+    set("hint","Omitting one matched block gives "+pct(lo)+" to "+pct(hi)+". "+
         (stable?"The direction holds in every reduced sample.":"The comparison can reverse or tie.")+" This range is not a confidence interval.");
-    set("basis","Each arm has 96 replies and 400 accepted tokens from four runs of 24 prompts. Both settings were tuned separately. A dash marks an unavailable counter.");
+    set("basis",history?
+        "128 histories and 768 accepted tokens across four different blocks. Offload settings are matched. Upstream settings were tuned on development data.":
+        "96 replies and 400 accepted tokens from four runs of 24 prompts. Both settings were tuned separately. A dash marks an unavailable counter.");
     set("memory",(scope==="engine"?"Direct engines exclude the HTTP stack. ":"Streaming uses connected local sockets. ")+
         (control==="ollama"?"Ollama RSS samples include its runner and can miss brief peaks.":"Peak memory is the highest process RSS recorded in a trial."));
-    set("insight","Convoy had a higher task rate in "+b.wins+" of 4 matched repeats. "+
+    set("insight","Convoy had a higher task rate in "+b.wins+" of 4 matched blocks. "+
         number(a.shared)+" of "+number(a.decode)+" decode misses served multiple decoders.");
     set("configs","Convoy "+a.tuning+"  /  "+name+" "+b.tuning);
     const fields=[["Tasks per hour","tasks_per_hour",0],["p95 completion · ms","p95_ms",1],

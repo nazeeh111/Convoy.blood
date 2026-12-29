@@ -17,6 +17,42 @@ const functions = ['compare', 'scale'].map(name => {
 const {compare,scale} = vm.runInNewContext(functions.join('\n') + '\n;({compare,scale})', Object.create(null))
 let cells = 0
 for (const [key,record] of Object.entries(data)) {
+  if (record.history) {
+    assert.ok(['swatch','grouped'].includes(key))
+    const folder = 'results/swatch/performance'
+    const runs = fs.readFileSync(path.join(folder,'trials.jsonl'),'utf8').trim().split('\n').map(l=>JSON.parse(l))
+    const candidate = key === 'grouped' ? 'span4' : 'convoy'
+    for (const scope of ['engine','server']) {
+      for (const control of Object.keys(record[scope]).filter(c=>c!=='convoy')) {
+        const raw = control === 'single' ? 'convoy' : control
+        for (const rate of [true,false]) {
+          const {points,metric}=compare(record[scope],control,rate)
+          const axis=scale(points)
+          assert.equal(points.length,16)
+          for (const [i,{a,b,value,lo,hi}] of points.entries()) {
+            const rows = arm=>runs.filter(r=>r.scope===scope && r.arm===arm && r.agents===i+1)
+            const left=rows(candidate), right=rows(raw)
+            const reduced=(values,drop)=>{
+              const keep=values.filter(r=>r.repeat!==drop)
+              const t=keep.flatMap(r=>r.samples.map(s=>s.elapsed_ns)).sort((a,b)=>a-b)
+              return rate ? 3.6e12*t.length/keep.reduce((s,r)=>s+r.stats.elapsed_ns,0) :
+                     t[Math.ceil(.95*t.length)-1]/1e6
+            }
+            const delta=(k)=>(reduced(left,k)/reduced(right,k)-1)*(rate?1:-1)
+            const variations=[0,1,2,3].map(delta)
+            assert.ok(Math.abs(value-delta(-1))<1e-10)
+            assert.ok(Math.abs(lo-Math.min(...variations))<1e-10)
+            assert.ok(Math.abs(hi-Math.max(...variations))<1e-10)
+            assert.equal(b.wins,left.filter((r,k)=>r.stats.elapsed_ns<right[k].stats.elapsed_ns).length)
+            assert.ok(a[metric]>0 && b[metric]>0)
+            for (const v of [lo,hi,value]) assert.ok(axis.low*axis.step<=v+1e-9 && v<=axis.high*axis.step+1e-9)
+            cells++
+          }
+        }
+      }
+    }
+    continue
+  }
   assert.ok(['guarded', 'q4', 'chat'].includes(key))
   const rows = fs.readFileSync(path.join('results', key, 'sensitivity.csv'), 'utf8').trim().split(/\r?\n/)
   const fields = rows.shift().split(',')
@@ -46,5 +82,5 @@ for (const [key,record] of Object.entries(data)) {
     }
   }
 }
-assert.equal(cells,Object.keys(data).length*160)
+assert.equal(cells,864)
 console.log(cells,'plotted changes, signs, sensitivity ranges and axis extents checked')

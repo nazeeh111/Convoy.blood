@@ -135,7 +135,7 @@ printf '%s\n' '{"model":"convoy","messages":[{"role":"user","content":"France:"}
 
 ## Verify the results offline
 
-Open [`results/explore.html`](results/explore.html) in a browser from the checkout. It needs no server, network or installation. Select the workload, HTTP or direct engine, comparison runtime and agent count. Each vertical line shows the range obtained by dropping one matched repeat at a time. Positive changes favor Convoy. The first table compares absolute values, including p95 latency, memory and SSD activity. GitHub shows the source of the HTML file. Open a downloaded copy to use the chart.
+Open [`results/explore.html`](results/explore.html) in a browser from the checkout. It needs no server, network or installation. Select a Cues workload or a Swatch policy, HTTP or the direct engine, the control and the agent count. Each vertical line shows what happens when one matched block is omitted. Cues repeats the prompts across blocks. Swatch changes the histories. Positive changes favor the selected Convoy policy. The first table compares absolute values, including p95 latency, memory and SSD activity. GitHub shows the source of the HTML file. Open a downloaded copy to use the chart.
 
 Use Python 3.11+ from a clean checkout. No compiler, model, SDK, trace download or third-party Python package is needed.
 
