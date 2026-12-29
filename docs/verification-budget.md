@@ -27,6 +27,17 @@ Compare these fixed rules at 1, 2, 4, 8 and 16 agents. Use the same 64 prompts a
 
 The main secondary comparison is save versus ordinary greedy. Show every rule, its load and range savings, the largest work ratio at any nonempty request prefix, total work and rejection costs. Also show the original unlimited covered policy. Require exact agreement on all outputs and retained routes. If the original prefix parity check fails, report the failure and withhold this replay.
 
+## Perfect acceptance can still cost reads
+
+Consider a pair of requests over three layers. At each layer let A, B and C each stand for two experts. The three sets do not overlap. Both requests first take four ordinary steps using A, with no guesses. The four shared steps cost 24 loads and allow each lane to attempt a guess on its next step.
+
+| Request | Fifth input | Sixth input | Seventh input |
+| --- | --- | --- | --- |
+| First | A | B | C |
+| Second | B | B | C |
+
+At step five the first request has one correct guess. No other step has a guess. Its next input uses B, already covered by the second request. Without speculation the last three waves need 12, 6 and 6 loads. Taking the guess leaves the first request at C while the second is still at B. The last three waves now cost 12, 12 and 6. Every rank is useful and the guess was free in its own wave. Nevertheless the overall cost rose from **48 to 54 loads**. Thus perfect acceptance, unchanged mandatory sets within waves and a hard work cap do not guarantee fewer reads.
+
 ## A ceiling for every coverage rule in this experiment
 
 Give an ideal decision maker the entire answer key, including all routes. Retain the existing proposal strings, fixed initial cohorts and one mandatory input per active request in every wave. No skipping an active request, waiting for a later group, changing experts or keeping weights between waves. An ideal choice can take any correct prefix of its proposal if all of its selected experts at every layer occur among that wave's mandatory keys. It can always choose zero guesses.
@@ -47,4 +58,16 @@ At each layer, enumerate the possible mandatory unions by successively adding on
 
 For a hypothetical advance of lane i, fix its own start index. At each layer ask if **some** union of the other lanes' possible mandatory keys together with its own mandatory keys covers every retained position. Discard an advance only when this necessary condition fails. Carry all other destinations into the next wave. Every actual path remains represented by induction. Add the per-wave minimum costs, and count waves during which at least one lane must remain active. Apply this bound at every agent count and verify it against the exact minima at the three smallest counts.
 
-A lower bound on cost gives an **upper bound on savings** by subtracting the bound from greedy cost and dividing by greedy cost. At eight and 16 agents it can be loose. It may use mutually incompatible schedules in successive waves. Report the gap from the best observed feasible policy. Do not label that gap as achievable improvement.
+A lower bound on cost gives an **upper bound on savings** by subtracting the bound from greedy cost and dividing by greedy cost. At eight and 16 agents it can be loose. It may use mutually incompatible schedules in successive waves. Report the gap from the best observed feasible policy. At one lane the relaxation can count the same easy range in two successive waves. Even this case can leave an unattainable gap.
+
+## Reproduce
+
+The [driver](../bench/text_study.py) computes the [causal replay](../bench/verification_budget.py) and [ideal schedules](../bench/branch_oracle.py) after successful branch parity. The [independent tests](../tests/branch_budget.py) generate complete paths per request before combining them, an alternative to exploring joint states. They also check 34,440 width decisions, full rejection, late cuts, the perfect-acceptance counterexample and a four-step sequence where the relaxed range cost is 12 but the exact optimum is 15.
+
+```sh
+python3 -B -E -S tests/branch_budget.py
+python3 -B -E -S tests/branch_budget.py --live build/llama-branches
+python3 -B -E -S tests/branch_budget.py --stored build/runs/language
+```
+
+The first command needs only Python. The second uses the independent live target and the Cues fixture. The last checks every cumulative work ratio and all retained outputs of the stored language run. It needs the branch data and no model weights.

@@ -40,7 +40,8 @@ def prerequisites(o):
     builds=runtime()
     builds.update({"llama-branches":digest(o.binary),**{q.name:digest(q) for q in [*programs[1:],lib]}})
     scripts=["tools/train_cues.py","tools/train_shakespeare.py","bench/shakespeare.py","bench/verification.py",
-             "bench/language_audit.py","bench/language_runs.py"]
+             "bench/language_audit.py","bench/language_runs.py","bench/branch_oracle.py",
+             "bench/verification_budget.py"]
     return dict(version=1,corpus=SHA,binaries=builds,sources={f:digest(ROOT/f) for f in scripts},
                 neon=o.neon,reserve_gib=o.reserve_gib,min_free_percent=o.min_free_percent)
 
@@ -61,6 +62,8 @@ def stages(o,source,model,limits,receipt):
     checks=json.loads((folder/"branches.json").read_text())["checks"]
     if not any(checks[k] for k in ("canonical_mismatches","retained_mismatches","prefix_mismatches")):
         run(["tests/verification.py","--stored",folder])
+        run(["bench/verification_budget.py",folder])
+        run(["tests/branch_budget.py","--stored",folder])
     else:need(not (folder/"verification.csv").exists(),"unexpected previous branch replay")
     run(["bench/language_report.py",folder,"branches"])
     if o.until=="branches":return
