@@ -30,6 +30,22 @@ Require exact destination conservation, agreement on every control reference and
 
 Advance to an opt-in Blood implementation if those checks pass and the shadow policy saves at least 10% of interleaved loads at eight slots and maximum concurrency on **both real trace sources under both arrival conditions**. Evaluate live parity, sharing and lost throughput separately before making any recommendation. Keep the default cyclic policy.
 
+## Decision and reproduction
+
+The [full replay](../results/trace/SHADOW.md) passed three of the four primary comparisons. OLMoE saved 20.4% of loads with simultaneous arrivals and 11.0% staggered. Granite saved 12.8% together and **2.0% staggered**. No live policy was added. The released cyclic and optional layer-ordered owners keep their existing behavior.
+
+On staggered Granite at 12 agents, even [optimal service within those fixed tag lifetimes](shadow-windows.md) needed **19,323 loads**. Interleaving made 20,583. The most this schedule can save is 1,260 loads, or 6.1%. Hitting 10% would require a different schedule or a different constraint. The conclusion applies to this arrival script and cache size.
+
+The 480 profiles cover 2,720 group executions per policy, with repeated requests across settings. The simulator matched 6,944,648 control references and their cache outcomes turn for turn. The shadow policy and its eviction variant earned exactly the original [cold union](../results/trace/waves.csv) on all 80 aligned comparisons from the two external trace sets. Each lane owns eight distinct keys per row there. In the aligned case the lanes retire rows in the same cycle. The varying prefill widths in the [capacity counterexample](shadow-windows.md) break that property.
+
+Run the first two checks with only the checkout and Python 3.11+. They also reconstruct all 160 Swatch profiles. The third command replays both external data sources as well. It needs NumPy and the same small pinned files as the [first CPU replay](research.md). Missing sources are downloaded and verified. Existing results must match byte for byte.
+
+```sh
+python3 -B -E -S tests/shadow.py
+python3 -B -E -S bench/shadow_report.py results/trace
+python3 bench/shadow.py --out results/trace/shadow.csv
+```
+
 ## Context
 
 [Bevy](https://arxiv.org/abs/2611.04794) examines runahead with grouping to balance lagging requests. [Caching with Delayed Hits](https://www.microsoft.com/en-us/research/publication/caching-with-delayed-hits/) explains how service delay can diverge from miss counts. [Utility-based cache partitioning](https://www.eecs.northwestern.edu/~rjoseph/eecs453/papers/quereshi-micro2006.pdf) uses auxiliary tag information to estimate cache behavior. [CCAMoE](https://arxiv.org/abs/2611.28550) couples cache contents with draft generation and verification. Here the tag sequence is the actual control schedule, and a tag without bytes can never supply a numeric result. The design needs neither a draft model nor a prediction of the next token.

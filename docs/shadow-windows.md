@@ -25,3 +25,18 @@ This is the interval piercing argument often attributed to [Gallai](https://publ
 Use the [same workloads and arrival scripts](shadow.md). Reconstruct lifetimes from private references with a separate LRU stack. Each owner turn has two instants. Newly visible work can use the old victim at the first. The inserted tag can be used at the second. A row finishing on this turn releases its successor no earlier than the next turn. Verify that every interval has a legal service point. Compute a disjoint family by taking the interval with earliest remaining right endpoint and discarding those it intersects. Compare that count with the online policy on every cohort. For small inputs also enumerate possible sets of paid lifetimes and check every delivered rank and timestamp.
 
 Report the extra dispatches and avoided loads versus the plain shadow policy. The extra opportunity can be worthless. It can also change hit counts while leaving the amount read unchanged. Neither result overrides the original policy's predeclared gate.
+
+## A counterexample from the capacity run
+
+The [two recorded Qwen3 stress traces](../results/capacity/independent.json) supply a separate sensitivity check. Their prompts have different lengths and different numbers of distinct expert uses per row. Replay all 714 positions with the same two arrival scripts. They require 571 private uses. Within corresponding steps and layers, the two requests together need 450 distinct loads if each layer starts cold and both requests are aligned.
+
+| Slots | Interleaved, together | Shadow | With eviction service | All three, staggered |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 566 | 566 | 566 | 571 |
+| 4 | 564 | 564 | 562 | 571 |
+| 8 | 560 | 560 | 560 | 571 |
+| 32 | 494 | 494 | 492 | 526 |
+
+At eight slots the fixed private schedule already cost 110 loads more than aligned layer unions, even when both first rows arrived together. Preserving the private schedule can leave too few opportunities to share. The [original live run](capacity.md) happened to use 451 loads with its own graph and I/O timing. It ran a different scheduler. Applying the replay percentages to the live timing or physical reads would be unjustified.
+
+Run `python3 -B -E -S tests/shadow.py` to check the counts from the original route records. No weights or trace download are needed for this check.

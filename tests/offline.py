@@ -37,6 +37,7 @@ def reports():
     import report
     import retention_report
     import sensitivity
+    import shadow_report
     import sweep_report
     import swatch_figure
     import swatch_report
@@ -65,6 +66,7 @@ def reports():
     count+=stored(folder/"performance",swatch_report.outputs(folder/"performance",folder/"recall.json"))
     folder=RESULTS/"trace"
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
+                          "SHADOW.md":shadow_report.report(folder/"shadow.csv"),
                           "MEETINGS.md":meeting_report.report(folder),
                           "RETENTION.md":retention_report.report(folder),
                           "AGING.md":retention_report.aging(folder),
@@ -159,7 +161,7 @@ def links():
 def main():
     if sys.version_info<(3,11):raise SystemExit("Use Python 3.11 or newer")
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
-    for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout",
+    for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout","shadow",
                    "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
                    "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]

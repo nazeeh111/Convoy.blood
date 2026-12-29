@@ -74,6 +74,10 @@ Each percentage divides the idealized grouped **read count** by the single-posit
 
 Run `python3 bench/lookahead.py --out results/trace/lookahead.csv` with NumPy to regenerate and compare [the 168 recorded counts](../results/trace/lookahead.csv). Run `python3 tests/lookahead.py` offline to check every denominator against the separate single-position replay and a hand-checkable example.
 
+## Preserving the interleaved cache order
+
+The [private-turn experiment](shadow.md) asks how many logical loads joint dispatch can avoid if it must preserve every interleaved owner decision. It tests that each real load is covered by a distinct control miss and derives a [tight lower bound for a fixed cache order](shadow-windows.md). With 12 staggered Granite requests and eight slots, even that conditional optimum saves only 6.1%. The policy missed its predeclared test. [Every measured setting](../results/trace/SHADOW.md) is available, including where eager release costs fewer loads.
+
 ## Partial evidence about rejected proposals
 
 The [history-only verification study](draft-bounds.md) uses Granite's recorded greedy token IDs to evaluate proposals without an extra model. It computes best and worst possible read counts for the unobserved suffix after a rejection. At twelve lanes, six correct proposals still required one extra four-key range. A complete proposal could not be served solely with expert keys already in the primary union in this sample.

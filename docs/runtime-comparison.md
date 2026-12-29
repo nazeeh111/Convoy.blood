@@ -13,6 +13,8 @@ Run each offload policy twice on each block in each scope, once with ordinary GG
 * **Grouped** adds victim assistance and reads of up to four consecutive demanded experts.
 * Include **shadow** and **shadow with eviction service** only if the original [trace decision rule](shadow.md) passes and both policies pass live correctness checks. These variants retain the private order of interleaved service, with unmaterialized cache tags. Keep their results separate.
 
+The [trace replay](../results/trace/SHADOW.md) passed three of the four requirements. The live grid therefore includes just the first three policies. It has 15 configurations per agent count across the two scopes, or 960 trials in four blocks.
+
 Rerun the three upstream controls in the same randomized schedule. Freeze the [original tuning choices](../results/swatch/performance/calibration.csv) from development inputs. Use two threads and unified KV for the direct llama.cpp engine, one thread with unified KV and prompt reuse for its HTTP server and one thread for Ollama. Ollama's GGUF runner is llama.cpp. Do not tune on evaluation durations.
 
 ## What counts

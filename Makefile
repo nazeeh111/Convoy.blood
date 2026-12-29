@@ -93,6 +93,8 @@ replay:
 	"$(PYTHON)" bench/retention_report.py --diagnostic
 	"$(PYTHON)" bench/holdout.py
 	"$(PYTHON)" bench/holdout_report.py
+	"$(PYTHON)" bench/shadow.py --out results/trace/shadow.csv
+	"$(PYTHON)" bench/shadow_report.py results/trace
 
 baseline:
 	"$(PYTHON)" bench/build_server.py --source "$(LLAMA_DIR)" -j $(JOBS)
