@@ -4,6 +4,8 @@ Start from the [build instructions](../README.md#run-the-server). The recorded c
 
 The same test now has a [separate chat measurement](chat-benchmark.md) and an [offline viewer](../results/explore.html) with F32 generation, Q4_0 generation and F32 chat. To check every plotted change and sensitivity range, run `make explore` with Node and Python. The viewer itself has no external dependencies.
 
+For a task with values excluded from training, use [Swatch](swatch-comparison.md). It measures three-turn histories with both possible final questions. Each policy sees the same 128 inputs per concurrency. The [results](../results/swatch/performance/REPORT.md) separate the CPU engine from HTTP and include a [load accounting table](../results/swatch/performance/balance.csv). For this experiment the interleaved and single-key offload policies have identical worker, cache, prefill and grace settings. Only their participation in shared dispatches differs.
+
 ## Check the tuning choices
 
 A high score on four calibration trials can depend on a single unusually fast or slow run. The [F32](../results/guarded/CALIBRATION.md) and [Q4_0](../results/q4/CALIBRATION.md) checks drop one matched tuning block at a time and repeat the choice. Three and five of the seven full choices, respectively, survive all four omissions. The original timed results keep the full choices. This diagnostic is separate from dropping a matched **measurement** repeat after tuning. Run `python3 bench/calibration.py results/guarded --check` to reproduce it. The independent evidence check ranks integer products of elapsed times, without using the geometric mean implementation.

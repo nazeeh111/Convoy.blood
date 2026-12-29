@@ -1,0 +1,98 @@
+{
+  "model": "08849a3ea431f40a5f8b6f20b9cef6578ec2eb2fcbc42b3db90a11804fe03460",
+  "reference": "86d97a55c9585f29bd93a7b8b2d1ca7ea5c77874c1af5905942930141bc9659d",
+  "inputs": "d1d55b969212dd5ced6c830aedac818a05c934203579eb20826599b4ad511f6e",
+  "binaries": {
+    "build/convoy": "928bc5146d2157f9ecaf3a078206861ef945457ff7d4405feefff66a295bbe3b",
+    "build/llama-batch": "020c2b804fea078adab9ced060f8c54b048c47717c41c72d877ad3bad78ad0e6",
+    "build/llama-server-fd": "42ad6600d8b518802aa0bdb131212ee2421e4ba3e4cdff8c4e2cb24a02fd110e",
+    "build/ollama-fd": "51576a77e61d129b21dbe45b0d21e8484d89a9d8598d743da64cafd681b03d3d",
+    "build/lib/libconvoy_native.dylib": "df11091c721624c57073d90969339fa69d7ae2f64fb130bd3644cf040fc15984",
+    "build/lib/libconvoy_counters.dylib": "7ad07fc7ae6cf672ccb1224d771192569d11154cfcbdc8e8e4cdb1bcd59002c5"
+  },
+  "sources": {
+    "bench/measure.py": "480b5c6c2711c711f94644323c3d524ad293e31be41665fa2710be7d0ee1709e",
+    "bench/sampling.py": "105b707a0b6dfd4fe9bd35a992fe991c399232a6b08222372fb90bb38eb3e265",
+    "bench/chat_workload.py": "83036724cf0a57bad00ea1499c200098116a268b6bed79349614224fd5aec676",
+    "bench/wire.py": "5cfb1f5d5e481eab62b5754896057d42dd45a1b687d074a5b1e388d088f1d9a4",
+    "bench/ollama_fd.py": "f4dd4c6c466106f9bf33a4e5c3fa4bf7736d004295abd45ad3b4c481ca184c5a",
+    "bench/swatch.py": "327947fe0affde796895819c8141d461df3e6eba20f5e2126f6a6572f42e0f9a",
+    "bench/swatch_runs.py": "cbcf4f86fc33d851a88d2b60b3cadaf55d282173fd5c59e248b4a54ae63c7fc7",
+    "tools/train_swatch.py": "ea72427eaca07e68d4e8cbd9b14ec4f77efba18e9c329d3596f0353dce8b54d7",
+    "tools/train_cues.py": "35a1cc75ad033b24c8ccf6b6eb2c8502684c7709871f69e9ff47c2a6920de783",
+    "tests/prompt_reference.py": "7920f27c5ea1cd6ded5b85aaabfbe1138331362e92b0c95af656cfa1fdf43963"
+  },
+  "system": "Darwin",
+  "cpu": "arm64",
+  "os_version": "27.3.0",
+  "mem_bytes": 34359738368,
+  "device": "disk0",
+  "reserve_gib": 40,
+  "min_free_percent": 16,
+  "development": [
+    [
+      53,
+      51,
+      68,
+      53,
+      57,
+      50
+    ],
+    [
+      50,
+      69,
+      67,
+      52,
+      50,
+      69
+    ],
+    [
+      56,
+      53,
+      65,
+      49,
+      51,
+      66
+    ],
+    [
+      53,
+      51,
+      55,
+      69,
+      66,
+      70
+    ],
+    [
+      54,
+      66,
+      70,
+      48,
+      56,
+      50
+    ],
+    [
+      48,
+      50,
+      68,
+      54,
+      53,
+      51
+    ],
+    [
+      56,
+      68,
+      67,
+      52,
+      52,
+      57
+    ],
+    [
+      54,
+      69,
+      70,
+      70,
+      54,
+      49
+    ]
+  ]
+}

@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence explore smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat control-q4 ranges verify-ranges sweep verify-sweep graphs
+.PHONY: all setup example native blood check test evidence explore smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch control-q4 ranges verify-ranges sweep verify-sweep graphs
 all: blood
 
 setup:
@@ -109,10 +109,24 @@ audit: example
 	"$(PYTHON)" tests/templates.py
 
 bench: example
-	"$(PYTHON)" bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --repeats 2
-	"$(PYTHON)" bench/measure.py build/runs/main.jsonl --with-ollama --tuning build/runs/tuning.jsonl --repeats 2
+	"$(PYTHON)" bench/measure.py build/runs/tuning.jsonl --with-ollama --calibrate --repeats 2 $(BENCH_GUARD)
+	"$(PYTHON)" bench/measure.py build/runs/main.jsonl --with-ollama --tuning build/runs/tuning.jsonl --repeats 2 $(BENCH_GUARD)
 	"$(PYTHON)" bench/report.py build/runs/main.jsonl --tuning build/runs/tuning.jsonl --out build/runs
 	"$(PYTHON)" bench/chart.py build/runs
+
+SWATCH_RECORD ?= results/swatch/recall.json
+SWATCH_OUTPUT ?= build/runs/swatch
+SWATCH_ENV := OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+
+audit-swatch:
+	mkdir -p build/runs
+	$(SWATCH_ENV) "$(PYTHON)" tests/recall.py --out build/runs/swatch-local.json $(BENCH_GUARD)
+
+compare-swatch:
+	"$(PYTHON)" -B -E -S tests/recall.py --check "$(SWATCH_RECORD)"
+	"$(PYTHON)" -B -E -S tests/swatch_plan.py
+	$(SWATCH_ENV) "$(PYTHON)" bench/swatch_runs.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)" $(BENCH_GUARD)
+	"$(PYTHON)" -B -E -S bench/swatch_report.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)"
 
 compare: RUN_DIR := build/runs/guarded
 compare-q4: RUN_DIR := build/runs/q4
@@ -158,7 +172,7 @@ sweep: example
 	"$(PYTHON)" bench/layouts.py build/runs/orders/cache --sweep-turns 32 --agents 1 4 8 12 16 $(BENCH_GUARD)
 
 ranges: example
-	"$(PYTHON)" bench/ranges.py build/runs/disk --uncached
+	"$(PYTHON)" bench/ranges.py build/runs/disk --uncached $(BENCH_GUARD)
 	"$(PYTHON)" bench/range_report.py build/runs/disk
-	"$(PYTHON)" bench/ranges.py build/runs/cache --agents 1 4 8 16
+	"$(PYTHON)" bench/ranges.py build/runs/cache --agents 1 4 8 16 $(BENCH_GUARD)
 	"$(PYTHON)" bench/range_report.py build/runs/cache

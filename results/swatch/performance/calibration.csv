@@ -1,0 +1,4 @@
+scope,arm,candidates,selected,lead,unchanged,drop_1_1,drop_1_2,drop_8_1,drop_8_2
+engine,llama-batch,4,2-unified,7.539970871806185,4,2-unified,2-unified,2-unified,2-unified
+server,llama-server,4,1-unified-reuse,14.895047765465737,4,1-unified-reuse,1-unified-reuse,1-unified-reuse,1-unified-reuse
+server,ollama,3,1,15.933376474420548,4,1,1,1,1

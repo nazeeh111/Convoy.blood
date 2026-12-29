@@ -38,6 +38,7 @@ def reports():
     import sensitivity
     import sweep_report
     import swatch_figure
+    import swatch_report
     import witness
     count=0
     for name in ("cues","paired","guarded","q4","chat","uncached"):
@@ -59,6 +60,7 @@ def reports():
     count+=stored(folder,{"load75.svg":witness.draw(proof,75)})
     folder=RESULTS/"swatch"
     count+=stored(folder,{"load69.svg":swatch_figure.draw(json.loads((folder/"recall.json").read_text()))})
+    count+=stored(folder/"performance",swatch_report.outputs(folder/"performance",folder/"recall.json"))
     folder=RESULTS/"trace"
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "MEETINGS.md":meeting_report.report(folder),
@@ -135,7 +137,7 @@ def inventory():
                     if not calibration:observed+=1
         require(observed==count,"incomplete "+profile)
     require(samples["calibration trials"]==688,"calibration coverage changed")
-    print(f"{samples['evaluation trials']:,} timed trials with {samples['evaluation']:,} checked answers. "
+    print(f"{samples['evaluation trials']:,} timed Cues trials with {samples['evaluation']:,} checked answers. "
           f"Separately checked {samples['calibration']:,} answers from {samples['calibration trials']} calibration trials.")
 
 
@@ -157,7 +159,7 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout",
                    "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates","explore","recall","swatch_plan"):
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates","explore","recall","swatch_plan","swatch_results"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
         if script=="churn":args+=["--check","results/sharing/churn.json"]

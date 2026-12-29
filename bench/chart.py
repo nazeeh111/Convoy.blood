@@ -20,7 +20,10 @@ def comparison(folder,scope):
 
 
 def draw(folder):
-    runs=[comparison(folder,scope) for scope in ["engine","server"]]
+    return draw_points([comparison(folder,scope) for scope in ["engine","server"]])
+
+
+def draw_points(runs, *, swatch=False):
     output=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 682" role="img" aria-labelledby="title desc">',
             '<title id="title">Convoy relative to interleaved offloading</title>',
             '<desc id="desc">Each column shows one to sixteen agents. The upper charts measure logical expert fetches avoided. Lower charts show how completed tasks per hour changed. Positive values favor Convoy. Each bar has an exact tooltip.</desc>',
@@ -29,13 +32,17 @@ def draw(folder):
     def label(x,y,text,size=15,weight=500,anchor="start",color="#102941"):
         output.append(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}" fill="{color}">{text}</text>')
     label(32,46,"Convoy vs. interleaved offloading",30,720)
-    label(32,75,"Cues   /   equal completed work   /   positive values favor Convoy",17,450,color="#485b68")
+    subtitle="Swatch   /   single-key sharing" if swatch else "Cues"
+    label(32,75,subtitle+"   /   equal completed work   /   positive values favor Convoy",17,450,color="#485b68")
     for column,label_text in enumerate(("Engine","Streaming HTTP")):
         label(300+column*540,120,label_text,23,680,"middle")
     for row,(name,top,height) in enumerate((("Logical expert fetches avoided",168,134),
                                              ("Change in completed tasks per hour",404,166))):
         vals=[p[row] for run in runs for p in run]
         step=10 if row==0 else 25
+        if swatch:
+            while math.ceil(max(0,max(vals))/step)-math.floor(min(0,min(vals))/step)>6:
+                step*=2
         upper=max(step,step*math.ceil(max(vals)/step))
         lower=min(0,step*math.floor(min(vals)/step))
         def y(v):

@@ -11,10 +11,9 @@ import os
 from pathlib import Path
 import platform
 import random
-import shutil
 import sys
 
-from measure import (Counters, MODEL_SHA, args_for, digest, engine, http, result,
+from measure import (Counters, MODEL_SHA, args_for, digest, engine, guard, http, result,
                      settings, verify)
 
 ARMS=("interleaved","convoy","drain","span4")
@@ -93,11 +92,13 @@ def run(args):
     harness=["bench/"+k+".py" for k in ("ranges","measure","sampling","wire")]
     manifest=dict(model=MODEL_SHA,workload=digest("examples/cues.json"),agents=args.agents,scopes=args.scopes,
                   arms=ARMS,uncached=args.uncached,arch=platform.machine(),os=platform.system(),
+                  reserve_gib=args.reserve_gib,min_free_percent=args.min_free_percent,
                   os_version=platform.release(),mem_bytes=os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES"),
                   device=os.getenv("CONVOY_DEVICE","disk0" if sys.platform=="darwin" else None),
                   binaries={k:digest(k) for k in binaries},sources={k:digest(k) for k in harness})
     out=args.output
     out.mkdir(parents=True,exist_ok=True)
+    guard(out,args.reserve_gib,args.min_free_percent)
     info=out/"manifest.json"
     data=out/"trials.jsonl"
     if info.exists():
@@ -111,8 +112,7 @@ def run(args):
     counters=Counters()
     with data.open("a") as f:
         for ix,case in enumerate(cases[len(rows):],start=len(rows)+1):
-            if shutil.disk_usage(out).free < args.reserve_gib*2**30:
-                raise OSError("paused at trial boundary to preserve disk reserve")
+            guard(out,args.reserve_gib,args.min_free_percent)
             scope,arm,n,rep,pos,ids=case
             mode,cmd=configuration(arm,n,args.uncached)
             idle=counters.environment()
@@ -133,6 +133,8 @@ if __name__=="__main__":
     parser.add_argument("--scopes",nargs="+",choices=["engine","server"],default=["engine","server"])
     parser.add_argument("--uncached",action="store_true")
     parser.add_argument("--reserve-gib",type=int,default=2)
+    parser.add_argument("--min-free-percent",type=int,default=0,choices=range(101))
     args=parser.parse_args()
+    if args.min_free_percent and sys.platform!="darwin":parser.error("memory guard requires Darwin")
     if args.reserve_gib<1:parser.error("positive reserve required")
     run(args)

@@ -40,6 +40,16 @@ The figure numbers requests from one. The raw record uses zero-based indices. Lo
 
 **Interleaving won on logical loads** in this audit. It made 6,909 owner turns, of which only 1,016 missed. The single-key policy reduced owner turns to 1,891 and still missed 1,759 times. A control with the same resident cache can already hit many keys. Simultaneously advancing consumers also changes subsequent arrivals and eviction order. The grouped run used 663 owner turns and 1,043 loads because a turn can include several groups. There is no timing claim for an instrumented run. The [separate matched protocol](swatch-comparison.md) holds owner policy, chunk size, workers and grace fixed.
 
+The separate [timed experiment](../results/swatch/performance/REPORT.md) covers all 16 concurrency levels. Its [accounting check](../results/swatch/performance/balance.csv) starts from the 6,909 distinct uses in the independent routes. It separates the number of dispatches saved by sharing from the change in cache hits. Load counts can vary with server arrival timing.
+
+### Why the server and engine disagreed
+
+At 16 agents, single-key sharing eliminated 5,020 HTTP dispatches relative to interleaving. It also recorded 5,295 fewer cache hits. The difference cost **275 additional logical loads**. In the engine, 4,767 eliminated dispatches and 4,620 fewer hits saved 147 loads. The model and histories were the same. The order in which requests reached their next layer varied.
+
+With grouped reads the server needed 1,306 loads in 698 batches, compared with 1,385 loads and as many batches for the interleaved control. It completed 58,000 tasks per hour. Interleaving completed 43,202, llama.cpp 49,696 and Ollama 76,913. [Omitting each input block](../results/swatch/performance/comparisons.csv) gave a grouped HTTP rate advantage of 14.2% to 56.4% over interleaving. Against llama.cpp, the range ran from 8.7% slower to 57.8% faster. Ollama stayed faster across all four omissions.
+
+The drive was already handling a median of 8,666 reads per second immediately before the timing trials. On this in-memory model with normal file caching, the grouped server at 16 agents incurred 5.3 process disk bytes per accepted token while the device reported 118.2 read operations per token for the whole machine. Those operations cannot be assigned to this server.
+
 ## Run the experiment
 
 Build the [pinned independent engine](benchmark.md) and Convoy first. Use the same CPU Python dependencies as for training Cues. A copy of the Cues GGUF is unnecessary. This driver trains within a private temporary directory and exports only a JSON receipt to the requested fresh output path.

@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 682" role="img" aria-labelledby="title desc">
+<title id="title">Convoy relative to interleaved offloading</title>
+<desc id="desc">Each column shows one to sixteen agents. The upper charts measure logical expert fetches avoided. Lower charts show how completed tasks per hour changed. Positive values favor Convoy. Each bar has an exact tooltip.</desc>
+<rect width="1120" height="682" rx="16" fill="#faf9f6"/>
+<g font-family="system-ui, sans-serif" fill="#102941">
+<text x="32" y="46" font-size="30" font-weight="720" text-anchor="start" fill="#102941">Convoy vs. interleaved offloading</text>
+<text x="32" y="75" font-size="17" font-weight="450" text-anchor="start" fill="#485b68">Swatch   /   single-key sharing   /   equal completed work   /   positive values favor Convoy</text>
+<text x="300" y="120" font-size="23" font-weight="680" text-anchor="middle" fill="#102941">Engine</text>
+<text x="840" y="120" font-size="23" font-weight="680" text-anchor="middle" fill="#102941">Streaming HTTP</text>
+<text x="74" y="151" font-size="16" font-weight="610" text-anchor="start" fill="#102941">Logical expert fetches avoided</text>
+<path d="M74 302.00 h450" stroke="#d7dedf"/>
+<text x="66" y="307" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-20%</text>
+<path d="M74 275.20 h450" stroke="#d7dedf"/>
+<text x="66" y="280" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-10%</text>
+<path d="M74 248.40 h450" stroke="#7e8e98"/>
+<text x="66" y="253" font-size="13" font-weight="500" text-anchor="end" fill="#526670">0%</text>
+<path d="M74 221.60 h450" stroke="#d7dedf"/>
+<text x="66" y="227" font-size="13" font-weight="500" text-anchor="end" fill="#526670">10%</text>
+<path d="M74 194.80 h450" stroke="#d7dedf"/>
+<text x="66" y="200" font-size="13" font-weight="500" text-anchor="end" fill="#526670">20%</text>
+<path d="M74 168.00 h450" stroke="#d7dedf"/>
+<text x="66" y="173" font-size="13" font-weight="500" text-anchor="end" fill="#526670">30%</text>
+<rect x="79.06" y="248.40" width="18" height="0.00" fill="#006c63"><title>Concurrency 1, logical expert fetches avoided -0.00%</title></rect>
+<text x="88" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">1</text>
+<rect x="107.19" y="248.40" width="18" height="4.71" fill="#b24529"><title>Concurrency 2, logical expert fetches avoided -1.76%</title></rect>
+<text x="116" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">2</text>
+<rect x="135.31" y="246.09" width="18" height="2.31" fill="#006c63"><title>Concurrency 3, logical expert fetches avoided +0.86%</title></rect>
+<text x="144" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">3</text>
+<rect x="163.44" y="244.47" width="18" height="3.93" fill="#006c63"><title>Concurrency 4, logical expert fetches avoided +1.47%</title></rect>
+<text x="172" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">4</text>
+<rect x="191.56" y="236.77" width="18" height="11.63" fill="#006c63"><title>Concurrency 5, logical expert fetches avoided +4.34%</title></rect>
+<text x="201" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">5</text>
+<rect x="219.69" y="241.20" width="18" height="7.20" fill="#006c63"><title>Concurrency 6, logical expert fetches avoided +2.69%</title></rect>
+<text x="229" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">6</text>
+<rect x="247.81" y="248.40" width="18" height="21.35" fill="#b24529"><title>Concurrency 7, logical expert fetches avoided -7.97%</title></rect>
+<text x="257" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">7</text>
+<rect x="275.94" y="248.40" width="18" height="6.51" fill="#b24529"><title>Concurrency 8, logical expert fetches avoided -2.43%</title></rect>
+<text x="285" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">8</text>
+<rect x="304.06" y="248.40" width="18" height="20.20" fill="#b24529"><title>Concurrency 9, logical expert fetches avoided -7.54%</title></rect>
+<text x="313" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">9</text>
+<rect x="332.19" y="222.27" width="18" height="26.13" fill="#006c63"><title>Concurrency 10, logical expert fetches avoided +9.75%</title></rect>
+<text x="341" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">10</text>
+<rect x="360.31" y="193.39" width="18" height="55.01" fill="#006c63"><title>Concurrency 11, logical expert fetches avoided +20.53%</title></rect>
+<text x="369" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">11</text>
+<rect x="388.44" y="211.26" width="18" height="37.14" fill="#006c63"><title>Concurrency 12, logical expert fetches avoided +13.86%</title></rect>
+<text x="397" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">12</text>
+<rect x="416.56" y="248.40" width="18" height="1.49" fill="#b24529"><title>Concurrency 13, logical expert fetches avoided -0.56%</title></rect>
+<text x="426" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">13</text>
+<rect x="444.69" y="248.40" width="18" height="21.42" fill="#b24529"><title>Concurrency 14, logical expert fetches avoided -7.99%</title></rect>
+<text x="454" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">14</text>
+<rect x="472.81" y="248.40" width="18" height="4.83" fill="#b24529"><title>Concurrency 15, logical expert fetches avoided -1.80%</title></rect>
+<text x="482" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">15</text>
+<rect x="500.94" y="228.60" width="18" height="19.80" fill="#006c63"><title>Concurrency 16, logical expert fetches avoided +7.39%</title></rect>
+<text x="510" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">16</text>
+<text x="299" y="346" font-size="14" font-weight="500" text-anchor="middle" fill="#526670">Concurrent agents</text>
+<text x="614" y="151" font-size="16" font-weight="610" text-anchor="start" fill="#102941">Logical expert fetches avoided</text>
+<path d="M614 302.00 h450" stroke="#d7dedf"/>
+<text x="606" y="307" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-20%</text>
+<path d="M614 275.20 h450" stroke="#d7dedf"/>
+<text x="606" y="280" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-10%</text>
+<path d="M614 248.40 h450" stroke="#7e8e98"/>
+<text x="606" y="253" font-size="13" font-weight="500" text-anchor="end" fill="#526670">0%</text>
+<path d="M614 221.60 h450" stroke="#d7dedf"/>
+<text x="606" y="227" font-size="13" font-weight="500" text-anchor="end" fill="#526670">10%</text>
+<path d="M614 194.80 h450" stroke="#d7dedf"/>
+<text x="606" y="200" font-size="13" font-weight="500" text-anchor="end" fill="#526670">20%</text>
+<path d="M614 168.00 h450" stroke="#d7dedf"/>
+<text x="606" y="173" font-size="13" font-weight="500" text-anchor="end" fill="#526670">30%</text>
+<rect x="619.06" y="248.40" width="18" height="0.00" fill="#006c63"><title>Concurrency 1, logical expert fetches avoided -0.00%</title></rect>
+<text x="628" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">1</text>
+<rect x="647.19" y="248.40" width="18" height="7.72" fill="#b24529"><title>Concurrency 2, logical expert fetches avoided -2.88%</title></rect>
+<text x="656" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">2</text>
+<rect x="675.31" y="242.45" width="18" height="5.95" fill="#006c63"><title>Concurrency 3, logical expert fetches avoided +2.22%</title></rect>
+<text x="684" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">3</text>
+<rect x="703.44" y="248.40" width="18" height="11.00" fill="#b24529"><title>Concurrency 4, logical expert fetches avoided -4.11%</title></rect>
+<text x="712" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">4</text>
+<rect x="731.56" y="248.40" width="18" height="21.75" fill="#b24529"><title>Concurrency 5, logical expert fetches avoided -8.12%</title></rect>
+<text x="741" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">5</text>
+<rect x="759.69" y="248.40" width="18" height="7.71" fill="#b24529"><title>Concurrency 6, logical expert fetches avoided -2.88%</title></rect>
+<text x="769" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">6</text>
+<rect x="787.81" y="242.16" width="18" height="6.24" fill="#006c63"><title>Concurrency 7, logical expert fetches avoided +2.33%</title></rect>
+<text x="797" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">7</text>
+<rect x="815.94" y="248.40" width="18" height="36.06" fill="#b24529"><title>Concurrency 8, logical expert fetches avoided -13.46%</title></rect>
+<text x="825" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">8</text>
+<rect x="844.06" y="248.40" width="18" height="19.04" fill="#b24529"><title>Concurrency 9, logical expert fetches avoided -7.11%</title></rect>
+<text x="853" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">9</text>
+<rect x="872.19" y="248.40" width="18" height="12.01" fill="#b24529"><title>Concurrency 10, logical expert fetches avoided -4.48%</title></rect>
+<text x="881" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">10</text>
+<rect x="900.31" y="248.40" width="18" height="8.44" fill="#b24529"><title>Concurrency 11, logical expert fetches avoided -3.15%</title></rect>
+<text x="909" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">11</text>
+<rect x="928.44" y="248.40" width="18" height="18.32" fill="#b24529"><title>Concurrency 12, logical expert fetches avoided -6.84%</title></rect>
+<text x="937" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">12</text>
+<rect x="956.56" y="248.40" width="18" height="11.69" fill="#b24529"><title>Concurrency 13, logical expert fetches avoided -4.36%</title></rect>
+<text x="966" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">13</text>
+<rect x="984.69" y="248.40" width="18" height="49.16" fill="#b24529"><title>Concurrency 14, logical expert fetches avoided -18.34%</title></rect>
+<text x="994" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">14</text>
+<rect x="1012.81" y="248.40" width="18" height="8.38" fill="#b24529"><title>Concurrency 15, logical expert fetches avoided -3.13%</title></rect>
+<text x="1022" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">15</text>
+<rect x="1040.94" y="248.40" width="18" height="53.21" fill="#b24529"><title>Concurrency 16, logical expert fetches avoided -19.86%</title></rect>
+<text x="1050" y="323" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">16</text>
+<text x="839" y="346" font-size="14" font-weight="500" text-anchor="middle" fill="#526670">Concurrent agents</text>
+<text x="74" y="387" font-size="16" font-weight="610" text-anchor="start" fill="#102941">Change in completed tasks per hour</text>
+<path d="M74 570.00 h450" stroke="#d7dedf"/>
+<text x="66" y="575" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-50%</text>
+<path d="M74 528.50 h450" stroke="#d7dedf"/>
+<text x="66" y="534" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-25%</text>
+<path d="M74 487.00 h450" stroke="#7e8e98"/>
+<text x="66" y="492" font-size="13" font-weight="500" text-anchor="end" fill="#526670">0%</text>
+<path d="M74 445.50 h450" stroke="#d7dedf"/>
+<text x="66" y="450" font-size="13" font-weight="500" text-anchor="end" fill="#526670">25%</text>
+<path d="M74 404.00 h450" stroke="#d7dedf"/>
+<text x="66" y="409" font-size="13" font-weight="500" text-anchor="end" fill="#526670">50%</text>
+<rect x="79.06" y="442.69" width="18" height="44.31" fill="#1c5b9e"><title>Concurrency 1, change in completed tasks per hour +26.69%</title></rect>
+<text x="88" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">1</text>
+<rect x="107.19" y="472.12" width="18" height="14.88" fill="#1c5b9e"><title>Concurrency 2, change in completed tasks per hour +8.96%</title></rect>
+<text x="116" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">2</text>
+<rect x="135.31" y="487.00" width="18" height="3.77" fill="#b24529"><title>Concurrency 3, change in completed tasks per hour -2.27%</title></rect>
+<text x="144" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">3</text>
+<rect x="163.44" y="487.00" width="18" height="22.88" fill="#b24529"><title>Concurrency 4, change in completed tasks per hour -13.78%</title></rect>
+<text x="172" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">4</text>
+<rect x="191.56" y="487.00" width="18" height="8.77" fill="#b24529"><title>Concurrency 5, change in completed tasks per hour -5.28%</title></rect>
+<text x="201" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">5</text>
+<rect x="219.69" y="441.08" width="18" height="45.92" fill="#1c5b9e"><title>Concurrency 6, change in completed tasks per hour +27.66%</title></rect>
+<text x="229" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">6</text>
+<rect x="247.81" y="469.87" width="18" height="17.13" fill="#1c5b9e"><title>Concurrency 7, change in completed tasks per hour +10.32%</title></rect>
+<text x="257" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">7</text>
+<rect x="275.94" y="487.00" width="18" height="9.61" fill="#b24529"><title>Concurrency 8, change in completed tasks per hour -5.79%</title></rect>
+<text x="285" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">8</text>
+<rect x="304.06" y="487.00" width="18" height="38.40" fill="#b24529"><title>Concurrency 9, change in completed tasks per hour -23.13%</title></rect>
+<text x="313" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">9</text>
+<rect x="332.19" y="480.49" width="18" height="6.51" fill="#1c5b9e"><title>Concurrency 10, change in completed tasks per hour +3.92%</title></rect>
+<text x="341" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">10</text>
+<rect x="360.31" y="425.49" width="18" height="61.51" fill="#1c5b9e"><title>Concurrency 11, change in completed tasks per hour +37.05%</title></rect>
+<text x="369" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">11</text>
+<rect x="388.44" y="487.00" width="18" height="26.13" fill="#b24529"><title>Concurrency 12, change in completed tasks per hour -15.74%</title></rect>
+<text x="397" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">12</text>
+<rect x="416.56" y="475.33" width="18" height="11.67" fill="#1c5b9e"><title>Concurrency 13, change in completed tasks per hour +7.03%</title></rect>
+<text x="426" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">13</text>
+<rect x="444.69" y="459.14" width="18" height="27.86" fill="#1c5b9e"><title>Concurrency 14, change in completed tasks per hour +16.78%</title></rect>
+<text x="454" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">14</text>
+<rect x="472.81" y="464.27" width="18" height="22.73" fill="#1c5b9e"><title>Concurrency 15, change in completed tasks per hour +13.69%</title></rect>
+<text x="482" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">15</text>
+<rect x="500.94" y="434.34" width="18" height="52.66" fill="#1c5b9e"><title>Concurrency 16, change in completed tasks per hour +31.73%</title></rect>
+<text x="510" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">16</text>
+<text x="299" y="614" font-size="14" font-weight="500" text-anchor="middle" fill="#526670">Concurrent agents</text>
+<text x="614" y="387" font-size="16" font-weight="610" text-anchor="start" fill="#102941">Change in completed tasks per hour</text>
+<path d="M614 570.00 h450" stroke="#d7dedf"/>
+<text x="606" y="575" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-50%</text>
+<path d="M614 528.50 h450" stroke="#d7dedf"/>
+<text x="606" y="534" font-size="13" font-weight="500" text-anchor="end" fill="#526670">-25%</text>
+<path d="M614 487.00 h450" stroke="#7e8e98"/>
+<text x="606" y="492" font-size="13" font-weight="500" text-anchor="end" fill="#526670">0%</text>
+<path d="M614 445.50 h450" stroke="#d7dedf"/>
+<text x="606" y="450" font-size="13" font-weight="500" text-anchor="end" fill="#526670">25%</text>
+<path d="M614 404.00 h450" stroke="#d7dedf"/>
+<text x="606" y="409" font-size="13" font-weight="500" text-anchor="end" fill="#526670">50%</text>
+<rect x="619.06" y="487.00" width="18" height="48.82" fill="#b24529"><title>Concurrency 1, change in completed tasks per hour -29.41%</title></rect>
+<text x="628" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">1</text>
+<rect x="647.19" y="487.00" width="18" height="35.88" fill="#b24529"><title>Concurrency 2, change in completed tasks per hour -21.61%</title></rect>
+<text x="656" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">2</text>
+<rect x="675.31" y="487.00" width="18" height="35.91" fill="#b24529"><title>Concurrency 3, change in completed tasks per hour -21.63%</title></rect>
+<text x="684" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">3</text>
+<rect x="703.44" y="487.00" width="18" height="11.97" fill="#b24529"><title>Concurrency 4, change in completed tasks per hour -7.21%</title></rect>
+<text x="712" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">4</text>
+<rect x="731.56" y="487.00" width="18" height="0.06" fill="#b24529"><title>Concurrency 5, change in completed tasks per hour -0.03%</title></rect>
+<text x="741" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">5</text>
+<rect x="759.69" y="487.00" width="18" height="23.55" fill="#b24529"><title>Concurrency 6, change in completed tasks per hour -14.19%</title></rect>
+<text x="769" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">6</text>
+<rect x="787.81" y="487.00" width="18" height="13.91" fill="#b24529"><title>Concurrency 7, change in completed tasks per hour -8.38%</title></rect>
+<text x="797" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">7</text>
+<rect x="815.94" y="460.83" width="18" height="26.17" fill="#1c5b9e"><title>Concurrency 8, change in completed tasks per hour +15.77%</title></rect>
+<text x="825" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">8</text>
+<rect x="844.06" y="459.66" width="18" height="27.34" fill="#1c5b9e"><title>Concurrency 9, change in completed tasks per hour +16.47%</title></rect>
+<text x="853" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">9</text>
+<rect x="872.19" y="487.00" width="18" height="27.28" fill="#b24529"><title>Concurrency 10, change in completed tasks per hour -16.44%</title></rect>
+<text x="881" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">10</text>
+<rect x="900.31" y="451.24" width="18" height="35.76" fill="#1c5b9e"><title>Concurrency 11, change in completed tasks per hour +21.54%</title></rect>
+<text x="909" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">11</text>
+<rect x="928.44" y="475.74" width="18" height="11.26" fill="#1c5b9e"><title>Concurrency 12, change in completed tasks per hour +6.78%</title></rect>
+<text x="937" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">12</text>
+<rect x="956.56" y="477.49" width="18" height="9.51" fill="#1c5b9e"><title>Concurrency 13, change in completed tasks per hour +5.73%</title></rect>
+<text x="966" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">13</text>
+<rect x="984.69" y="469.79" width="18" height="17.21" fill="#1c5b9e"><title>Concurrency 14, change in completed tasks per hour +10.37%</title></rect>
+<text x="994" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">14</text>
+<rect x="1012.81" y="484.44" width="18" height="2.56" fill="#1c5b9e"><title>Concurrency 15, change in completed tasks per hour +1.54%</title></rect>
+<text x="1022" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">15</text>
+<rect x="1040.94" y="487.00" width="18" height="8.39" fill="#b24529"><title>Concurrency 16, change in completed tasks per hour -5.05%</title></rect>
+<text x="1050" y="591" font-size="13" font-weight="550" text-anchor="middle" fill="#102941">16</text>
+<text x="839" y="614" font-size="14" font-weight="500" text-anchor="middle" fill="#526670">Concurrent agents</text>
+<text x="32" y="654" font-size="16" font-weight="450" text-anchor="start" fill="#485b68">The test model fits in RAM. Fewer logical fetches do not establish a reduction in physical SSD reads.</text>
+</g>
+</svg>

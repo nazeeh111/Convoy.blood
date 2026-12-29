@@ -18,6 +18,8 @@ In the [Swatch test](docs/swatch.md), 16 histories supplied different pairs of c
 
 The same audit shows why sharing by itself is insufficient. Single-key sharing loaded 1,759 experts versus 1,016 under interleaving, whose cache already had many of the needed weights. Grouping with layer ordering used 1,043. These are logical loads in traced runs. [Inspect the record](results/swatch/recall.json) or run `python3 tests/recall.py --check results/swatch/recall.json` offline.
 
+The [timed Swatch comparison](results/swatch/performance/REPORT.md) matched all 18,432 expected replies. With 8–16 agents, grouping up to four adjacent experts raised median HTTP throughput by 20.2% versus interleaving. Single-key sharing alone used **6.8% more loads** in the median HTTP comparison. At 16 agents, grouping served 58,000 tasks/hour, ahead of interleaving at 43,202 and behind Ollama at 76,913. [The hit counts](results/swatch/performance/balance.csv) explain how joint work can still cost extra reads. The machine was busy throughout this small-model test.
+
 ## Consecutive expert reads
 
 Convoy can finish pending work on a cache entry before eviction and read consecutive selected experts together. Use `--read-span 4` with at least four slots. It reads from the original GGUF and never fills gaps with unselected experts. One expert is still the default.
@@ -139,7 +141,7 @@ Use Python 3.11+ from a clean checkout. No compiler, model, SDK, trace download 
 make evidence
 ```
 
-Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks 88,704 recorded responses from 3,696 timed trials and another 5,504 calibration responses. These are repeated observations on a small fixture. They are not distinct real-world tasks. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
+Without Make, run `python3 -B -E -S tests/offline.py`. The [verifier](tests/offline.py) checks 88,704 responses from 3,696 Cues timing trials and 18,432 responses from 576 Swatch timing trials. Calibration adds 5,504 Cues and 352 Swatch responses. These counts include repeated observations on two small tasks. The checks also reconstruct reports, validate the shared-read evidence and compare the offline bounds with exhaustive examples.
 
 To **rerun** the route experiments, install NumPy and run `make replay`. It fetches two pinned, hash-checked trace files. The replay estimates how alignment affects reuse and [bounds missing draft routes](docs/draft-bounds.md). On the twelve-lane Granite sample, six correct proposals still required one extra file range. [Research and methods](docs/research.md) explain the assumptions.
 
