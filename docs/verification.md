@@ -33,6 +33,8 @@ Assume each layer starts cold and equal-size expert groups. Count one logical lo
 
 The primary comparison is covered versus greedy on the full 64 requests. Require exact output and retained route parity, no extra keys at any layer, at least 5% fewer cold loads and at least 5% fewer ranges at both 8 and 16 agents, and no more than 20% additional routed rank work at either count. A failure leaves this mechanism in the research code. A pass warrants an experimental implementation and a separate timing decision. Continue to report the full and one-extra alternatives even if they win a different objective.
 
+The [separate work-budget experiment](verification-budget.md) investigates per-request rank limits and the best possible cold schedule given advance knowledge of all correct prefixes. It has no role in the primary decision.
+
 ## Inspect the implementation
 
 The [C++ target probe](../bench/llama_branches.cpp) runs with an unmodified llama.cpp library. It requests one output for each candidate input and rolls the KV cache back after every tentative pass. It shares the [router capture callback](../bench/llama_tap.hpp) with the independent engine. The [CPU simulator](../bench/verification.py) separately reconstructs the donor choice and checks every shorter pass against the longest branch. A position cut at a later layer still pays for its earlier multiplications.
