@@ -85,7 +85,7 @@ def pack(streams,experts,layers):
     return sequences
 
 
-def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=None,replacement=None):
+def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=None,replacement=None,observer=None):
     """Synchronous issue, no grace. Discover the next route after graph work."""
     n = len(sequences)
     if not (1<=n<=16 and 1<=width<=min(16,slots) and slack>=0 and layers>0):
@@ -138,6 +138,7 @@ def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=No
             lanes.append(j)
         if not lanes:
             raise ValueError("no real demand")
+        if observer is not None:observer.dispatched(level,e,len(lanes),miss)
         if replacement is not None:
             replacement.observe(key)
         shared += int(miss and len(lanes)>1)
@@ -194,6 +195,7 @@ def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=No
                     done.extend(apply(old,False))
             reads += len(keys)
             batches += 1
+            if observer is not None:observer.read(layer,lo,len(keys))
             now += cost.startup + cost.payload*len(keys)
             cache.update((k,None) for k in keys)
             if share:

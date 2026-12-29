@@ -1,0 +1,57 @@
+# Does the compiled scheduler follow the CPU replay?
+
+The [layer order comparison](sweep.md) predicts what a particular scheduler should do given recorded expert IDs and a clock. A plausible simulator can still miss how a real read joins late arrivals, when a cache slot becomes reusable or which rank gets an expert's output. This test runs the production Blood controller and checks each event against that independent prediction.
+
+## Test boundary
+
+Build the ordinary `build/convoy` executable. A [test driver](../bench/blood_trace.py) copies just this executable to private scratch and checks that it has the same bytes. Its copy loads a [test implementation](../bench/trace_host.cpp) of the [Host service](../src/host.blood). The executable in the project and its native library stay in place. The driver removes its scratch directory on exit.
+
+The following components of Convoy are unchanged.
+
+* The [Blood event loop](../src/main.blood) accepts one request per lane, polls graphs, applies deadlines and releases graphs after work completes.
+* The [scheduler](../src/schedule.blood) registers ordered top-k choices, chooses an owner, admits rows that arrive during a read and gathers the actual destinations.
+* The [loader](../src/loader.blood) and [grouping code](../src/extents.blood) select slots, assist parked users before eviction, handle interrupted and short transfers and publish each complete group.
+
+The test Host has no language model, HTTP listener, operating system file reads for weights or numerical kernels. It reads a bounded sequence of router IDs and supplies a deterministic clock. A dummy token places each lane in the decode phase. An opaque per-lane marker advances each following step. These markers contain no model output. The number of markers checks progression. They cannot establish greedy parity or post-divergence sharing. The [live inference audit](../results/language/QUALITY.md) covers those questions separately.
+
+## What goes into a slot
+
+Each layer contains three artificial matrix stripes with 16, 32 and 64 bytes per expert. Stripes are separated by unused space. For each requested byte the Host stores its exact source address as a symbol. The checker later reconstructs the required address from the requested layer, expert, matrix and byte index. This tests offsets, sizes, partial transfers, cache reuse and slot identity. It also rejects writing into a pinned slot or resuming a graph before the previous operation joins. The test does not exercise real filesystem vector I/O. See the [range experiment](range-experiment.md) for actual device measurements.
+
+A dispatch checks the lane, sequence index, layer, original router rank, selected expert and the complete symbolic weight group at that slot. Every row must consume each rank exactly once. The Host compares the pending mask with the full set on release. There is no route lookahead in the Blood executable.
+
+## Check every event
+
+Each side produces six bytes per event. The third field is a little-endian two-byte integer. All other fields take one byte. The full streams must be identical before a result can be retained.
+
+| Event | Tag | Second | Third | Fourth | Fifth |
+| --- | ---: | --- | --- | --- | --- |
+| Completed transfer | 1 | Number of keys | Layer | First expert | Zero |
+| Rank destination | 2 | Lane | Row index | Router rank | Expert |
+| End of dispatch | 3 | Lane count | Layer | Expert | Fresh load flag |
+
+A transfer appears after all three stripes complete. Eviction assists precede the transfer. A dispatch can share the freshly read expert with a lane whose graph became ready during that read. The service gap, first service delay, completion units, dispatches, fetches, hits and shared loads must all agree. Receipts save SHA-256 digests of the route and event streams along with counts. Repeating a trace requires the original pinned data.
+
+Use all full disjoint groups from the same [external trace sources](research.md). Skip four initial steps per lane. Use 32 OLMoE steps and 12 Granite steps. Run staggered arrivals at one through 16 agents on OLMoE and one through 12 on Granite. Run burst, cheap transfers and slow graph profiles at the largest supported group for each trace. At each setting compare interleaving with single keys and the two sharing policies with a four-key span. Each policy gets eight cache slots. The sweep policy makes a row urgent at 32 turns. The [cost model](../bench/sweep_replay.py) is in arbitrary units.
+
+### A comparison that needs no trace download
+
+The same test also replays the 31 decoder inputs of each of the 64 [measured Shakespeare continuations](../results/language/reference.json). It removes exactly the five prefill operations already checked by the language audit. Run four disjoint groups of 16 with four cache slots and staggered arrivals under each policy. This adds 12 comparisons with 35,712 ranked destinations. Anyone with the checkout can regenerate their event digests offline without a trace archive. The symbolic markers exercise progression only. They are not the real model's answers.
+
+## Error cases
+
+The cheap profile returns two interruptions per stripe, including one after a short successful read. Short vector reads end inside selected experts. The pending byte address and slot must be correct on every retry. The small control cases also replay the same inputs with and without interruptions and compare the event stream. They exercise both single and grouped transfers, one through 16 lanes and one through 16 selected ranks.
+
+Four other cases fail the second stripe after the first succeeded. They return a persistent interruption, zero progress, an ordinary error or an impossible length. The expected behavior is to abort every active request, stop after the retry limit when applicable, issue no expert computation and publish no partial cache entry.
+
+## Run
+
+Use Python 3.11+, a C++17 compiler and the ordinary Convoy CPU build. The first command requires no network, example model or upstream comparison server. The second adds NumPy and uses existing pinned files under `.local/traces`. Add `--download` only to fetch missing trace files, or set `--routes` to an existing directory.
+
+```sh
+python3 -B -E -S bench/blood_trace.py
+python3 -B bench/blood_trace.py --out build/runs/controller
+python3 -B -E -S bench/blood_trace.py --check build/runs/controller
+```
+
+The last command validates the result, compares overlapping cells with the earlier [sweep table](../results/trace/sweep.csv) and reproduces the report without loading trace data or a native library.
