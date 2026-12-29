@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
+.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
 all: blood
 
 setup:
@@ -132,6 +132,13 @@ compare-swatch:
 	"$(PYTHON)" -B -E -S tests/swatch_plan.py
 	$(SWATCH_ENV) "$(PYTHON)" bench/swatch_runs.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)" $(BENCH_GUARD)
 	"$(PYTHON)" -B -E -S bench/swatch_report.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)"
+
+RUNTIME_OUTPUT ?= build/runs/runtime
+
+compare-runtime:
+	"$(PYTHON)" -B -E -S tests/runtime_plan.py
+	$(SWATCH_ENV) "$(PYTHON)" bench/runtime_matrix.py "$(RUNTIME_OUTPUT)" $(BENCH_GUARD)
+	"$(PYTHON)" -B -E -S bench/runtime_report.py "$(RUNTIME_OUTPUT)"
 
 compare: RUN_DIR := build/runs/guarded
 compare-q4: RUN_DIR := build/runs/q4
