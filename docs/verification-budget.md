@@ -71,3 +71,5 @@ python3 -B -E -S tests/branch_budget.py --stored build/runs/language
 ```
 
 The first command needs only Python. The second uses the independent live target and the Cues fixture. The last checks every cumulative work ratio and all retained outputs of the stored language run. It needs the branch data and no model weights.
+
+A [follow-up bound](path-bounds.md) keeps each request on one continuous path. It also verifies how much a single schedule can save across both cost measures. The search uses only the published branch records.
