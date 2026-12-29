@@ -1,6 +1,7 @@
 #include "bridge.hpp"
 #include "chat.hpp"
 #include "range_io.hpp"
+#include "f32_neon.hpp"
 #include "llama.h"
 #include <algorithm>
 #include <array>
@@ -20,6 +21,8 @@ extern "C" void llama_convoy_hook(ggml_custom_op_t);
 extern "C" void ggml_vec_swiglu_f32(int, float *, const float *, const float *);
 
 namespace {
+// /metrics may sample while the optional compute worker is active.
+std::atomic<u64> neon_vectors{0};
 constexpr unsigned max_lanes = 16;
 constexpr unsigned max_top = 16;
 constexpr unsigned max_chunk = 64;
@@ -323,6 +326,8 @@ extern "C" u64 cv_info(u64 which) {
         case 6:return buffers.contiguous_reads;
         case 7:return model->kv_per_token;
         case 8:return model->chat.status();
+        case 9:return convoy_neon::available;
+        case 10:return neon_vectors.load(std::memory_order_relaxed);
         default:return 0;
     }
 }
@@ -406,7 +411,7 @@ struct Compute {
     std::mutex mu;
     std::condition_variable cv;
     std::thread thread;
-    bool busy = false, closing = false;
+    bool busy = false, closing = false, use_neon = false;
     const Layer * layer = nullptr;
     std::array<const byte *,3> data{};
     std::vector<Job> jobs;
@@ -420,6 +425,11 @@ struct Compute {
     using Input=std::array<const float *,tile>;
     using Output=std::array<float *,tile>;
     void multiply(const Matrix & m,const byte * w,const Input & x,const Output & out,size_t n) {
+        if (use_neon && m.type==GGML_TYPE_F32 &&
+            convoy_neon::project(w,x.data(),out.data(),m.rows,m.cols,n)) {
+            neon_vectors.fetch_add(n,std::memory_order_relaxed);
+            return;
+        }
         const auto * traits=ggml_get_type_traits_cpu(m.type);
         auto vtype=traits->vec_dot_type;
         std::array<const void *,tile> v{};
@@ -483,7 +493,10 @@ struct Compute {
 extern "C" int cv_allocate(u64 slots,u64 bytes,u64 flags) {
     try {
         if (!slots || !bytes || slots>65536 || bytes>(u64(32)<<30)/slots) return -1;
-        if (!model || model->layers.empty() || flags>3) return -1;
+        if (!model || model->layers.empty() || flags>7) return -1;
+        if ((flags&4) && !convoy_neon::available) return -1;
+        compute.use_neon=(flags&4)!=0;
+        neon_vectors.store(0,std::memory_order_relaxed);
         uint64_t gate=model->layers.front()[0].bytes;
         uint64_t gate_up=gate+model->layers.front()[1].bytes;
         for (const auto & layer:model->layers) {

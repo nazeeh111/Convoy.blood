@@ -67,6 +67,8 @@ pub struct Metrics {
     pub max_dispatches_per_turn: u64 = 0
     pub hits: u64 = 0
     pub rank_outputs: u64 = 0
+    pub f32_neon: bool = false
+    pub neon_vectors: u64 = 0
     pub dispatches: u64 = 0
     pub joined_during_read: u64 = 0
     pub additional_lanes: u64 = 0
@@ -127,6 +129,7 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
     report.max_dispatches_per_turn = b.max_jobs_per_turn
     report.hits = store.hits
     report.rank_outputs = b.visits
+    report.neon_vectors = Host.info(10)
     report.dispatches = b.launches
     report.joined_during_read = b.arrivals
     report.additional_lanes = b.together

@@ -112,6 +112,8 @@ curl -N http://127.0.0.1:11435/api/generate \
 
 The default port leaves a separate Ollama installation alone. Point an unmodified Ollama SDK at that origin. Use `GET /api/ps` for the loaded model and `GET /metrics` for request counts, pending work and the largest number of decoders that used one fresh read. The [disconnect and recovery test](docs/compatibility.md#active-requests-and-disconnections) checks a full 16-lane server during two waves of cancellations. Read the [compatibility matrix](docs/compatibility.md) before relying on optional fields. This build serves text with greedy decoding and one local model.
 
+On Apple Silicon, try [`--f32-neon`](docs/neon.md) for F32 experts. It lets up to four inputs use each weight vector while it is still in a register. The standalone kernel matched 299,880 GGML values bit for bit. It took less thread CPU time in 331 of 336 pairs and lost 109 elapsed-time pairs. It stays off by default. Other matrix types use the standard GGML path.
+
 ### Small reproducible example
 
 [Train Cues](tools/train_cues.py) locally from [32 authored examples](examples/cues.json). It is a 380K-parameter byte-level MoE designed to memorize the test pairs. Use it to test delivery and scheduling, never to estimate the general abilities of a language model. To use an existing compatible Python environment with PyTorch, NumPy, PyYAML and tqdm, run the following commands after setup.

@@ -177,15 +177,17 @@ def make(path,shape,quantize):
     return payload
 
 
-def exercise(path,shape,payload):
+def exercise(path,shape,payload,neon=False):
     questions=prompts()
     argv=["build/convoy","inspect","--model",path,"--ctx",256,"--lanes",16,
           "--slots",4,"--cache-mib",2,"--kv-mib",16,"--read-span",4,"--cache-layout","planes"]
+    if neon:argv.append("--f32-neon")
     probe=subprocess.run(list(map(str,argv)),capture_output=True,text=True,timeout=120)
     if probe.returncode:
         raise ValueError((shape,probe.stderr[-500:],probe.stdout[-500:]))
     plan=json.loads(probe.stdout)
     stride=payload//shape.layers//shape.experts
+    assert plan["f32_neon"]==neon and (not neon or plan["f32_neon_available"])
     assert plan["architecture"]==shape.arch and plan["slot_bytes"]==stride and plan["slots"]==4
     assert plan["expert_bytes"]==payload and plan["top_k"]==shape.top
     assert plan["kv_known"] and plan["kv_bytes_per_token"]==2*shape.layers*shape.kv*64
@@ -216,6 +218,9 @@ def exercise(path,shape,payload):
         assert stats["completed"]==len(questions) and stats["rank_outputs"]==report["ranks"]
         assert stats["accepted_tokens"]==report["accepted"] and stats["cache_bytes"]==slots*stride
         assert stats["expert_bytes"]==stats["fetches"]*stride
+        assert stats["f32_neon"]==neon
+        assert 0<=stats["neon_vectors"]<=3*report["ranks"]
+        assert bool(stats["neon_vectors"])==(neon and shape.precision=="F32")
         observed=[]
         texts=[]
         for item,ref in zip(rows,reference,strict=True):
@@ -230,9 +235,11 @@ def exercise(path,shape,payload):
         outputs=texts
         report["trials"].append(dict(lanes=lanes,slots=slots,span=width,sweep_turns=delay,
              fingerprint=fingerprint(observed),fetches=stats["fetches"],merged=stats["merged_fetches"],
+             neon_vectors=stats["neon_vectors"],
              cache_bytes=stats["cache_bytes"],shared=stats["decode_shared_reads"],gap=stats["max_turn_gap"]))
     cmd=convoy_cmd(lanes=1,model=path)
     cmd.extend(["--sync","--read-span","2","--batch","64","--timeout-ms","300000"])
+    if neon:cmd.append("--f32-neon")
     with server(cmd,1) as (channels,ctrl,_):
         assert ctrl.json("/api/ps")["models"][0]["details"]["family"]==shape.arch
         assert ctrl.json("/api/show",{"model":"convoy"})["details"]["family"]==shape.arch
@@ -243,7 +250,11 @@ def exercise(path,shape,payload):
             assert events[-1]["done"] and sum(int(x["done"]) for x in events)==1
             assert events[-1]["eval_count"]==len(reference[i]["token_ids"])
             assert "".join(x["response"] for x in events)==outputs[i]
-        report["http"]=ctrl.json("/metrics")["completed"]
+        metrics=ctrl.json("/metrics")
+        assert metrics["f32_neon"]==neon
+        assert bool(metrics["neon_vectors"])==(neon and shape.precision=="F32")
+        report["http_neon_vectors"]=metrics["neon_vectors"]
+        report["http"]=metrics["completed"]
         assert report["http"]==2
     return report,reference
 
@@ -252,6 +263,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--out",type=Path)
     p.add_argument("--case",type=int,choices=range(len(CASES)))
+    p.add_argument("--f32-neon",action="store_true")
     p.add_argument("--reserve-gib",type=int,default=2)
     p.add_argument("--min-free-percent",type=int,default=0)
     a=p.parse_args()
@@ -271,14 +283,14 @@ def main():
             data=Path(folder)/"tiny.gguf"
             payload=make(data,case,convert)
             print(i,case.arch,case.precision,data.stat().st_size,"bytes",flush=True)
-            result,reference=exercise(data,case,payload)
+            result,reference=exercise(data,case,payload,a.f32_neon)
             rows.append(result)
             reference_rows.append(reference)
             print("matched",rows[-1]["ranks"],"ranks,",rows[-1]["accepted"],"accepted",flush=True)
         assert not data.exists()
     if a.out:
         a.out.parent.mkdir(parents=True,exist_ok=True)
-        doc=dict(source=F32.sha,engine=digest("build/convoy"),library=digest(LIB),
+        doc=dict(source=F32.sha,engine=digest("build/convoy"),library=digest(LIB),f32_neon=a.f32_neon,
                  oracle=digest("build/llama-batch"),prompts=len(prompts()),limit=LIMIT,cases=rows)
         details=a.out.with_suffix(".routes.jsonl")
         if details.exists() or details.is_symlink():raise FileExistsError(details)

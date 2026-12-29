@@ -74,7 +74,8 @@ priv fn loader(count: u64) -> Loader needs { Host } fails { Problem } {
 priv fn allocate(mut store: Loader, size: u64, cfg: Config) needs { Host } fails { Problem } {
     if cfg.mode == "llama" { return }
     // Bit 0 starts the compute worker. Bit 1 requests shared tensor planes.
-    let flags = flag(cfg.pipeline) + 2 * flag(cfg.planar)
+    // Bit 2 permits the exact-order F32 NEON register tile.
+    let flags = flag(cfg.pipeline) + 2 * flag(cfg.planar) + 4 * flag(cfg.f32_neon)
     if size == 0 || Host.allocate(size, store.stride, flags) != 0 {
         fail reject("cannot allocate the requested expert cache")
     }

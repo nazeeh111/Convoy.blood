@@ -27,6 +27,7 @@ pub struct Config {
     pub cache_mib: u64 = 512
     pub kv_mib: u64 = 0
     pub planar: bool = false
+    pub f32_neon: bool = false
     pub read_span: u64 = 1
     pub drain_victims: bool = false
     pub sweep_turns: u64 = 0
@@ -57,6 +58,8 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
         if opt == "--uncached" { c.uncached = true
             continue }
         if opt == "--drain-victims" { c.drain_victims = true
+            continue }
+        if opt == "--f32-neon" { c.f32_neon = true
             continue }
         if opt == "--sync" { c.pipeline = false
             continue }
@@ -104,6 +107,7 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     if c.read_span > 1 { c.drain_victims = true }
     if c.sweep_turns > 0 && c.mode != "convoy" { fail reject("layer ordering requires convoy mode") }
     if c.drain_victims && c.mode != "convoy" { fail reject("grouped reads require convoy mode") }
+    if c.mode == "llama" && c.f32_neon { fail reject("mmap reference uses its own kernels") }
     if c.mode == "llama" && c.planar { fail reject("mmap reference has no expert slots") }
     if c.mode == "llama" && c.uncached { fail reject("mmap reference cannot honor --uncached") }
     if c.audit && !c.engine { fail reject("--audit is restricted to offline engine runs") }

@@ -30,6 +30,7 @@ Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
   --timeout-ms 120000               per-request deadline, checked between jobs
   --uncached                        request Darwin F_NOCACHE on expert reads
   --sync                            disable read and compute overlap
+  --f32-neon                        share weight registers for eligible F32 tiles on Apple Silicon
   --audit                           engine only, include token IDs and routes
 """
 }
@@ -182,7 +183,7 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
     let device = Host.device(0)
     let ops = Host.device(1)
     let disk = Host.disk()
-    let m = Metrics { mode: cfg.mode.clone(), started_ns: Host.now(), device_read_bytes: device, device_read_ops: ops }
+    let m = Metrics { mode: cfg.mode.clone(), f32_neon: cfg.f32_neon, started_ns: Host.now(), device_read_bytes: device, device_read_ops: ops }
     let eof = false
     let fault = false
     while Host.stopping() == 0 {

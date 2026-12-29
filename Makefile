@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence explore smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch control-q4 ranges verify-ranges sweep verify-sweep graphs
+.PHONY: all setup example native blood check test evidence explore smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
 all: blood
 
 setup:
@@ -153,6 +153,14 @@ verify-ranges: example
 control-q4: example
 	"$(PYTHON)" bench/q4_control.py build/runs/q4-control $(BENCH_GUARD)
 	"$(PYTHON)" bench/control_report.py build/runs/q4-control
+
+neon-bench:
+	"$(PYTHON)" bench/neon.py build/runs/neon --measure $(BENCH_GUARD)
+	"$(PYTHON)" -B -E -S tests/neon.py build/runs/neon
+
+neon-check: example
+	"$(PYTHON)" -B -E -S tests/neon.py --live
+	"$(PYTHON)" tests/architectures.py --f32-neon $(BENCH_GUARD)
 
 graphs: example
 	"$(PYTHON)" tests/writer.py

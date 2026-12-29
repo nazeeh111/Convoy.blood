@@ -8,6 +8,8 @@ pub struct Budget {
     pub chat_template: str
     pub model_template_present: bool = false
     pub model_template_supported: bool = false
+    pub f32_neon_available: bool = false
+    pub f32_neon: bool = false
     pub mode: str
     pub file_bytes: u64
     pub expert_bytes: u64
@@ -67,6 +69,12 @@ priv fn plan_budget(store: Loader, cfg: Config, file: u64, family: str, kv: u64)
 
 priv fn budget(store: Loader, cfg: Config) -> Budget needs { Host } {
     let plan = plan_budget(store, cfg, Host.info(0), architecture(), Host.info(7))
+    plan.f32_neon_available = Host.info(9) != 0
+    plan.f32_neon = cfg.f32_neon
+    if cfg.f32_neon && !plan.f32_neon_available && plan.within_limits {
+        plan.within_limits = false
+        plan.problem = "this build lacks the Apple Silicon F32 NEON kernel"
+    }
     let template = Host.info(8)
     plan.model_template_present = template > 0
     plan.model_template_supported = template == 2

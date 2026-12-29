@@ -22,6 +22,7 @@ The command opens a trusted local file, parses GGUF metadata and checks that eve
 | Field | Interpretation |
 | --- | --- |
 | `file_bytes`, `expert_bytes`, `other_file_bytes` | GGUF file length, total routed gate/up/down tensor bytes and remainder. The remainder includes alignment and metadata. |
+| `f32_neon_available`, `f32_neon` | Build support and the requested state of the [optional Apple Silicon kernel](neon.md). Unsupported builds reject an explicit request before loading weights. Matrix eligibility is checked during execution. |
 | `slot_bytes`, `slots`, `cache_bytes` | Largest complete expert group, number of slots and allocated payload. Count is limited by `--slots`, `--cache-mib` and available groups. Memory-mapped reference mode uses zero slots. |
 | `requested_span`, `effective_span` | Requested and maximum possible number of consecutive experts in a single read group. The effective limit also accounts for layer size, slot count and the 128 MiB transfer cap. One complete expert may exceed the transfer cap. |
 | `turn_gap_limit` | Maximum owner turns between services for a continuously parked row, including the optional urgency threshold. Time spent inside a turn can vary. |

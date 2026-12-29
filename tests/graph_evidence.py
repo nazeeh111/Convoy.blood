@@ -20,9 +20,10 @@ def fingerprint(value):
     return hashlib.sha256(payload).hexdigest()
 
 
-def check(folder):
+def check(folder,neon_file=None):
     records=folder/"cases.routes.jsonl"
-    doc=json.loads((folder/"cases.json").read_text())
+    doc=json.loads((neon_file or folder/"cases.json").read_text())
+    assert bool(doc.get("f32_neon"))==(neon_file is not None)
     assert doc["routes"]==hashlib.sha256(records.read_bytes()).hexdigest()
     cases=doc["cases"]
     assert len(cases)==len(CASES)==15
@@ -62,6 +63,13 @@ def check(folder):
                     selected=row[off:off+k]
                     assert len(set(selected))==k and all(0<=e<model.experts for e in selected)
         assert ranks==case["ranks"] and tokens==case["accepted"]
+        def private_vectors(items):
+            # One GGML fallback for the last singleton of each 8-wide tile.
+            return 3*sum(c-int(c%8==1) for row in items for route in row["routes"]
+                         for c in Counter(route).values())
+        enabled=bool(neon_file and model.precision=="F32")
+        expected_http=private_vectors([ref[0],ref[8]]) if enabled else 0
+        assert case.get("http_neon_vectors",0)==expected_http
         assert case["http"]==2
         counts.update(tokens=tokens,ranks=ranks,http=case["http"])
         for run,layout in zip(case["trials"],((1,1,1,0),(16,4,4,32)),strict=True):
@@ -71,11 +79,15 @@ def check(folder):
             assert 0<run["gap"]<=run["lanes"]+run["sweep_turns"]
             assert 0<=run["shared"]<=run["fetches"]<=ranks
             assert 0<=run["merged"]<run["fetches"]
-            if run["lanes"]==1:assert run["merged"]==run["shared"]==0
+            vectors=run.get("neon_vectors",0)
+            assert bool(vectors)==enabled and vectors<=3*ranks and vectors%3==0
+            if run["lanes"]==1:
+                assert run["merged"]==run["shared"]==0
+                assert vectors==(private_vectors(ref) if enabled else 0)
             else:assert run["merged"]>0 and run["shared"]>0
     assert counts==Counter(ranks=40325,tokens=644,http=30)
     print(len(cases),"GGUF fixtures, 30 engine trials, 30 streams, 40,325 ranks and 644 IDs per policy")
 
 
 if __name__=="__main__":
-    check(ROOT/"results/graphs")
+    check(ROOT/"results/graphs",Path(sys.argv[1]) if len(sys.argv)>1 else None)

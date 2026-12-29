@@ -79,7 +79,7 @@ An owner turn can involve several dispatches and variable I/O. The maximum gap i
 | Empty prompt, empty messages or a null messages list | Load probe | No inference. Returns `done_reason:"load"`. |
 | `GET /`, `GET /api/version` | Minimal | Health and implementation version. The version identifies Convoy. |
 | `GET /api/tags`, `POST /api/show` | Partial | One loaded model, size, family, format, configured context and completion capability. Show also accepts the legacy `name` key. Conflicting names and nonempty overrides are rejected. No registry digest, Modelfile or template introspection. |
-| `GET /metrics` | Convoy extension | Cumulative JSON counters. Does not expose histories, text, activations or token IDs. |
+| `GET /metrics` | Convoy extension | Cumulative JSON counters, including [optional NEON activity](neon.md). No histories, text, activations or token IDs. |
 | [`GET /api/ps`](https://docs.ollama.com/api/ps) | Partial | One CPU model, file size in bytes, family, context per lane and zero VRAM. No fabricated expiry or registry digest. `size` is the GGUF size, which can exceed resident memory. |
 | Embeddings, model management, OpenAI endpoints | No | Return an HTTP error. No registry or remote fallback. |
 

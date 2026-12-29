@@ -1,0 +1,30 @@
+{
+  "cpu": "arm64",
+  "system": "Darwin",
+  "version": "27.3.0",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+  "compile": [
+    "c++",
+    "-std=c++17",
+    "-O3",
+    "-DNDEBUG",
+    "-mmacosx-version-min=15.0",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-I.local/llama.cpp/ggml/include",
+    "bench/neon.cpp",
+    "-Lbuild/lib",
+    "-lconvoy_native"
+  ],
+  "sha256": {
+    "native/f32_neon.hpp": "3713b2684d1aa096356650904d1a504c72e9980bd4eb1c16a6c19c14879943dd",
+    "bench/neon.cpp": "45bc5a04e6697dc7d9118b3caaf1158d5ec400843b0ce3caa7eb62e219010f91",
+    "build/lib/libconvoy_native.dylib": "df11091c721624c57073d90969339fa69d7ae2f64fb130bd3644cf040fc15984"
+  },
+  "checks": 8568,
+  "outputs": 299880,
+  "fallbacks": 49,
+  "binary": "b1f0f2ca1ac8b59240c6d7cc26be41a36ea55d0ec88c69a51bbba995a0c5ebd0",
+  "timings": "3fe5f89f7c29e5c2a4d8bcceff07dbe5082bac815e838224bc77d8cb78c62b77"
+}
