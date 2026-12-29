@@ -20,7 +20,7 @@ In the [Swatch test](docs/swatch.md), 16 histories supplied different pairs of c
 
 The same audit shows why sharing by itself is insufficient. Single-key sharing loaded 1,759 experts versus 1,016 under interleaving, whose cache already had many of the needed weights. Grouping with layer ordering used 1,043. These are logical loads in traced runs. [Inspect the record](results/swatch/recall.json) or run `python3 tests/recall.py --check results/swatch/recall.json` offline.
 
-The [timed Swatch comparison](results/swatch/performance/REPORT.md) matched all 18,432 expected replies. With 8–16 agents, grouping up to four adjacent experts raised median HTTP throughput by 20.2% versus interleaving. Single-key sharing alone used **6.8% more loads** in the median HTTP comparison. At 16 agents, grouping served 58,000 tasks/hour, ahead of interleaving at 43,202 and behind Ollama at 76,913. [The hit counts](results/swatch/performance/balance.csv) explain how joint work can still cost extra reads. The machine was busy throughout this small-model test.
+The [timed Swatch comparison](results/swatch/performance/REPORT.md) matched all 18,432 expected replies. With 8–16 agents, grouping up to four adjacent experts raised median HTTP throughput by [20.2% versus interleaving](results/swatch/performance/effects.svg). Single-key sharing alone used **6.8% more loads** in the median HTTP comparison. At 16 agents, grouping served 58,000 tasks/hour, ahead of interleaving at 43,202 and behind Ollama at 76,913. [The hit counts](results/swatch/performance/balance.csv) explain how joint work can still cost extra reads. The machine was busy throughout this small-model test.
 
 ## Consecutive expert reads
 

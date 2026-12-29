@@ -133,6 +133,7 @@ compare-swatch:
 	"$(PYTHON)" -B -E -S tests/swatch_plan.py
 	$(SWATCH_ENV) "$(PYTHON)" bench/swatch_runs.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)" $(BENCH_GUARD)
 	"$(PYTHON)" -B -E -S bench/swatch_report.py "$(SWATCH_OUTPUT)" --record "$(SWATCH_RECORD)"
+	"$(PYTHON)" -B -E -S bench/effect_plot.py "$(SWATCH_OUTPUT)" --base
 
 RUNTIME_OUTPUT ?= build/runs/runtime
 

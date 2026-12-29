@@ -31,6 +31,7 @@ def reports():
     import calibration
     import chart
     import explore
+    import effect_plot
     import holdout_report
     import meeting_report
     import neon
@@ -65,6 +66,7 @@ def reports():
     folder=RESULTS/"swatch"
     count+=stored(folder,{"load69.svg":swatch_figure.draw(json.loads((folder/"recall.json").read_text()))})
     count+=stored(folder/"performance",swatch_report.outputs(folder/"performance",folder/"recall.json"))
+    count+=stored(folder/"performance",{"effects.svg":effect_plot.base(folder/"performance")})
     folder=RESULTS/"trace"
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "SHADOW.md":shadow_report.report(folder/"shadow.csv"),
@@ -165,7 +167,7 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout","shadow",
                    "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon"):
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon","effect_plot"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
         if script=="probe":args+=["results/sharing/probe.json"]

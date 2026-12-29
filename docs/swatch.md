@@ -44,6 +44,10 @@ The separate [timed experiment](../results/swatch/performance/REPORT.md) covers 
 
 ### Why the server and engine disagreed
 
+![Grouped reads relative to interleaving, with ranges after leaving out one matched block](../results/swatch/performance/effects.svg)
+
+Each circle shows the change in tasks per hour with all 128 histories included. The horizontal line spans the four results obtained by leaving out one matched block at a time. The grouped server was faster at eight of the nine shaded agent counts but slower at ten agents. With one or two agents both scopes lost throughput.
+
 At 16 agents, single-key sharing eliminated 5,020 HTTP dispatches relative to interleaving. It also recorded 5,295 fewer cache hits. The difference cost **275 additional logical loads**. In the engine, 4,767 eliminated dispatches and 4,620 fewer hits saved 147 loads. The model and histories were the same. The order in which requests reached their next layer varied.
 
 With grouped reads the server needed 1,306 loads in 698 batches, compared with 1,385 loads and as many batches for the interleaved control. It completed 58,000 tasks per hour. Interleaving completed 43,202, llama.cpp 49,696 and Ollama 76,913. [Omitting each input block](../results/swatch/performance/comparisons.csv) gave a grouped HTTP rate advantage of 14.2% to 56.4% over interleaving. Against llama.cpp, the range ran from 8.7% slower to 57.8% faster. Ollama stayed faster across all four omissions.

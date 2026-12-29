@@ -1,0 +1,301 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 808" role="img" aria-labelledby="title desc">
+<title id="title">When do grouped reads beat interleaving?</title>
+<desc id="desc">Each dot is the pooled rate change for 128 Swatch histories. Each horizontal line spans the four changes obtained by dropping one matched block at a time. Positive values favor the first policy. Lower completion latency is better.</desc>
+<rect width="1120" height="808" rx="16" fill="#faf9f6"/>
+<g font-family="system-ui, sans-serif">
+<text x="32" y="44" fill="#132f45" font-size="29" font-weight="700" text-anchor="start">When do grouped reads beat interleaving?</text>
+<text x="32" y="75" fill="#475f6b" font-size="16" font-weight="460" text-anchor="start">Swatch    /    up to four adjacent experts    /    task rate relative to interleaving    /    higher is better</text>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="39" cy="109" r="6"/>
+<text x="52" y="114" fill="#132f45" font-size="15" font-weight="500" text-anchor="start">Faster</text>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="141" cy="109" r="6"/>
+<text x="154" y="114" fill="#132f45" font-size="15" font-weight="500" text-anchor="start">Slower</text>
+<path d="M249 109L283 109" stroke="#475f6b" stroke-width="2"/>
+<path d="M249 105L249 113" stroke="#475f6b" stroke-width="1"/>
+<path d="M283 105L283 113" stroke="#475f6b" stroke-width="1"/>
+<text x="294" y="114" fill="#132f45" font-size="15" font-weight="500" text-anchor="start">Range after omitting one matched block</text>
+<text x="1084" y="114" fill="#475f6b" font-size="15" font-weight="500" text-anchor="end">Shading marks 8–16 agents</text>
+<rect x="21" y="387" width="1078" height="243" rx="8" fill="#e9f1f0"/>
+<text x="33" y="180" fill="#475f6b" font-size="14" font-weight="610" text-anchor="start">Agents</text>
+<text x="55" y="216" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">1</text>
+<text x="55" y="243" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">2</text>
+<text x="55" y="270" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">3</text>
+<text x="55" y="297" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">4</text>
+<text x="55" y="324" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">5</text>
+<text x="55" y="351" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">6</text>
+<text x="55" y="378" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">7</text>
+<text x="55" y="405" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">8</text>
+<text x="55" y="432" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">9</text>
+<text x="55" y="459" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">10</text>
+<text x="55" y="486" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">11</text>
+<text x="55" y="513" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">12</text>
+<text x="55" y="540" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">13</text>
+<text x="55" y="567" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">14</text>
+<text x="55" y="594" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">15</text>
+<text x="55" y="621" fill="#132f45" font-size="15" font-weight="630" text-anchor="middle">16</text>
+<text x="306" y="152" fill="#132f45" font-size="20" font-weight="650" text-anchor="middle">Direct engine</text>
+<text x="111.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">−40%</text>
+<path d="M111.0 193L111.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="189.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">−20%</text>
+<path d="M189.0 193L189.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="267.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">0%</text>
+<path d="M267.0 193L267.0 629" stroke="#8a9ea5" stroke-width="1.6"/>
+<text x="345.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">20%</text>
+<path d="M345.0 193L345.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="423.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">40%</text>
+<path d="M423.0 193L423.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="501.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">60%</text>
+<path d="M501.0 193L501.0 629" stroke="#d5dedd" stroke-width="1"/>
+<g data-scope="engine" data-lanes="1"><title>1 agents, −15.5% pooled, −22.0% to +0.1% after one omission</title>
+<path d="M181.12 211L267.31 211" stroke="#475f6b" stroke-width="2"/>
+<path d="M181.12 207L181.12 215" stroke="#475f6b" stroke-width="1"/>
+<path d="M267.31 207L267.31 215" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="206.69" cy="211" r="6"/>
+<text x="572" y="216" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−15.5%</text>
+</g>
+<g data-scope="engine" data-lanes="2"><title>2 agents, −10.8% pooled, −24.5% to +7.4% after one omission</title>
+<path d="M171.47 238L295.91 238" stroke="#475f6b" stroke-width="2"/>
+<path d="M171.47 234L171.47 242" stroke="#475f6b" stroke-width="1"/>
+<path d="M295.91 234L295.91 242" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="224.69" cy="238" r="6"/>
+<text x="572" y="243" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−10.8%</text>
+</g>
+<g data-scope="engine" data-lanes="3"><title>3 agents, −6.2% pooled, −12.8% to +2.2% after one omission</title>
+<path d="M217.1 265L275.65 265" stroke="#475f6b" stroke-width="2"/>
+<path d="M217.1 261L217.1 269" stroke="#475f6b" stroke-width="1"/>
+<path d="M275.65 261L275.65 269" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="242.86" cy="265" r="6"/>
+<text x="572" y="270" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−6.2%</text>
+</g>
+<g data-scope="engine" data-lanes="4"><title>4 agents, −6.6% pooled, −21.5% to +13.4% after one omission</title>
+<path d="M183.0 292L319.4 292" stroke="#475f6b" stroke-width="2"/>
+<path d="M183.0 288L183.0 296" stroke="#475f6b" stroke-width="1"/>
+<path d="M319.4 288L319.4 296" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="241.14" cy="292" r="6"/>
+<text x="572" y="297" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−6.6%</text>
+</g>
+<g data-scope="engine" data-lanes="5"><title>5 agents, +0.6% pooled, −20.7% to +18.3% after one omission</title>
+<path d="M186.46 319L338.3 319" stroke="#475f6b" stroke-width="2"/>
+<path d="M186.46 315L186.46 323" stroke="#475f6b" stroke-width="1"/>
+<path d="M338.3 315L338.3 323" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="269.45" cy="319" r="6"/>
+<text x="572" y="324" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+0.6%</text>
+</g>
+<g data-scope="engine" data-lanes="6"><title>6 agents, +15.8% pooled, +12.8% to +18.2% after one omission</title>
+<path d="M316.93 346L337.95 346" stroke="#475f6b" stroke-width="2"/>
+<path d="M316.93 342L316.93 350" stroke="#475f6b" stroke-width="1"/>
+<path d="M337.95 342L337.95 350" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="328.61" cy="346" r="6"/>
+<text x="572" y="351" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+15.8%</text>
+</g>
+<g data-scope="engine" data-lanes="7"><title>7 agents, −5.6% pooled, −10.1% to −0.7% after one omission</title>
+<path d="M227.57 373L264.45 373" stroke="#475f6b" stroke-width="2"/>
+<path d="M227.57 369L227.57 377" stroke="#475f6b" stroke-width="1"/>
+<path d="M264.45 369L264.45 377" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="245.24" cy="373" r="6"/>
+<text x="572" y="378" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−5.6%</text>
+</g>
+<g data-scope="engine" data-lanes="8"><title>8 agents, +10.8% pooled, −5.2% to +20.8% after one omission</title>
+<path d="M246.82 400L348.27 400" stroke="#475f6b" stroke-width="2"/>
+<path d="M246.82 396L246.82 404" stroke="#475f6b" stroke-width="1"/>
+<path d="M348.27 396L348.27 404" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="309.0" cy="400" r="6"/>
+<text x="572" y="405" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+10.8%</text>
+</g>
+<g data-scope="engine" data-lanes="9"><title>9 agents, −7.9% pooled, −15.4% to −2.4% after one omission</title>
+<path d="M206.9 427L257.83 427" stroke="#475f6b" stroke-width="2"/>
+<path d="M206.9 423L206.9 431" stroke="#475f6b" stroke-width="1"/>
+<path d="M257.83 423L257.83 431" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="236.36" cy="427" r="6"/>
+<text x="572" y="432" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−7.9%</text>
+</g>
+<g data-scope="engine" data-lanes="10"><title>10 agents, −12.0% pooled, −22.5% to +14.4% after one omission</title>
+<path d="M179.19 454L323.19 454" stroke="#475f6b" stroke-width="2"/>
+<path d="M179.19 450L179.19 458" stroke="#475f6b" stroke-width="1"/>
+<path d="M323.19 450L323.19 458" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="220.16" cy="454" r="6"/>
+<text x="572" y="459" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−12.0%</text>
+</g>
+<g data-scope="engine" data-lanes="11"><title>11 agents, +12.7% pooled, −0.7% to +19.0% after one omission</title>
+<path d="M264.2 481L340.94 481" stroke="#475f6b" stroke-width="2"/>
+<path d="M264.2 477L264.2 485" stroke="#475f6b" stroke-width="1"/>
+<path d="M340.94 477L340.94 485" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="316.54" cy="481" r="6"/>
+<text x="572" y="486" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+12.7%</text>
+</g>
+<g data-scope="engine" data-lanes="12"><title>12 agents, +9.5% pooled, −0.5% to +20.9% after one omission</title>
+<path d="M265.06 508L348.42 508" stroke="#475f6b" stroke-width="2"/>
+<path d="M265.06 504L265.06 512" stroke="#475f6b" stroke-width="1"/>
+<path d="M348.42 504L348.42 512" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="303.99" cy="508" r="6"/>
+<text x="572" y="513" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+9.5%</text>
+</g>
+<g data-scope="engine" data-lanes="13"><title>13 agents, +29.7% pooled, +16.1% to +52.6% after one omission</title>
+<path d="M329.95 535L472.18 535" stroke="#475f6b" stroke-width="2"/>
+<path d="M329.95 531L329.95 539" stroke="#475f6b" stroke-width="1"/>
+<path d="M472.18 531L472.18 539" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="382.92" cy="535" r="6"/>
+<text x="572" y="540" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+29.7%</text>
+</g>
+<g data-scope="engine" data-lanes="14"><title>14 agents, +4.3% pooled, −1.4% to +9.0% after one omission</title>
+<path d="M261.44 562L302.19 562" stroke="#475f6b" stroke-width="2"/>
+<path d="M261.44 558L261.44 566" stroke="#475f6b" stroke-width="1"/>
+<path d="M302.19 558L302.19 566" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="283.76" cy="562" r="6"/>
+<text x="572" y="567" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+4.3%</text>
+</g>
+<g data-scope="engine" data-lanes="15"><title>15 agents, +4.2% pooled, −9.8% to +16.7% after one omission</title>
+<path d="M228.68 589L331.95 589" stroke="#475f6b" stroke-width="2"/>
+<path d="M228.68 585L228.68 593" stroke="#475f6b" stroke-width="1"/>
+<path d="M331.95 585L331.95 593" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="283.2" cy="589" r="6"/>
+<text x="572" y="594" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+4.2%</text>
+</g>
+<g data-scope="engine" data-lanes="16"><title>16 agents, +25.3% pooled, +12.0% to +36.5% after one omission</title>
+<path d="M313.96 616L409.54 616" stroke="#475f6b" stroke-width="2"/>
+<path d="M313.96 612L313.96 620" stroke="#475f6b" stroke-width="1"/>
+<path d="M409.54 612L409.54 620" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="365.54" cy="616" r="6"/>
+<text x="572" y="621" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+25.3%</text>
+</g>
+<text x="111" y="668" fill="#475f6b" font-size="14" font-weight="500" text-anchor="start">Median rate change</text>
+<text x="271" y="668" fill="#475f6b" font-size="14" font-weight="500" text-anchor="start">Median p95 change</text>
+<text x="454" y="668" fill="#475f6b" font-size="14" font-weight="500" text-anchor="start">Faster blocks</text>
+<text x="111" y="699" fill="#132f45" font-size="23" font-weight="650" text-anchor="start">+9.5%</text>
+<text x="271" y="699" fill="#132f45" font-size="23" font-weight="650" text-anchor="start">−1.5%</text>
+<text x="454" y="699" fill="#132f45" font-size="23" font-weight="650" text-anchor="start">20 / 36</text>
+<text x="822" y="152" fill="#132f45" font-size="20" font-weight="650" text-anchor="middle">Streaming HTTP</text>
+<text x="627.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">−40%</text>
+<path d="M627.0 193L627.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="705.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">−20%</text>
+<path d="M705.0 193L705.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="783.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">0%</text>
+<path d="M783.0 193L783.0 629" stroke="#8a9ea5" stroke-width="1.6"/>
+<text x="861.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">20%</text>
+<path d="M861.0 193L861.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="939.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">40%</text>
+<path d="M939.0 193L939.0 629" stroke="#d5dedd" stroke-width="1"/>
+<text x="1017.0" y="181" fill="#475f6b" font-size="13" font-weight="520" text-anchor="middle">60%</text>
+<path d="M1017.0 193L1017.0 629" stroke="#d5dedd" stroke-width="1"/>
+<g data-scope="server" data-lanes="1"><title>1 agents, −8.6% pooled, −21.5% to +4.9% after one omission</title>
+<path d="M699.27 211L801.94 211" stroke="#475f6b" stroke-width="2"/>
+<path d="M699.27 207L699.27 215" stroke="#475f6b" stroke-width="1"/>
+<path d="M801.94 207L801.94 215" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="749.57" cy="211" r="6"/>
+<text x="1088" y="216" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−8.6%</text>
+</g>
+<g data-scope="server" data-lanes="2"><title>2 agents, −11.2% pooled, −13.7% to −6.5% after one omission</title>
+<path d="M729.55 238L757.82 238" stroke="#475f6b" stroke-width="2"/>
+<path d="M729.55 234L729.55 242" stroke="#475f6b" stroke-width="1"/>
+<path d="M757.82 234L757.82 242" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="739.29" cy="238" r="6"/>
+<text x="1088" y="243" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−11.2%</text>
+</g>
+<g data-scope="server" data-lanes="3"><title>3 agents, +18.8% pooled, +12.0% to +23.2% after one omission</title>
+<path d="M829.74 265L873.48 265" stroke="#475f6b" stroke-width="2"/>
+<path d="M829.74 261L829.74 269" stroke="#475f6b" stroke-width="1"/>
+<path d="M873.48 261L873.48 269" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="856.15" cy="265" r="6"/>
+<text x="1088" y="270" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+18.8%</text>
+</g>
+<g data-scope="server" data-lanes="4"><title>4 agents, +9.3% pooled, +3.1% to +12.4% after one omission</title>
+<path d="M794.96 292L831.55 292" stroke="#475f6b" stroke-width="2"/>
+<path d="M794.96 288L794.96 296" stroke="#475f6b" stroke-width="1"/>
+<path d="M831.55 288L831.55 296" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="819.15" cy="292" r="6"/>
+<text x="1088" y="297" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+9.3%</text>
+</g>
+<g data-scope="server" data-lanes="5"><title>5 agents, −18.2% pooled, −28.5% to −9.3% after one omission</title>
+<path d="M672.02 319L746.83 319" stroke="#475f6b" stroke-width="2"/>
+<path d="M672.02 315L672.02 323" stroke="#475f6b" stroke-width="1"/>
+<path d="M746.83 315L746.83 323" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="712.14" cy="319" r="6"/>
+<text x="1088" y="324" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−18.2%</text>
+</g>
+<g data-scope="server" data-lanes="6"><title>6 agents, +21.8% pooled, +16.7% to +34.1% after one omission</title>
+<path d="M847.95 346L916.02 346" stroke="#475f6b" stroke-width="2"/>
+<path d="M847.95 342L847.95 350" stroke="#475f6b" stroke-width="1"/>
+<path d="M916.02 342L916.02 350" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="867.99" cy="346" r="6"/>
+<text x="1088" y="351" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+21.8%</text>
+</g>
+<g data-scope="server" data-lanes="7"><title>7 agents, −7.1% pooled, −12.6% to +0.1% after one omission</title>
+<path d="M733.98 373L783.29 373" stroke="#475f6b" stroke-width="2"/>
+<path d="M733.98 369L733.98 377" stroke="#475f6b" stroke-width="1"/>
+<path d="M783.29 369L783.29 377" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="755.3" cy="373" r="6"/>
+<text x="1088" y="378" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−7.1%</text>
+</g>
+<g data-scope="server" data-lanes="8"><title>8 agents, +17.0% pooled, +9.4% to +24.7% after one omission</title>
+<path d="M819.56 400L879.25 400" stroke="#475f6b" stroke-width="2"/>
+<path d="M819.56 396L819.56 404" stroke="#475f6b" stroke-width="1"/>
+<path d="M879.25 396L879.25 404" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="849.3" cy="400" r="6"/>
+<text x="1088" y="405" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+17.0%</text>
+</g>
+<g data-scope="server" data-lanes="9"><title>9 agents, +46.3% pooled, +36.2% to +52.4% after one omission</title>
+<path d="M924.16 427L987.37 427" stroke="#475f6b" stroke-width="2"/>
+<path d="M924.16 423L924.16 431" stroke="#475f6b" stroke-width="1"/>
+<path d="M987.37 423L987.37 431" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="963.59" cy="427" r="6"/>
+<text x="1088" y="432" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+46.3%</text>
+</g>
+<g data-scope="server" data-lanes="10"><title>10 agents, −6.6% pooled, −17.7% to +8.7% after one omission</title>
+<path d="M713.96 454L817.0 454" stroke="#475f6b" stroke-width="2"/>
+<path d="M713.96 450L713.96 458" stroke="#475f6b" stroke-width="1"/>
+<path d="M817.0 450L817.0 458" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#ad4324" stroke="#faf9f6" stroke-width="1.5" cx="757.4" cy="454" r="6"/>
+<text x="1088" y="459" fill="#ad4324" font-size="14" font-weight="610" text-anchor="end">−6.6%</text>
+</g>
+<g data-scope="server" data-lanes="11"><title>11 agents, +8.1% pooled, +0.8% to +24.0% after one omission</title>
+<path d="M786.08 481L876.55 481" stroke="#475f6b" stroke-width="2"/>
+<path d="M786.08 477L786.08 485" stroke="#475f6b" stroke-width="1"/>
+<path d="M876.55 477L876.55 485" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="814.67" cy="481" r="6"/>
+<text x="1088" y="486" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+8.1%</text>
+</g>
+<g data-scope="server" data-lanes="12"><title>12 agents, +32.8% pooled, +25.5% to +46.6% after one omission</title>
+<path d="M882.32 508L964.69 508" stroke="#475f6b" stroke-width="2"/>
+<path d="M882.32 504L882.32 512" stroke="#475f6b" stroke-width="1"/>
+<path d="M964.69 504L964.69 512" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="911.09" cy="508" r="6"/>
+<text x="1088" y="513" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+32.8%</text>
+</g>
+<g data-scope="server" data-lanes="13"><title>13 agents, +22.4% pooled, +11.8% to +27.6% after one omission</title>
+<path d="M829.03 535L890.65 535" stroke="#475f6b" stroke-width="2"/>
+<path d="M829.03 531L829.03 539" stroke="#475f6b" stroke-width="1"/>
+<path d="M890.65 531L890.65 539" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="870.52" cy="535" r="6"/>
+<text x="1088" y="540" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+22.4%</text>
+</g>
+<g data-scope="server" data-lanes="14"><title>14 agents, +20.2% pooled, +5.7% to +28.1% after one omission</title>
+<path d="M805.34 562L892.68 562" stroke="#475f6b" stroke-width="2"/>
+<path d="M805.34 558L805.34 566" stroke="#475f6b" stroke-width="1"/>
+<path d="M892.68 558L892.68 566" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="861.77" cy="562" r="6"/>
+<text x="1088" y="567" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+20.2%</text>
+</g>
+<g data-scope="server" data-lanes="15"><title>15 agents, +9.0% pooled, +3.1% to +21.0% after one omission</title>
+<path d="M795.05 589L864.79 589" stroke="#475f6b" stroke-width="2"/>
+<path d="M795.05 585L795.05 593" stroke="#475f6b" stroke-width="1"/>
+<path d="M864.79 585L864.79 593" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="818.1" cy="589" r="6"/>
+<text x="1088" y="594" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+9.0%</text>
+</g>
+<g data-scope="server" data-lanes="16"><title>16 agents, +34.3% pooled, +14.2% to +56.4% after one omission</title>
+<path d="M838.42 616L1002.81 616" stroke="#475f6b" stroke-width="2"/>
+<path d="M838.42 612L838.42 620" stroke="#475f6b" stroke-width="1"/>
+<path d="M1002.81 612L1002.81 620" stroke="#475f6b" stroke-width="1"/>
+<circle fill="#006b60" stroke="#faf9f6" stroke-width="1.5" cx="916.58" cy="616" r="6"/>
+<text x="1088" y="621" fill="#006b60" font-size="14" font-weight="610" text-anchor="end">+34.3%</text>
+</g>
+<text x="627" y="668" fill="#475f6b" font-size="14" font-weight="500" text-anchor="start">Median rate change</text>
+<text x="787" y="668" fill="#475f6b" font-size="14" font-weight="500" text-anchor="start">Median p95 change</text>
+<text x="970" y="668" fill="#475f6b" font-size="14" font-weight="500" text-anchor="start">Faster blocks</text>
+<text x="627" y="699" fill="#132f45" font-size="23" font-weight="650" text-anchor="start">+20.2%</text>
+<text x="787" y="699" fill="#132f45" font-size="23" font-weight="650" text-anchor="start">−18.7%</text>
+<text x="970" y="699" fill="#132f45" font-size="23" font-weight="650" text-anchor="start">27 / 36</text>
+<path d="M32 724L1088 724" stroke="#d5dedd" stroke-width="1"/>
+<text x="32" y="752" fill="#132f45" font-size="16" font-weight="500" text-anchor="start">Each dot compares 128 histories at the same concurrency. Each block contains 32 different histories.</text>
+<text x="32" y="778" fill="#475f6b" font-size="15" font-weight="460" text-anchor="start">Summaries cover the nine shaded counts. A positive p95 change means higher latency. Ranges show block sensitivity.</text>
+</g>
+</svg>
