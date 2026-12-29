@@ -163,9 +163,10 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout","shadow",
                    "storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon"):
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
+        if script=="probe":args+=["results/sharing/probe.json"]
         if script=="churn":args+=["--check","results/sharing/churn.json"]
         if script=="prefill":args+=["--check","results/prefill"]
         if script=="templates":args+=["--check","results/prefill/templates.json"]

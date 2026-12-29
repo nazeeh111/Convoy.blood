@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test evidence explore smoke listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
+.PHONY: all setup example native blood check test evidence explore smoke probe listen replay baseline ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
 all: blood
 
 setup:
@@ -63,6 +63,9 @@ endif
 
 smoke:
 	printf '%s\n' '{"model":"convoy","prompt":"France:","raw":true,"stream":false}' | ./convoy engine --model "$(MODEL)" --lanes 1
+
+probe: example
+	"$(PYTHON)" -B -E -S bench/probe.py --model examples/cues.gguf --workload cues --agents 16
 
 listen:
 	./convoy serve --model "$(MODEL)" --lanes 4

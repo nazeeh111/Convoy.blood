@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import argparse
 import scheduling
-from collections import defaultdict
-from itertools import combinations
 import json
 from pathlib import Path
 import sys
@@ -17,16 +15,12 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bench"))
 from measure import INPUTS, MODEL_SHA, digest, request
 from parity import fingerprint, invoke, oracle
+from read_audit import diverged,group,require,verify
 
 MODEL="examples/cues.gguf"
 REFERENCE=json.loads((ROOT/"results/paired/parity.json").read_text())
 PROMPTS=REFERENCE["prompts"]
 PROFILES={"interleaved":("interleaved",1),"single":("convoy",1),"grouped":("convoy",4)}
-
-
-def require(condition,message):
-    if not condition:
-        raise ValueError(message)
 
 
 def generate(binary,sweep):
@@ -45,7 +39,6 @@ def generate(binary,sweep):
         args.extend(scheduling.flags(turns))
         responses,stats=invoke(args,inputs)
         scheduling.verify(stats,16,turns)
-        readers=defaultdict(list)
         for i,(record,expected) in enumerate(zip(responses,ref,strict=True)):
             body=record["body"]
             require(record["status"]==200 and body["done"] and body["done_reason"]=="stop",
@@ -53,11 +46,7 @@ def generate(binary,sweep):
             require(body["response"]==dict(INPUTS)[PROMPTS[i][:-1]] and
                     body["eval_count"]==len(expected["token_ids"]),"wrong answer")
             require(all(body[k]==v for k,v in expected.items()),"independent route or token mismatch")
-            for q in body["shared_reads"]:
-                key=tuple(q[k] for k in ("fetch","batch","width","layer","expert"))
-                readers[key].append([i,q["step"],q["rank"]])
-        events=[dict(fetch=f,batch=b,width=w,layer=l,expert=e,readers=v)
-                for (f,b,w,l,e),v in sorted(readers.items())]
+        events=group(record["body"] for record in responses)
         trials[name]=dict(events=events,metrics={k:stats[k] for k in (
             "completed","rank_outputs","fetches","read_batches","pread_calls","decode_misses",
             "decode_shared_reads","decode_additional_lanes","accepted_tokens","max_turn_gap")})
@@ -66,64 +55,13 @@ def generate(binary,sweep):
                 sweep_turns=sweep,reference=ref,trials=trials)
 
 
-def diverged(a,b):
-    """A shorter prefix of the other is not sufficient evidence."""
-    return any(x!=y for x,y in zip(a,b))
-
-
 def check_trial(ref,profile,trial,slack):
-    stats=trial["metrics"]
     events=trial["events"]
-    require(stats["rank_outputs"]==sum(len(row) for q in ref for row in q["routes"])
-            and stats["completed"]==len(ref) and
-            stats["accepted_tokens"]==sum(len(q["token_ids"]) for q in ref),"work differs")
-    require(stats["max_turn_gap"]<=16+slack,"turn limit exceeded")
-    require(len(events)==stats["decode_shared_reads"]<=stats["decode_misses"]<=stats["fetches"],
-            "missing or extra shared reads")
-    limit=PROFILES[profile][1]
-    require(0<stats["read_batches"]<=stats["fetches"]<=stats["read_batches"]*limit and
-            stats["pread_calls"]>=3*stats["read_batches"],"invalid transfer counts")
     require(not events if profile=="interleaved" else events,"unexpected presence or absence of sharing")
-    prev=prev_batch=services=disjoint=different_rank=asynchronous=0
-    used=set()
-    grouped=defaultdict(list)
-    for event in events:
-        fetch,batch,width,layer,expert,readers=(event[k] for k in
-            ("fetch","batch","width","layer","expert","readers"))
-        require(prev<fetch<=stats["fetches"] and 0<batch<=stats["read_batches"] and
-                prev_batch<=batch<=fetch and 0<width<=limit,"invalid load ordering")
-        prev,prev_batch=fetch,batch
-        grouped[batch].append(event)
-        require(0<=layer<3 and 0<=expert<8 and len({r[0] for r in readers})==len(readers)>=2,
-                "invalid key or duplicate request")
-        prefixes=[]
-        for i,step,rank in readers:
-            require(0<=i<len(ref) and 0<step<=len(ref[i]["token_ids"]) and 0<=rank<2,
-                    "invalid destination")
-            # Every cue fits one prompt microbatch. Decode after step accepted
-            # tokens therefore occupies rows [3*step, 3*step+3).
-            at=3*step+layer
-            q=ref[i]
-            require(at<len(q["layers"]) and q["layers"][at]==layer and
-                    len(q["routes"][at])==2 and q["routes"][at][rank]==expert,
-                    "wrong independent expert or rank")
-            destination=i,step,layer,rank
-            require(destination not in used,"rank served more than once")
-            used.add(destination)
-            prefixes.append(q["token_ids"][:step])
-        services+=len(readers)-1
-        pairs=[(i,j) for i,j in combinations(range(len(readers)),2) if diverged(prefixes[i],prefixes[j])]
-        disjoint+=bool(pairs)
-        different_rank+=any(readers[i][2]!=readers[j][2] for i,j in pairs)
-        asynchronous+=any(readers[i][1]!=readers[j][1] for i,j in pairs)
-    for group in grouped.values():
-        require(len({(q["width"],q["layer"],q["fetch"]-q["expert"]) for q in group})==1 and
-                group[-1]["fetch"]-group[0]["fetch"]<group[0]["width"],"inconsistent extent")
-    require(services<=stats["decode_additional_lanes"],"more readers than accounted for")
-    if events:
-        require(disjoint>0,"no evidence after divergence")
-    return dict(shared=len(events),diverged=disjoint,different_ranks=different_rank,
-                different_steps=asynchronous,extra_decode_consumers=services)
+    result=verify(ref,trial["metrics"],events,lanes=16,layers=3,experts=8,top=2,
+                  batch=64,span=PROFILES[profile][1],slack=slack)
+    if events:require(result["diverged"]>0,"no evidence after divergence")
+    return result
 
 
 def check(doc):

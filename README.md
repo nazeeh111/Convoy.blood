@@ -10,6 +10,8 @@
 
 In this [16-lane audit](docs/sharing.md), **189 of 190 fresh expert loads shared by decoders** served at least two requests that had already produced different tokens. Every output token and all 1,582 selected ranks matched an independent llama.cpp run. Check [the record](results/sharing/reads.json) offline with `python3 tests/sharing.py --check results/sharing/reads.json`. The sample uses Cues, the small model below.
 
+To [check another GGUF locally](docs/probe.md), run `python3 -B -E -S bench/probe.py --model /path/to/model.gguf --agents 4`. It compares serial offloading, interleaving and shared dispatch using the same file. Only aggregate counters leave the probe. It reports a valid zero when no diverged decoder pair shared a load.
+
 ### Sixteen different answers to the same question
 
 ![One fresh expert load used by sixteen decoders with different four-digit prefixes and original router rank](results/swatch/load69.svg)

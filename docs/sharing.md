@@ -1,5 +1,7 @@
 # Which conversations used the same read?
 
+For a three-pass check on your own GGUF, see [the local probe](probe.md). This page covers the independent reference for the Cues fixture.
+
 ![One fresh expert load and seven different generated prefixes](../results/sharing/load75.svg)
 
 Load 75 is one of the three expert groups delivered in batch 25 of the [recorded run](../results/sharing/reads.json). Seven requests needed the same layer and expert. The request for `stone:` had already generated `roc` and needed its first choice. The request for `HTTPS:` had generated `TL` and needed its second choice. The server used each request's own hidden state and wrote the two contributions to their respective rank positions.
