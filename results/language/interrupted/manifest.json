@@ -1,0 +1,42 @@
+{
+  "model": "0345eb478bc94ddf6848799b1d8b26682a12f676cad2e50a6b37ff3d0efdc9a4",
+  "reference": "35feef6007de91985c163b831441ed3d58cc3579fbc91330d0e2c2ab0ee7d663",
+  "inputs": "b1809515f8c70ac51fdc6b9ae039f5644207c4085951e5036d97f740e967e10b",
+  "fields": [
+    "task",
+    "text_sha256",
+    "tokens",
+    "prefill",
+    "cached",
+    "first_ns",
+    "elapsed_ns"
+  ],
+  "binaries": {
+    "build/convoy": "0b02bf6f867977276bb06707179ca0b0b2d517431b271bfd19f45d7e72122e72",
+    "build/lib/libconvoy_native.dylib": "6a4c896a5ae8d66c1426db4fc32c367176570ce6f91636e4b6cebabcbfb82176",
+    "build/llama-batch": "020c2b804fea078adab9ced060f8c54b048c47717c41c72d877ad3bad78ad0e6",
+    "build/lib/libconvoy_counters.dylib": "7ad07fc7ae6cf672ccb1224d771192569d11154cfcbdc8e8e4cdb1bcd59002c5",
+    "build/llama-server-fd": "42ad6600d8b518802aa0bdb131212ee2421e4ba3e4cdff8c4e2cb24a02fd110e",
+    "build/ollama-fd": "51576a77e61d129b21dbe45b0d21e8484d89a9d8598d743da64cafd681b03d3d"
+  },
+  "sources": {
+    "measure": "480b5c6c2711c711f94644323c3d524ad293e31be41665fa2710be7d0ee1709e",
+    "language_runs": "bce39aa3b2257823aad0a490cc7da757de4841b1e6fa46b51ab4ae3d05a0895c",
+    "language_audit": "e7f64e252549f03166cfded168a1b7e3abab4e9d25af3b08d262772759061e4a",
+    "shakespeare": "f2c21ec103806c7bb9528dbb594404704862e1956a1fd7a7ac4477c171a23192",
+    "runtime_matrix": "a040a190f0c6d3923e9cfb07864312060865205f12bf705594032a515424b1f1",
+    "swatch_runs": "cbcf4f86fc33d851a88d2b60b3cadaf55d282173fd5c59e248b4a54ae63c7fc7",
+    "sampling": "2a06b64f052368e4ae2324cf923f73e4bf0c0b20c488373dac4ed143125978bb",
+    "wire": "5cfb1f5d5e481eab62b5754896057d42dd45a1b687d074a5b1e388d088f1d9a4",
+    "ollama_fd": "f4dd4c6c466106f9bf33a4e5c3fa4bf7736d004295abd45ad3b4c481ca184c5a",
+    "read_audit": "1c8ee48a08734d7f05bc746503f13b7443fd153ca3d8fe48bb9700d8f86b082d",
+    "fixtures": "91d8ffe89005c067b24a2aa68dc5e83bf1c81d96d68e24034ef629a8e9ff56c2"
+  },
+  "cpu": "arm64",
+  "system": "Darwin",
+  "os_version": "27.3.0",
+  "mem_bytes": 34359738368,
+  "device": "disk0",
+  "reserve_gib": 40,
+  "min_free_percent": 16
+}

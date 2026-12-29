@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "corpus": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed",
+  "binaries": {
+    "build/convoy": "0b02bf6f867977276bb06707179ca0b0b2d517431b271bfd19f45d7e72122e72",
+    "build/lib/libconvoy_native.dylib": "6a4c896a5ae8d66c1426db4fc32c367176570ce6f91636e4b6cebabcbfb82176",
+    "build/llama-batch": "020c2b804fea078adab9ced060f8c54b048c47717c41c72d877ad3bad78ad0e6",
+    "llama-branches": "d24d4e7a9d25a8b0a3bd9944cb6e822c1da81d134fb367029b1c9bbcc012f1a0",
+    "llama-server-fd": "42ad6600d8b518802aa0bdb131212ee2421e4ba3e4cdff8c4e2cb24a02fd110e",
+    "ollama-fd": "51576a77e61d129b21dbe45b0d21e8484d89a9d8598d743da64cafd681b03d3d",
+    "libconvoy_counters.dylib": "7ad07fc7ae6cf672ccb1224d771192569d11154cfcbdc8e8e4cdb1bcd59002c5"
+  },
+  "sources": {
+    "tools/train_cues.py": "35a1cc75ad033b24c8ccf6b6eb2c8502684c7709871f69e9ff47c2a6920de783",
+    "tools/train_shakespeare.py": "2b2b22e401b3c6bb8fb0050ae366a0dd54a1f656f19f289c4a246399d2552a56",
+    "bench/shakespeare.py": "f2c21ec103806c7bb9528dbb594404704862e1956a1fd7a7ac4477c171a23192",
+    "bench/verification.py": "73346259375e07c2ec1fcd61a3532baa79bdd0edb711f94e8603a0cc9c4ce0e6",
+    "bench/language_audit.py": "e7f64e252549f03166cfded168a1b7e3abab4e9d25af3b08d262772759061e4a",
+    "bench/language_runs.py": "bce39aa3b2257823aad0a490cc7da757de4841b1e6fa46b51ab4ae3d05a0895c",
+    "bench/branch_oracle.py": "72d6224389b7c4d91479e2abbbb732ffb733088c26647d2108541924d3244070",
+    "bench/verification_budget.py": "a4741436577ea29c7cb50a855fdb29a21ddde47b1849c04c565ce32c1b391833"
+  },
+  "neon": true,
+  "reserve_gib": 40,
+  "min_free_percent": 16
+}

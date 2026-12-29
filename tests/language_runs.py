@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -88,6 +89,32 @@ def sensitivity():
     assert plot(cases) is None
 
 
+def file_check():
+    with tempfile.TemporaryDirectory(prefix="convoy-checkpoint-precheck-") as d:
+        p=Path(d)/"copy"
+        p.write_bytes(b"1234")
+        stat=p.stat()
+        expected=digest(p)
+        assert study.checked_file(p,stat,expected)==stat
+        os.utime(p,ns=(stat.st_atime_ns,stat.st_mtime_ns-10**10))
+        reject(lambda:study.checked_file(p,stat,expected,after_import=True))
+        link=Path(d)/"linked"
+        os.link(p,link)
+        reject(lambda:study.checked_file(p,stat,expected))
+        stat=study.checked_file(p,stat,expected,after_import=True)
+        # Same inode, length and timestamp with changed bytes.
+        p.write_bytes(b"1235")
+        os.utime(p,ns=(stat.st_atime_ns,stat.st_mtime_ns))
+        for importing in (False,True):
+            reject(lambda:study.checked_file(p,stat,expected,after_import=importing))
+        other=Path(d)/"different"
+        other.write_bytes(b"1234")
+        reject(lambda:study.checked_file(other,stat,expected,after_import=True))
+        symlink=Path(d)/"symbolic"
+        symlink.symlink_to(other)
+        reject(lambda:study.checked_file(symlink,other.stat(),expected,after_import=True))
+
+
 def resume_check(temp,record,case,reference):
     # Model an interruption with exactly one valid completed trial.
     folder=Path(temp)/"resume"
@@ -133,9 +160,11 @@ def live(agents=2):
                     order=[0,1]
                     key=study.CONFIG[arm] if arm in study.CONFIG else study.CAL[scope,arm][0]
                     case=scope,arm,n,key,0,order
+                    before=study.checked_file(model,model.stat(),F32.sha)
                     cmd=study.command(case,model)
                     if scope=="engine":stats,samples=study.engine(cmd,arm,order,rows)
                     else:stats,samples=study.http(cmd,arm,order,rows,model,F32.sha,Path(d)/"registry",n,Counters())
+                    study.checked_file(model,before,F32.sha,after_import=arm=="ollama")
                     record=dict(scope=scope,arm=arm,agents=n,tuning=key,repeat=0,order=order,
                                 cmd=study.command(case),samples=samples,stats=stats,matches=2,idle=dict(duration_ns=1,device_ops=None))
                     checked=study.validate(record,case,reference)
@@ -169,4 +198,5 @@ if __name__=="__main__":
     a=p.parse_args()
     plan()
     sensitivity()
+    file_check()
     if a.live:live()

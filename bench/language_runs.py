@@ -263,6 +263,20 @@ def read(folder,tuning,ref,chosen=None,complete=True):
     return dest,grid,rows
 
 
+def checked_file(path,expected,content_hash,*,after_import=False):
+    """Only the private Ollama registry may refresh a linked blob's timestamp."""
+    current=path.lstat()
+    need(not path.is_symlink() and os.path.samestat(expected,current) and
+         current.st_size==expected.st_size and
+         (current.st_mtime_ns==expected.st_mtime_ns or (after_import and current.st_nlink>=2)),
+         "changed checkpoint identity, length or timestamp")
+    need(digest(path)==content_hash,"changed checkpoint bytes")
+    end=path.lstat()
+    need(os.path.samestat(current,end) and current.st_size==end.st_size and
+         current.st_mtime_ns==end.st_mtime_ns,"checkpoint changed during verification")
+    return end
+
+
 def execute(options,store,meta,tuning,windows,ref,chosen=None):
     path,grid,rows=read(options.folder,tuning,ref,chosen,complete=False)
     if len(rows)==len(grid):
@@ -274,14 +288,15 @@ def execute(options,store,meta,tuning,windows,ref,chosen=None):
     with append_part(path) as out:
         for number,case in enumerate(grid[len(rows):],len(rows)+1):
             guard(options.folder,options.reserve_gib,options.min_free_percent)
-            current=model.stat()
-            need(os.path.samestat(expected,current) and expected.st_mtime_ns==current.st_mtime_ns and
-                 expected.st_size==current.st_size,"checkpoint changed")
+            expected=checked_file(model,expected,meta["model"])
             scope,arm,n,key,rep,order=case
             cmd=command(case,model)
             background=counters.environment()
             if scope=="engine":stats,samples=engine(cmd,arm,order,windows)
             else:stats,samples=http(cmd,arm,order,windows,model,meta["model"],store,n,counters)
+            # Outside the timer. v0.40.22 refreshes a blob with os.Chtimes
+            # on import. Never accept a replacement or any byte change.
+            expected=checked_file(model,expected,meta["model"],after_import=arm=="ollama")
             count=sum(v[1]==sha(decode(ref[v[0]]["token_ids"]).encode()) for v in samples)
             row=dict(scope=scope,arm=arm,agents=n,tuning=key,repeat=rep,order=order,cmd=command(case),
                      matches=count,stats=stats,idle=background,samples=samples)

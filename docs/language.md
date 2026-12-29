@@ -22,6 +22,14 @@ Compare serial offloading with one lane, interleaving, single-key sharing and fo
 
 In timed measurements use all 16 concurrency levels and every evaluation input exactly once per cell. Each of four blocks contains 16 different continuations and the agent count limits simultaneous requests. Interleave, single-key and grouped execution use the original GGML projection path. This isolates scheduling and keeps the optional kernel separate. Reset the process each trial. Match the [Swatch design](swatch-comparison.md) for the upstream calibration grid, rates, p95, memory and physical drive observations. Use the first eight reserved calibration prompts and no evaluation samples for selection. Use raw `/api/generate` for both Convoy and Ollama, native `/completion` for llama.cpp and identical raw inputs for direct engines. If an implementation differs from greedy, count only exact matches as successful tasks per hour. Keep observations for all completed tasks. No model, corpus or private input file belongs in the published results.
 
+## Observed quality and routing
+
+The [quality and router report](../results/language/QUALITY.md) shows 53.37% next-character accuracy and 2.3155 bits per byte. The previous-three-token model scored 47.61% and 2.7691 bits. When generating from its own predictions, the MoE reproduced zero full held-out suffixes. It yielded 58 distinct continuations. Every one of the eight audited execution paths matched all 2,048 independent token choices and 36,608 ordered ranks.
+
+At 16 lanes, [grouped reads](../results/language/grouped.json) served 2,480 fresh loads to multiple decoders. Of these, 2,464 served a pair with differing generated prefixes, 2,162 served a diverged pair at different steps and 1,315 served a diverged pair that chose that expert at different ranks. These categories overlap. The [stream cancellation experiment](compatibility.md#active-requests-and-disconnections) tests lane reuse during open-ended generation.
+
+The [verification replay](../results/language/VERIFICATION.md) measured 3,599 rollbacks with no prefix or retained-route discrepancy. The [per-request work limit and ideal schedules](../results/language/BUDGET.md) show how much of the resulting expert traffic could be avoided under the stated assumptions. [Build and study fingerprints](../results/language/study.json) describe the original audit.
+
 ## Reproduce
 
 Use the [CPU build and Python dependencies](benchmark.md) for training Cues. The Cues weights are unnecessary. Build the independent commands and the isolated Ollama comparison binary first. Run these commands from the checkout root.
@@ -41,6 +49,12 @@ Add `--neon` on compatible ARM CPUs to include the four additional audited polic
 The default driver trains on one CPU thread, writes the checkpoint to a private temporary directory and removes it when the driver exits normally. For repeated development work, `python3 -B tools/train_shakespeare.py build/text-training` creates a new private directory. Pass `--model build/text-training/shakespeare.gguf` to the driver to use that checkpoint with its adjacent training receipt. The driver never deletes a supplied file. The Ollama adapter gets an isolated registry and a disposable copy, leaving the supplied model untouched.
 
 Results go to `build/runs/language` by default. Rerunning the command verifies the original program digests, corpus, model, settings and the complete recorded prefix of timing trials. A fresh training run must regenerate the same model and training receipt to continue. CPU and library differences can change the bytes. A truncated last trial or a changed input stops the run. Keep the old record and choose another output directory. The driver takes an exclusive lock during training and collection. It does not resume a partially trained optimizer.
+
+### Interrupted calibration
+
+The [four original calibration rows](../results/language/interrupted/tuning.jsonl) use the [original manifest](../results/language/interrupted/manifest.json). The first four calibration trials completed before the timestamp guard stopped at the next trial. The pinned [Ollama manifest code](https://github.com/ollama/ollama/blob/v0.40.22/manifest/layer.go#L158-L164) refreshes the modification time of a registered blob. The isolated registry holds a hard link to a private copy. A separate replay of initial registration, another backend and registry reuse confirmed the timestamp change on import. The bytes, inode and size stayed identical. The original checkpoint retained a single link and its original metadata.
+
+The corrected [measurement driver](../bench/language_runs.py) recomputes the checkpoint SHA-256 before and after **every** timed trial, outside the timer. It accepts a timestamp change only after an Ollama call on a linked private file. It rejects replaced files, symlinks and any change to size or content. Revalidation tests include a same-size byte change with the old timestamp restored. The first four trials are excluded from selection. The new calibration starts at the first trial with a separate output directory and a new source manifest. The independent routes and branch measurements use the original frozen audit.
 
 ## How to read a trial
 

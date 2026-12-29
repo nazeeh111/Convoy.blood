@@ -1,0 +1,16 @@
+agents,metric,greedy,relaxed,exact,best_fixed,observed,cost_lower_bound,remaining_gap
+1,loads,11904,11868,11868,covered,11868,11868,0
+1,ranges,10363,10298,10327,covered,10327,10327,0
+1,waves,1984,1978,1978,covered,1978,1978,0
+2,loads,9857,9140,9503,covered,9585,9503,82
+2,ranges,6802,6313,6649,covered,6671,6649,22
+2,waves,992,976,984,covered,986,984,2
+4,loads,7154,5010,6268,covered,6601,6268,333
+4,ranges,3697,2682,3373,spend,3552,3373,179
+4,waves,496,441,463,spend,487,463,24
+8,loads,4461,2720,,covered,3928,2720,1208
+8,ranges,1773,1210,,covered,1696,1210,486
+8,waves,248,221,,covered,239,221,18
+16,loads,2517,1586,,covered,2217,1586,631
+16,ranges,822,622,,save,801,622,179
+16,waves,124,114,,covered,119,114,5

@@ -58,6 +58,10 @@ The [recorded check](../results/prefill/conversations.json) matches 6,136 ordere
 
 The [live overload test](../tests/churn.py) starts 16 distinct long prompts before checking a seventeenth request. It closes half the connections, starts eight replacements, then closes the other original connections. The remaining slots accept another eight prompts. A second round rotates all 16 short prompts and swaps endpoints on every reused connection. The [recorded HTTP runs](../results/sharing/churn.json) show 16 active requests both before overload and during the first refill. Each policy recorded 16 cancellations, one 503 for the overload, 32 exact answers and no failures. All cancellations in this test occur during prefill. An abrupt disconnect after a final response is queued may not be observable by the scheduler.
 
+The [decode cancellation test](../tests/decode_churn.py) uses the [longer language workload](language.md). Sixteen clients start raw generation. Eight leave after receiving the first eight bytes of their continuations. In both [recorded configurations](../results/language/disconnects.json), eight requests remained active and eight replacements brought concurrency back to 16. Two more rounds sent fresh prompts over the surviving connections. Single-key sharing and grouped reads with tensor planes, sweep and NEON each completed 48 correct 32-token answers with eight cancellations. The test validates the partial replies by digest as well. The completion token counter excludes all cancelled replies.
+
+After the language audit and with its matching training file, run `python3 -B -E -S tests/decode_churn.py build/runs/language --model build/text-training/shakespeare.gguf --neon`. Use `python3 -B -E -S tests/decode_churn.py results/language` to verify the published record without weights.
+
 Use `GET /metrics` to inspect the following counts without exposing prompt or token content.
 
 | Fields | Meaning |

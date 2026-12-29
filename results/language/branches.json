@@ -1,0 +1,18 @@
+{
+  "model": "0345eb478bc94ddf6848799b1d8b26682a12f676cad2e50a6b37ff3d0efdc9a4",
+  "reference": "7144baa7756c8334d011498655b6b2ed0f0ade4544e85c3518721113be689d19",
+  "binary": "d24d4e7a9d25a8b0a3bd9944cb6e822c1da81d134fb367029b1c9bbcc012f1a0",
+  "routes": "4d97cc002ba80c66dd1a272b72569413a6349a0f1ca681c9c1212219208c1361",
+  "checks": {
+    "decisions": 1984,
+    "offers": 1255,
+    "proposed": 3599,
+    "passes": 5583,
+    "rollbacks": 3599,
+    "checked_rank_positions": 76026,
+    "retained_ranks": 53748,
+    "prefix_mismatches": 0,
+    "retained_mismatches": 0,
+    "canonical_mismatches": 0
+  }
+}

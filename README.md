@@ -30,6 +30,12 @@ The [matched kernel comparison](docs/runtime-comparison.md) kept all 30,720 resp
 
 [Engine](results/runtime/engine.csv) · [Streaming HTTP](results/runtime/server.csv) · [Every loss and gain](results/runtime/effects.svg) · [Sharing during timing](results/runtime/CONSUMERS.md)
 
+### Open-ended continuation after divergence
+
+A [379,520-parameter MoE trained on Shakespeare](docs/language.md) predicted 53.37% of held-out characters correctly. It reproduced zero complete 32-byte passages when generating from its own decisions. All eight [audited modes](results/language/QUALITY.md) followed the independent decoder on every token and expert rank. In the grouped run **2,464 of 2,480 shared decoder loads** served an already-diverged pair. One load served 11 requests at nine different generation positions.
+
+[Real speculative branches](results/language/VERIFICATION.md) explain one decision to keep a proposed optimization out of the server. At 16 agents, allowing guesses to use any already selected expert saved 11.9% of cold logical loads, but only 1.8% of read ranges, for 49.0% more rank work. A [hard work limit per request](results/language/BUDGET.md) reduced the extra computation to 8.2% with 7.4% fewer loads and 2.6% fewer ranges. These are CPU replay counts.
+
 ## Consecutive expert reads
 
 Convoy can finish pending work on a cache entry before eviction and read consecutive selected experts together. Use `--read-span 4` with at least four slots. It reads from the original GGUF and never fills gaps with unselected experts. One expert is still the default.

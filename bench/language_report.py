@@ -46,7 +46,7 @@ def quality(folder):
         "A merged zz token can spell two bytes.","",
         f"The model produced {score['distinct_generations']} different continuations. "
         f"It matched the entire 32-byte suffix {score['exact']} times. "
-        f"The median matching prefix was {median(score['common_prefix_bytes']):g} bytes. "
+        f"The median matching prefix length in bytes was {median(score['common_prefix_bytes']):g}. "
         "Timing measures reproduction of the model's greedy continuation, regardless of agreement with the text.","",
         "| Byte positions | Matched | Accuracy |","| --- | ---: | ---: |"])
     for start,end in ((0,1),(1,4),(4,8),(8,16),(16,32)):
@@ -55,8 +55,9 @@ def quality(folder):
         label=str(end) if start+1==end else f"{start+1}–{end}"
         lines.append(f"| {label} | {correct} / {total} | {correct/total:.2%} |")
     lines.extend(["","## Same tokens and selected experts","",
-        "One execution of all prompts requires 36,608 ordered ranks, including 11,904 decoder ranks "
-        "and 2,048 emitted IDs. Each private prefill has two chunks. Only the second needs a last-layer "
+        "One pass over all 64 prompts emitted 2,048 token IDs and required 36,608 ordered "
+        "expert selections, including 11,904 during decoding. Each private prefill has two chunks. "
+        "Only the second needs a last-layer "
         "prediction. Every shared load below was a fresh load serving multiple decoders. A diverged pair "
         "must disagree within their commonly generated length. A load may have other consumers as well.","",
         "| Policy | Lanes | Mismatched replies or routes | Loads | Shared | Diverged | Different ranks | Different steps |",

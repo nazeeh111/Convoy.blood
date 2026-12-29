@@ -178,7 +178,8 @@ def witnesses(truth,stats,events,n):
     for q in samples[::3]:q["text_sha256"]="00"*32
     weak=estimate(row,answers)
     assert weak["uncertain_replies"]>=len(samples[::3])
-    assert all(weak[k]<=proof[k] for k in ("diverged_loads_min","diverged_uses_min","diverged_pairs_min"))
+    assert weak["diverged_uses_min"]<=uses and weak["diverged_pairs_min"]<=pairs
+    assert weak["diverged_loads_min"]<=loads
 
 
 def audited(folder,ref,neon):
