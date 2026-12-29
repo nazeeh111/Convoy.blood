@@ -47,11 +47,11 @@ def signed(x):
     return f"{x:+.1%}".replace("-","−")
 
 
-def draw(points,title,subtitle):
+def draw(points,title,subtitle,*,sample="128 Swatch histories",footer=None):
     step,lo,hi=scale(points)
     out=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 808" role="img" aria-labelledby="title desc">',
          f'<title id="title">{html.escape(title)}</title>',
-         '<desc id="desc">Each dot is the pooled rate change for 128 Swatch histories. Each horizontal '
+         f'<desc id="desc">Each dot is the pooled rate change for {html.escape(sample)}. Each horizontal '
          'line spans the four changes obtained by dropping one matched block at a time. Positive values '
          'favor the first policy. Lower completion latency is better.</desc>',
          '<rect width="1120" height="808" rx="16" fill="#faf9f6"/>',
@@ -109,7 +109,7 @@ def draw(points,title,subtitle):
         text(L+160,699,signed(median(latency)),23,650)
         text(L+343,699,f"{sum(wins)} / 36",23,650)
     line(32,724,1088,724,GRID)
-    text(32,752,"Each dot compares 128 histories at the same concurrency. Each block contains 32 different histories.",16)
+    text(32,752,footer or "Each dot compares 128 histories at the same concurrency. Each block contains 32 different histories.",16)
     text(32,778,"Summaries cover the nine shaded counts. A positive p95 change means higher latency. Ranges show block sensitivity.",15,460,MUTED)
     return "\n".join(out+["</g>","</svg>",""])
 

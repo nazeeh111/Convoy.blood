@@ -155,6 +155,16 @@ def pairs(cells,folder):
                              for u,v in zip(x["trials_raw"],y["trials_raw"],strict=True))
                     compare(block["faster_blocks"],wins)
                     if n>=8:faster+=wins
+                    changes=[]
+                    for omit in range(4):
+                        pair=[]
+                        for policy in (x,y):
+                            subset=[r for r in policy["trials_raw"] if r["repeat"]!=omit]
+                            pair.append(sum(r["matches"] for r in subset)*3.6e12/
+                                        sum(r["stats"]["elapsed_ns"] for r in subset))
+                        if pair[1]:changes.append(pair[0]/pair[1]-1)
+                    compare(block["omit_min"],min(changes) if len(changes)==4 else None)
+                    compare(block["omit_max"],max(changes) if len(changes)==4 else None)
                     for name,(col,m) in fields.items():
                         change=(x[m]-y[m])/y[m] if y[m] and x[m] is not None else None
                         if name=="rate" and change is not None and change>0:won+=1

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from statistics import median
 
+from effect_plot import draw
 from fixtures import digest
 from language_audit import FLAGS
 from language_consumers import outputs as consumers
@@ -137,6 +138,33 @@ def speculation(folder):
     return {"VERIFICATION.md":"\n".join(lines)}
 
 
+def omit_ranges(blocks):
+    """Use the same held-out block on both sides. Preserve zero denominators."""
+    changes=[]
+    for skip in range(4):
+        rates=[]
+        for arm in (0,1):
+            keep=[b[arm] for i,b in enumerate(blocks) if i!=skip]
+            rates.append(sum(r["matches"] for r in keep)/sum(r["stats"]["elapsed_ns"] for r in keep))
+        if not rates[1]:return None,None
+        changes.append(rates[0]/rates[1]-1)
+    return min(changes),max(changes)
+
+
+def plot(comparisons):
+    points={}
+    for r in comparisons:
+        if (r["candidate"],r["control"])!=("grouped","interleaved"):continue
+        values=tuple(r[k] for k in ("success_change","omit_min","omit_max","p95_change","faster_blocks"))
+        if None in values:return None
+        points[r["scope"],r["agents"]]=values
+    need(len(points)==32,"incomplete grouped comparison")
+    return draw(points,"Do grouped reads help on longer continuations?",
+                "Tiny Shakespeare    /    exact greedy replies per hour relative to interleaving    /    higher is better",
+                sample="64 held-out passages",
+                footer="Each dot covers 64 prompts. Each omitted block removes the same 16 passages from both policies.")
+
+
 def timing(folder):
     ref=json.loads((folder.parent/"reference.json").read_text())
     meta=json.loads((folder/"manifest.json").read_text())
@@ -181,7 +209,9 @@ def timing(folder):
                 for u,v in blocks:
                     need(u["order"]==v["order"],"unpaired inputs")
                     wins+=int(u["matches"]*v["stats"]["elapsed_ns"]>v["matches"]*u["stats"]["elapsed_ns"])
+                low,high=omit_ranges(blocks)
                 entries.append(dict(scope=scope,candidate=a,control=b,agents=n,faster_blocks=wins,
+                                    omit_min=low,omit_max=high,
                                     success_change=change("successful_per_hour"),p95_change=change("p95_ms"),
                                     load_change=change("fetches"),batch_change=change("read_batches")))
             comparisons.extend(entries)
@@ -228,6 +258,16 @@ def timing(folder):
                   "Logical expert loads and process disk bytes measure separate effects."])
     files={"comparisons.csv":csv_table(comparisons),"summary.csv":csv_table(summaries)}
     files.update(consumers(raw,ref))
+    diagram=plot(comparisons)
+    if diagram is not None:
+        files["effects.svg"]=diagram
+        lines.extend(["","![Exact rate change for grouping relative to interleaving](effects.svg)","",
+                      "Each line spans the four changes after dropping the same block on both sides. "
+                      "A block contains different prompts, so the ranges reflect sensitivity to input mix "
+                      "as well as timing variation. They are not confidence intervals."])
+    else:
+        lines.extend(["","A grouped comparison had no successful interleaved control after pooling "
+                      "or omitting a block. The rate change diagram is unavailable."])
     for scope,arms in ARMS.items():
         values=[cells[scope,a,n] for n in range(1,17) for a in arms]
         files[scope+".csv"]=csv_table(values)

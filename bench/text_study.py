@@ -70,6 +70,7 @@ def stages(o,source,model,limits,receipt):
     run(["bench/language_runs.py",model,folder/"reference.json",timed,*common,*limits])
     run(["bench/language_report.py",timed,"timing"])
     run(["tests/language_results.py",timed])
+    run(["tests/effect_plot.py","results/runtime",timed])
     need(digest(model)==info["model"],"model changed during study")
 
 

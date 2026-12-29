@@ -70,6 +70,24 @@ def plan():
     print(len(tuning),"calibration and",count,"timed settings,",len(samples),"planned continuations")
 
 
+def sensitivity():
+    from language_report import omit_ranges,plot
+    def trial(success,elapsed):
+        return dict(matches=success,stats=dict(elapsed_ns=elapsed))
+    blocks=[(trial(2+i,4),trial(2,4)) for i in range(4)]
+    assert omit_ranges(blocks)==(.5,1.)
+    assert omit_ranges([(trial(0,3),trial(1,3))]*4)==(-1.,-1.)
+    zero=[(trial(1,3),trial(0,3))]*3+[(trial(1,3),trial(1,3))]
+    assert omit_ranges(zero)==(None,None)
+    cases=[dict(scope=s,agents=n,candidate="grouped",control="interleaved",
+                success_change=.5,omit_min=.25,omit_max=.75,p95_change=-.1,faster_blocks=3)
+           for n in range(1,17) for s in ("engine","server")]
+    picture=plot(cases)
+    assert picture.count("data-scope=")==32 and "64 held-out passages" in picture and "Swatch" not in picture
+    cases[0]["omit_min"]=None
+    assert plot(cases) is None
+
+
 def resume_check(temp,record,case,reference):
     # Model an interruption with exactly one valid completed trial.
     folder=Path(temp)/"resume"
@@ -150,4 +168,5 @@ if __name__=="__main__":
     p.add_argument("--live",action="store_true")
     a=p.parse_args()
     plan()
+    sensitivity()
     if a.live:live()
