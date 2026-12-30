@@ -84,6 +84,8 @@ priv fn transfer_span(mut store: Loader, slots: Vec<u64>, first: u64) -> bool ne
             read += n.to_u64()
             store.bytes += n.to_u64()
         }
+        if store.timed && dst == 0 { store.first_ended = Host.now() }
+        else if store.timed && dst == store.layers[layer][0].size { store.second_ended = Host.now() }
         dst += s.size
     }
     true

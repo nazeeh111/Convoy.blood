@@ -49,19 +49,22 @@ The receipt leaves out prompts, generated text, token IDs, route sequences and l
 
 ## What ran on the release build
 
-The [small-model audit](../results/graphs/live-feedback.json) covers every lane count from one to 16. Each of two checkpoints received the same 16 prompts per lane count, eight as chat and eight as generation. Independent stock llama.cpp supplied the reference once per model. Across 32 engine runs, Convoy matched **94,816 ordered rank destinations and 2,576 accepted IDs**. All **512 HTTP replies** matched their corresponding audited output and counts.
+The [first audit](../results/graphs/live-feedback.json) and [filtered build](../results/graphs/filtered-feedback.json) share the same model digests, native library, prompts, stock executable and ordered reference rows. Each covers every lane count from one to 16. Each of two checkpoints received the same 16 prompts per lane count, eight as chat and eight as generation. Independent stock llama.cpp supplied the reference once per model. Across 32 engine runs per revision, Convoy matched **94,816 ordered rank destinations and 2,576 accepted IDs**. All **512 HTTP replies** per revision matched their corresponding audited output and counts.
 
-| Checkpoint | Shared decoder loads | Already diverged | Different decode steps | Different ranks | Extra decoder consumers |
+| Revision and checkpoint | Shared decoder loads | Already diverged | Different decode steps | Different ranks | Extra decoder consumers |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Cues | 460 | 451 | 236 | 204 | 626 |
-| Shakespeare | 1,910 | 1,410 | 908 | 594 | 3,903 |
+| First · Cues | 460 | 451 | 236 | 204 | 626 |
+| First · Shakespeare | 1,910 | 1,410 | 908 | 594 | 3,903 |
+| Filtered · Cues | 450 | 424 | 199 | 192 | 628 |
+| Filtered · Shakespeare | 1,910 | 1,351 | 887 | 581 | 3,966 |
 
-The middle columns can overlap. They require a pair with different tokens at a common generated position. A one-lane check cannot claim any shared decoder load. Every run stayed within the configured service gap. The largest observed engine group had 14 decoding consumers.
+The middle columns can overlap. They require a pair with different tokens at a common generated position. A one-lane check cannot claim any shared decoder load. Every run stayed within the configured service gap. The largest observed engine groups had 14 and 11 decoding consumers respectively. Across the 32 HTTP probes the first controller called the grace wait 16 times and grouped 543 reads. The filtered controller waited 4 times and grouped 172 reads. The timing grid below tests the trade-off with fresh controls.
 
 These checks exercise correctness and the existence of cross-request sharing. They reuse small public prompts and two locally trained 1.5 MB checkpoints. They provide no evidence of a throughput win on a large pretrained model. The harness alternates layouts and owner rules and exercises both synchronous and pipelined computation. It keeps per-read destinations for offline inspection while the ordinary diagnostic emits aggregates only.
 
 ```sh
 python3 -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
+python3 -B -E -S tests/live_feedback.py --check results/graphs/filtered-feedback.json
 # With the pinned Cues and Shakespeare checkpoints and make baseline
 python3 -B -E -S tests/live_feedback.py --language /path/to/shakespeare.gguf \
   --out build/new-feedback.json
@@ -80,9 +83,11 @@ The same option works in `engine` mode. It requires `--mode convoy`. The normal 
 
 The [Blood controller](../src/adaptive.blood) starts at width one with no intentional wait. A transfer may overlap the previous worker's multiply. The worker records its finish time. After joining, Blood subtracts the intersection of that multiply with the read interval. A cache hit contributes zero exposed read time. The denominator covers an owner turn, including dispatch and the required joins. Idle time, admission and deliberate waiting are excluded. These elapsed times can include OS scheduling delays. They cannot identify physical media by themselves.
 
-* Every four owner turns, consider the exposed share of service time. A turn has a 32 μs minimum denominator. Very long turns are repeatedly halved along with their exposed duration until the denominator is at most 4 ms. Unclipped totals remain available.
+* Time the three matrix transfers separately. The filtered controller limits the vote to the smaller of exposed time and three times the median matrix time. One interruption on a single matrix has little effect on the vote. A real bottleneck concentrated on one matrix can be missed too. See the [controlled failure case](controller-replay.md#changes-at-equal-progress).
+* Every four owner turns, consider the filtered share of service time. Use at least 32 μs per fetched key as the denominator, with a one-key minimum. Very long turns are repeatedly halved along with their exposed duration until the denominator is at most 4 ms. Unclipped totals remain available.
 * Double the width, up to its ceiling, only if at least three turns and the window as a whole spent at least half their measured time waiting for reads. Halve it, rounding up, when three turns or the whole window spent at most one quarter. Between those bands keep the width and disable intentional waiting. One slow outlier among three fast turns cannot widen the window.
-* Only the high-stall band offers grace. Bound it by the configured window, one eighth of the latest exposed read and one eighth of the clipped mean exposed time. A hit or a read below 16 μs cancels grace immediately. Require a running peer, a fresh row and no ready hit or useful group. Subtract the age of every parked row and time spent scanning. Round the remaining time down to whole microseconds. A wakeup never resets a row's original arrival time.
+* Only the high-stall band offers grace. Bound it by the configured window, one eighth of the latest filtered time per key and one eighth of the clipped mean filtered time per turn. A hit or a filtered read below 16 μs per key cancels grace immediately. Require a running peer, a fresh row and no ready hit or useful group. Subtract the age of every parked row and time spent scanning. Round the remaining time down to whole microseconds. A wakeup never resets a row's original arrival time.
+* If a wait takes more than twice the requested time plus 1 μs, suspend intentional waits for 128 owner turns. A late wake can include time descheduled by the OS. Grouping already present work remains possible.
 * Each group contains already selected, absent, contiguous expert IDs in one layer. Never fill a hole by reading an unselected expert. A shared hit or adjacent demand needs no waiting. When the previous multiply owns a different slot, a group can be read while that multiply runs. Join first if any destination is pinned or a parked victim must be served.
 
 The [owner rule](../src/schedule.blood) is unchanged. The [service model](service-model.md) checks cancellation, late arrivals and bounded grace, including a separate enumeration of all reachable three-lane states. With N lanes, cyclic service leaves at most N owner turns between opportunities for any continuously parked lane. With `--sweep-turns D`, the limit is N + D. Once urgent, at most N − 1 other owners can precede that lane because serving one renews its age. Group members never generate recursive owner turns. These bounds count scheduling decisions. A blocked system call or late OS wakeup can still increase wall time.
@@ -96,21 +101,41 @@ The controller reads no prompts, predicted experts, phase labels, OS memory leve
 | `adaptive_reads`, `adaptive_span`, `adaptive_peak_span` | Enabled state, current limit and highest limit reached. `widest_read` is the actual widest transfer. |
 | `adaptive_slow_windows`, `adaptive_fast_windows`, `adaptive_increases`, `adaptive_decreases` | Windows classified and actual changes. Counts can differ at the ceiling and floor. |
 | `adaptive_stall_ns`, `overlapped_read_ns`, `read_ns` | Exposed plus covered read time equals total read time in a successful adaptive run. |
-| `adaptive_active_ns`, `adaptive_stall_permille` | Cumulative dispatch duration and last clipped window's exposed fraction in thousandths. |
+| `adaptive_active_ns`, `adaptive_stall_permille` | Cumulative dispatch duration and last filtered, clipped fraction in thousandths. |
+| `adaptive_filtered_ns` | Exposed time removed from voting. The full value remains in `adaptive_stall_ns`. |
+| `adaptive_late_wakes`, `adaptive_wait_cooldown` | Late wake count and remaining turns with intentional waits suspended. |
 | `adaptive_grace_ns`, `adaptive_wait_calls`, `adaptive_wait_ns` | Current upper bound, calls made and measured wall time inside those waits. |
 | `adaptive_grouped_reads`, `adaptive_overlapped_groups`, `merged_fetches` | Wide transfers, those with measured overlap and the number of extra keys they carried. |
 | `max_turn_gap`, `turn_gap_limit`, `max_first_dispatch_ns` | Observed service gap, permitted turn gap and observed maximum first-service delay. |
 
-## Eight-lane result on a small language model
+## Mixed workload on a small language model
 
-[All 72 trials](../results/adaptive/first/mixed-8.json) used the [Shakespeare checkpoint](language.md), four planar slots and synchronous compute on the 32 GiB M4. The model fits in memory. The 15 GiB free-storage guard paused after trial 30. The harness checked the prefix before resuming. All 2,304 timed replies matched. On the HTTP side, every one of 36 trials had at least twice as many process read bytes in the first two waves as in the final two.
+Both revisions ran eight and 16 lanes with four matched blocks at each setting. The [first](../results/adaptive/first/REPORT.md) and [filtered](../results/adaptive/filtered/REPORT.md) reports contain 6,912 replies each. All 13,824 matched. Each comparison is against the best fixed result **within that build and lane count**, selected independently per measure. Machine load varied between runs. Comparing raw speeds across the two builds would confound the revision with the time of measurement.
 
-| Scope | Adaptive tasks/h | Best fixed tasks/h | p95 change | Slowest change |
-| --- | ---: | ---: | ---: | ---: |
-| HTTP | 20,969 | 26,571 | 35.8% longer | 54.2% longer |
-| Engine | 53,094 | 48,841 | 5.2% shorter | 11.6% longer |
+| Revision | Lanes | Scope | Adaptive tasks/h | Best fixed tasks/h | Rate change | p95 improvement | Slowest improvement |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| First | 8 | HTTP | 20,969 | 26,571 | −21.1% | −35.8% | −54.2% |
+| First | 16 | HTTP | 31,622 | 36,034 | −12.2% | −8.3% | −18.8% |
+| Filtered | 8 | HTTP | 28,489 | 29,845 | −4.5% | −36.4% | −22.9% |
+| Filtered | 16 | HTTP | 42,989 | 43,321 | −0.8% | +12.3% | +7.0% |
+| First | 8 | Engine | 53,094 | 48,841 | +8.7% | +5.2% | −11.6% |
+| First | 16 | Engine | 79,739 | 86,772 | −8.1% | −24.4% | −20.1% |
+| Filtered | 8 | Engine | 53,918 | 78,690 | −31.5% | −31.3% | −25.6% |
+| Filtered | 16 | Engine | 106,696 | 120,433 | −11.4% | −1.7% | −6.0% |
 
-Each latency comparison uses the strongest tested fixed value for that statistic. Removing one block could reverse the engine rate improvement. HTTP throughput lost under every omission. The [phase table](../results/adaptive/first/REPORT.md) shows a failure that rate alone would miss. Width moved both ways in all four adaptive HTTP trials, but no trial passed the complete warm-transition check. Process read bytes fell to zero in the last wave. One final wave still paid two wait calls. The observed time in those calls exceeded their requested budgets. A late wake can include OS descheduling.
+In each of the 144 HTTP trials, the first half incurred at least twice as many process read bytes as the second half. All 16 adaptive servers switched widths both ways. The [first build](../results/adaptive/first/waves.csv) passed the full transition check in **0 of 8** trials. The [filtered build](../results/adaptive/filtered/waves.csv) passed **7 of 8**. It ended at width one in every trial but waited once in one eight-lane final wave. The filtering logic cannot observe a warm change until work has arrived.
+
+The 16-lane filtered HTTP result is the most promising. Its p95 improvement stayed between 4.2% and 18.6% when dropping any one block and reselecting the best control. The same check moved throughput between −12.9% and +12.1%, and the worst completion between 7.8% slower and 16.7% faster. Of 256 individual pairs, 129 took longer than their matches with the fastest fixed setting. None of the runs qualifies to change the default.
+
+[Filtered HTTP](../results/adaptive/filtered/server.csv) · [Direct engine](../results/adaptive/filtered/engine.csv) · [Paired requests](../results/adaptive/filtered/pairs.csv) · [Each omission range](../results/adaptive/filtered/effects.csv) · [Interactive report](../results/adaptive/filtered/index.html)
+
+The first 16-lane run resumed after trials 7, 51 and 54. Its first pause used a 15 GiB disk reserve. The 1.5 MB model runs then kept 12 GiB of free space and 25% free memory between trials. Repeated startup and reference checks stay outside the clocks. Each revision uses the same frozen comparison driver, which records the original stall counters and ignores additional diagnostic fields. The extra fields in the new server are available through `/metrics`.
+
+### Eight-lane result on a small language model
+
+[The first eight-lane grid](../results/adaptive/first/mixed-8.json) used the [Shakespeare checkpoint](language.md), four planar slots and synchronous compute on the 32 GiB M4. The model fits in memory. Its 15 GiB free-storage guard paused after trial 30. The harness checked the prefix before resuming. All 2,304 timed replies matched. On the HTTP side, every one of 36 trials had at least twice as many process read bytes in the first two waves as in the final two.
+
+Removing one block could reverse the engine rate improvement. HTTP throughput lost under every omission. The [phase table](../results/adaptive/first/REPORT.md) shows a failure that rate alone would miss. Width moved both ways in all four adaptive HTTP trials, but no trial passed the complete warm-transition check. Process read bytes fell to zero in the last wave. One final wave still paid two wait calls. The observed time in those calls exceeded their requested budgets. A late wake can include OS descheduling.
 
 Use the [original source revision](https://github.com/nazeeh111/Convoy.blood/tree/18da8da7c43e3864025c5b3dbb7c9adcaef92793) and the following flags for that grid. The model and [independent reference](../results/graphs/live-feedback.json) are pinned by the receipt. The offline checker reconstructs the six-token targets from the eight-token reference and recomputes all timing summaries, omissions and matched tails.
 

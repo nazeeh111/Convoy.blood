@@ -89,6 +89,9 @@ pub struct Metrics {
     pub adaptive_decreases: u64 = 0
     pub adaptive_wait_calls: u64 = 0
     pub adaptive_wait_ns: u64 = 0
+    pub adaptive_late_wakes: u64 = 0
+    pub adaptive_wait_cooldown: u64 = 0
+    pub adaptive_filtered_ns: u64 = 0
     pub adaptive_grace_ns: u64 = 0
     pub adaptive_slow_windows: u64 = 0
     pub adaptive_fast_windows: u64 = 0
@@ -150,6 +153,9 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
         report.adaptive_decreases = b.feedback.decreases
         report.adaptive_wait_calls = b.feedback.waits
         report.adaptive_wait_ns = b.feedback.waited_ns
+        report.adaptive_late_wakes = b.feedback.late_wakes
+        report.adaptive_wait_cooldown = b.feedback.skip_waits
+        report.adaptive_filtered_ns = b.feedback.suppressed_ns
         report.adaptive_grace_ns = allowance(b.feedback, b.wait_cap_ns)
         report.adaptive_slow_windows = b.feedback.slow_windows
         report.adaptive_fast_windows = b.feedback.fast_windows

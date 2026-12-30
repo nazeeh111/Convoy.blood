@@ -17,7 +17,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 BENCH_GUARD ?= --reserve-gib 40 $(if $(filter Darwin,$(shell uname -s)),--min-free-percent 16)
 
-.PHONY: all setup example native blood check test doctor check-feedback evidence explore smoke probe listen replay baseline branches ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime compare-language control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
+.PHONY: all setup example native blood check test test-release doctor check-feedback evidence explore smoke probe listen replay baseline branches ollama clients js-clients go-clients audit bench compare compare-q4 compare-chat audit-swatch compare-swatch compare-runtime compare-language control-q4 ranges verify-ranges sweep verify-sweep graphs neon-bench neon-check
 all: blood
 
 setup:
@@ -43,14 +43,21 @@ blood: native
 doctor:
 	./convoy doctor --model "$(MODEL)"
 
+test-release:
+	"$(PYTHON)" -B -E -S tools/test_release.py --blood "$(BLOOD)"
+
 check-feedback:
 	"$(PYTHON)" -B -E -S tests/adaptive.py
 	"$(PYTHON)" -B -E -S tests/diagnostics.py
+	"$(PYTHON)" -B -E -S tests/feedback_replay.py
 	"$(PYTHON)" -B -E -S tests/controller.py
 	"$(PYTHON)" -B -E -S tests/cache_bound.py
+	"$(PYTHON)" -B -E -S tests/wave_optimum.py
+	"$(PYTHON)" -B -E -S bench/wave_oracle.py --check results/trace
 	"$(PYTHON)" -B -E -S tests/service_model.py
 	"$(PYTHON)" -B -E -S tests/mixed_results.py
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
+	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/filtered-feedback.json
 
 check:
 	cd src && "$(BLOOD)" check && "$(BLOOD)" lint
@@ -62,6 +69,8 @@ explore:
 	"$(PYTHON)" -B -E -S bench/explore.py --check --out results/explore.html
 	"$(PYTHON)" -B -E -S tests/explore.py results/explore.html
 	node tests/explore.mjs results/explore.html
+	node tests/mixed_view.mjs results/adaptive/first
+	node tests/mixed_view.mjs results/adaptive/filtered
 
 test: check example evidence
 	cd src && "$(BLOOD)" test --engine vm

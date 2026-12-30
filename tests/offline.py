@@ -30,6 +30,7 @@ def stored(folder,expected):
 def reports():
     import calibration
     import capacity_report
+    import wave_oracle
     import chart
     import explore
     import effect_plot
@@ -92,6 +93,8 @@ def reports():
     count+=stored(folder,joint_paths.outputs(folder))
     count+=stored(folder,{"continuations.svg":language_figure.chart(folder)})
     folder=RESULTS/"trace"
+    rows=wave_oracle.load(folder)
+    count+=stored(folder,{wave_oracle.RAW:wave_oracle.csv_text(rows),wave_oracle.TABLE:wave_oracle.report(rows)})
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "SHADOW.md":shadow_report.report(folder/"shadow.csv"),
                           "shadow.svg":shadow_figure.draw(folder/"shadow.csv"),
@@ -191,7 +194,7 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     timed_text=(RESULTS/"language/performance").is_dir()
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout","shadow",
-                   "controller","diagnostics","live_feedback","cache_bound","service_model","mixed_results","storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
+                   "controller","diagnostics","feedback_replay","live_feedback","cache_bound","wave_optimum","service_model","mixed_results","storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
                    "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon","effect_plot","consumer_bounds","runtime_plan","runtime_results",
                    "sampled_peak","language","language_runs","verification","branch_budget","decode_churn","language_figure",
                    "capacity_calibration","path_bounds","joint_paths","language_io","language_results"):
@@ -211,6 +214,8 @@ def main():
         if script in ("decode_churn","language_figure","joint_paths"):args+=["results/language"]
         if script=="recall":args+=["--check","results/swatch/recall.json"]
         subprocess.run(args,check=True,cwd=ROOT)
+    subprocess.run([sys.executable,"-B","-E","-S","tests/live_feedback.py","--check",
+                    "results/graphs/filtered-feedback.json"],check=True,cwd=ROOT)
     subprocess.run([sys.executable,"-B","-E","-S","tests/graph_evidence.py","results/neon/cases.json"],
                    check=True,cwd=ROOT)
     reports()

@@ -4,6 +4,8 @@ The [layer order comparison](sweep.md) predicts what a particular scheduler shou
 
 The [fixed-policy regression](../results/trace/fixed-regression.json) compares the original controller with the first adaptive build used in the [live audit](adaptive.md). Every recorded rank, transfer and dispatch matched under fixed settings. The replay resumed at cohorts 291, 330 and 364 after resource pauses. The input and per-cohort records are identical after allowing the binary digest to change. Earlier resume checkpoints sorted JSON fields on disk, so the verifier uses a canonical digest with sorted fields and excludes only the controller identity. It still compares the rendered reports byte for byte. Fresh runs sort fields in the exported file too.
 
+The [filtered controller](../results/trace/filtered-regression.json) repeated all 486 fixed runs, covering 8,855,808 ranks and 22,197,855 ordered events. Its executable digest matches the [second live audit](../results/graphs/filtered-feedback.json). Both builds reproduced the same original event digests and aggregate counts.
+
 ## Test boundary
 
 Build the ordinary `build/convoy` executable. A [test driver](../bench/blood_trace.py) copies just this executable to private scratch and checks that it has the same bytes. Its copy loads a [test implementation](../bench/trace_host.cpp) of the [Host service](../src/host.blood). The executable in the project and its native library stay in place. The driver removes its scratch directory on exit.
@@ -59,3 +61,32 @@ python3 -B -E -S bench/blood_trace.py --check build/runs/controller --compare re
 A guarded pause leaves a private checkpoint beside the output directory. Rerun the same command to validate and resume the prefix. It pins the executable, trace sources and test implementation. A changed configuration, corrupted record or incomplete line stops the run. A complete output directory is never overwritten.
 
 The last command validates the result, compares overlapping cells with the earlier [sweep table](../results/trace/sweep.csv) and reproduces the report without loading trace data or a native library.
+
+## Changes at equal progress
+
+A clock that changes every 16 read calls can reward a policy for issuing extra calls. The [feedback replay](../bench/feedback_replay.py) instead divides a fixed number of original rank destinations into five bands. Price changes depend on how much private work is complete. A shared dispatch can serve several destinations at once. Use the price in effect at the start of each transfer for all three matrices. The scheduler receives the current routes and the elapsed times. It cannot query the band.
+
+The [243 runs](../results/trace/FEEDBACK.md) cross three route sets, three lane counts, three transfer models and nine policies. Each route set uses the first complete group at one, four and its maximum concurrency, 16 for OLMoE and Shakespeare, 12 for Granite. Input fingerprints must match the earlier controller traces or the [recorded language continuations](../results/language/reference.json). Every arm has eight slots, cyclic ownership and synchronous dispatch. Fixed controls use widths one through four at zero and 100 μs of grace. The filtered controller has a ceiling of four and 100 μs.
+
+The first, third and final bands charge 0.4 μs plus 0.4 μs per key. The two intervening bands use the following prices. These constants define sensitivity tests, with equal single-key prices in the expensive bands. They are independent of the laptop's observed hardware timing.
+
+| Name | Per transfer | Per expert | Where time elapses |
+| --- | ---: | ---: | --- |
+| startup | 300 μs | 8 μs | Split over three matrices |
+| payload | 8 μs | 300 μs | Split over three matrices |
+| one-stripe | 300 μs | 8 μs | Entirely on the last matrix, in every band |
+
+Each rank costs 5 μs. The arrival offsets use the lane number, layer count and the cost of a first inexpensive row. Each subsequent row takes a deterministic fraction of 300 μs with occasional longer gaps, as in the staggered [sweep](sweep.md). A host wait can wake early for a graph. In this replay a lane's completion time starts at its assigned initial arrival. The whole cohort clock starts at zero.
+
+The C++ host checks the source addresses of every occupied slot. It requires every key to be pending before its first source byte and verifies the expert and rank of every destination. A separate Python reader uses the six-byte events to reconstruct arrivals, waits, row releases, clock time and completion of each destination. The [test](../tests/feedback_replay.py) also checks a hand-built five-band timeline and rejects corruptions. Individual event streams stay local. The [receipt](../results/trace/feedback.json) keeps their digests, counters for every band and the resulting completion times.
+
+The filtered controller finished sooner than the fastest fixed setting and matched or beat the best fixed maximum in **1 of 27** cases. In all 18 cases with distributed delays, the width increased and returned to one. When all time accrued to one matrix, the median filter suppressed the entire signal. At 12 Granite lanes this cost 47.8% of the modeled rate against width four with 100 μs of grace. A controller can follow both transitions and still lose to a well-chosen fixed value. These clocks are synthetic. The corresponding [hardware trials](adaptive.md#mixed-workload-on-a-small-language-model) measure actual service times.
+
+```sh
+python3 -B -E -S tests/feedback_replay.py
+python3 -B -E -S bench/feedback_replay.py --check results/trace
+# After the normal build, with both pinned local traces and NumPy
+python3 -B bench/feedback_replay.py --routes .local/traces --out build/new-changing-prices
+```
+
+The original run stopped after 80 trials at a free-space guard and resumed from the verified prefix. The replay compiles a small test library in private temporary storage. The model file and the installed library stay untouched.

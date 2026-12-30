@@ -30,6 +30,9 @@ pub struct Loader {
     pub merged: u64 = 0
     pub widest: u64 = 0
     pub read_ns: u64 = 0
+    pub timed: bool = false
+    pub first_ended: u64 = 0
+    pub second_ended: u64 = 0
     pub read_started: u64 = 0
     pub read_ended: u64 = 0
     pub hidden_ns: u64 = 0
@@ -83,6 +86,7 @@ priv fn allocate(mut store: Loader, size: u64, cfg: Config) needs { Host } fails
     if size == 0 || Host.allocate(size, store.stride, flags) != 0 {
         fail reject("cannot allocate the requested expert cache")
     }
+    store.timed = cfg.adaptive_reads
     store.slots = Vec.filled(size, Slot {})
     store.resident = Vec.filled(store.layers.len() * store.experts, 0)
 }
@@ -124,6 +128,8 @@ priv fn transfer(mut store: Loader, slot: u64, key: u64) -> bool needs { Host } 
             read += n.to_u64()
             store.bytes += n.to_u64()
         }
+        if store.timed && dst == 0 { store.first_ended = Host.now() }
+        else if store.timed && dst == store.layers[layer][0].size { store.second_ended = Host.now() }
         dst += s.size
     }
     true

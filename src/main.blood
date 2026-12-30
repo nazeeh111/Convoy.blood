@@ -211,8 +211,7 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
                 let micros = remaining_us(next.wait_ns, before - selected)
                 if micros > 0 {
                     Host.wait(epoch, micros)
-                    board.feedback.waits += 1
-                    board.feedback.waited_ns += Host.now() - before
+                    account_wait(mut board.feedback, micros * 1000, Host.now() - before)
                     continue
                 }
             }
@@ -226,8 +225,13 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
             release_rows(mut board)
             if cfg.adaptive_reads {
                 let stall = store.read_ns - store.hidden_ns - before
-                observe(mut board.feedback, Host.now() - began, stall)
-                if store.misses - loads > 1 { board.feedback.grouped += 1 }
+                let width = store.misses - loads
+                let signal = if width == 0 { 0u64 } else {
+                    corroborated(stall, store.first_ended - store.read_started,
+                                 store.second_ended - store.first_ended, store.read_ended - store.second_ended)
+                }
+                observe_read(mut board.feedback, Host.now() - began, stall, signal, std.num.max(width, 1u64))
+                if width > 1 { board.feedback.grouped += 1 }
             }
         } else {
             if eof && running == 0 { break }

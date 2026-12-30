@@ -33,6 +33,11 @@ def check():
     assert receipt["original"]==sha256(raw).hexdigest() and receipt["common"]==trace.common_digest(doc)
     assert (receipt["groups"], receipt["ranks"], receipt["records"]) == (486, 8855808, 22197855)
     assert len(bytes.fromhex(receipt["replayed"]))==32
+    filtered=json.loads((folder/"filtered-regression.json").read_text())
+    updated=json.loads((ROOT/"results/graphs/filtered-feedback.json").read_text())
+    assert filtered["controller"]==updated["binary"] not in (live["binary"],doc["controller"])
+    assert len(bytes.fromhex(filtered["replayed"]))==32
+    assert filtered==dict(receipt,controller=updated["binary"],replayed=filtered["replayed"])
     assert trace.common_digest(dict(doc,controller="different"))==receipt["common"]
     assert trace.common_digest(dict(doc,runs=doc["runs"][::-1]))!=receipt["common"]
     groups = defaultdict(list)

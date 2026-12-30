@@ -35,7 +35,7 @@ u64 word() {
 }
 
 void event(u64 kind,u64 count,u64 row,u64 a,u64 b) {
-    VERIFY(kind<=3 && count<256 && row<65536 && a<256 && b<256);
+    VERIFY(kind<=4 && count<256 && row<65536 && a<256 && b<256);
     const byte data[]={byte(kind),byte(count),byte(row),byte(row>>8),byte(a),byte(b)};
     VERIFY(std::fwrite(data,1,sizeof(data),stdout)==sizeof(data));
 }
@@ -62,12 +62,30 @@ constexpr u64 none=std::numeric_limits<u64>::max();
 u64 pin=none;
 u64 levels,experts,top,rows,startup,per_key,graph,stagger,fault;
 u64 now,first_wait,loops,issued,completed,cancelled,calls,interrupted,short_reads,planar;
-bool failed=false,variable=false;
-u64 batches=0;
+bool failed=false,variable=false,isolated_delay=false;
+u64 batches=0,rank_progress=0;
+bool by_progress=false;
 constexpr u64 period=16;
 // In BRT2 the time of each completed transfer changes, outside the
 // scheduler. No hint or clock profile is exposed through cv_info.
-u64 phase() { return std::min<u64>(4,batches/period); }
+u64 phase() {
+    // BRT4/5 use a fixed number of original rank destinations as a
+    // clock. Carry a single read's price through all three stripes.
+    if (by_progress) return std::min<u64>(4,5*rank_progress/(rows*top*lanes.size()));
+    return std::min<u64>(4,batches/period);
+}
+
+// Every cold destination must already be selected before the first byte
+// is requested. A consumer arriving during this transfer cannot justify it.
+bool selected(u64 layer,u64 key) {
+    for (const auto & lane:lanes) {
+        if (!lane.captured || lane.pos%levels!=layer) continue;
+        for (u64 rank=0;rank<top;++rank) {
+            if (!(lane.mask&(1ull<<rank)) && lane.route.at(lane.pos*top+rank)==key) return true;
+        }
+    }
+    return false;
+}
 
 u64 offset(u64 layer,u64 part) {
     return 4096+(layer*3+part)*(experts*64+127);
@@ -87,6 +105,7 @@ i64 transfer(const u64 * dest,size_t count,u64 dst,u64 start,u64 part_size,u64 d
         VERIFY(tx.first+count<=experts);
         tx.slots.assign(dest,dest+count);
         for (size_t i=0;i<count;++i) {
+            VERIFY(selected(tx.layer,tx.first+i));
             VERIFY(dest[i]<cache.size() && !cache[dest[i]].fresh);
             VERIFY(std::find(dest,dest+i,dest[i])==dest+i);
         }
@@ -119,13 +138,20 @@ i64 transfer(const u64 * dest,size_t count,u64 dst,u64 start,u64 part_size,u64 d
     tx.done+=take;
     if (tx.done==count*part_size) {
         tx.done=tx.tries=0;
+        if (variable) {
+            // BRT2 spreads a single transfer cost over the three stripes.
+            // BRT3 puts that same cost on the last one only.
+            const u64 total=by_progress
+                ? (phase()%2 ? (startup+count*per_key)*1000 : 400+400*count)
+                : (phase()%2 ? per_key*1000 : startup);
+            const u64 per=isolated_delay ? 0 : total/3;
+            now+=tx.part==2 ? total-2*per : per;
+        }
         if (++tx.part==3) {
             for (u64 id:tx.slots) cache[id].fresh=true;
             event(1,count,tx.layer,tx.first,variable?phase():0);
-            if (variable) {
-                now+=(phase()%2 ? per_key*1000 : startup);
-                ++batches;
-            } else now+=startup+count*per_key;
+            if (variable) ++batches;
+            else now+=startup+count*per_key;
             tx.part=0;
             tx.slots.clear();
         }
@@ -139,7 +165,9 @@ int cv_probe(const byte * name,size_t len) {
     VERIFY(std::string(reinterpret_cast<const char *>(name),len)=="trace");
     char magic[4];
     VERIFY(std::fread(magic,1,4,stdin)==4);
-    variable=std::memcmp(magic,"BRT2",4)==0;
+    isolated_delay=std::memcmp(magic,"BRT3",4)==0 || std::memcmp(magic,"BRT5",4)==0;
+    by_progress=std::memcmp(magic,"BRT4",4)==0 || std::memcmp(magic,"BRT5",4)==0;
+    variable=by_progress || isolated_delay || std::memcmp(magic,"BRT2",4)==0;
     VERIFY(variable || std::memcmp(magic,"BRT1",4)==0);
     const u64 n=word();
     levels=word(); experts=word(); top=word();
@@ -150,7 +178,7 @@ int cv_probe(const byte * name,size_t len) {
     VERIFY(graph>=1 && graph<=4096 && startup<=1024 && per_key<=1024 && stagger<=1 && fault<=5);
     rows=levels*steps;
     if (variable) graph*=1000;
-    const u64 solo=variable ? top*(5000+startup)+graph : top*(1+startup+per_key)+graph;
+    const u64 solo=variable ? top*(5000+(by_progress ? 800 : startup))+graph : top*(1+startup+per_key)+graph;
     lanes.resize(n);
     for (u64 i=0;i<n;++i) {
         auto & r=lanes[i];
@@ -219,6 +247,7 @@ int cv_apply(u64 id,u64 layer,u64 expert,const u64 * jobs,size_t n) {
         event(2,i,r.pos,rank,expert);
     }
     event(3,n,layer,expert,slot.fresh);
+    rank_progress+=n;
     slot.fresh=false;
     pin=id;
     now+=variable ? n*5000 : n;
@@ -253,6 +282,7 @@ void cv_resume(u64 i) {
     r.mask=0;
     r.captured=false;
     ++r.pos;
+    if (by_progress) event(4,i,r.pos,0,0);
     r.sample=(r.pos%levels==0);
     if (r.pos==rows) {
         r.finish=now-r.start;
@@ -341,8 +371,12 @@ void cv_wait(u64,u64 micros) {
     VERIFY(next!=none);
     if (parked) {
         VERIFY(micros<=10000 && micros);
-        event(0,phase(),micros,0,0);
+        if (!by_progress) event(0,phase(),micros,0,0);
         next=std::min(next,now+1000*micros);
+    }
+    if (by_progress) {
+        const u64 elapsed=std::max(now,next)-now;
+        event(0,elapsed>>16,parked ? micros : 0,elapsed&255,(elapsed>>8)&255);
     }
     now=std::max(now,next);
 }

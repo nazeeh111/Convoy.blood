@@ -16,9 +16,9 @@ With the same requests aligned by graph row, Convoy also computes the [exact min
 
 For your own workload, add [`--prompts`](docs/adaptive.md#find-the-requests-that-got-slower) and `--out trial.json` to the comparison. Mix raw generation with multi-turn chats. `./convoy report trial.json --out report` creates [an interactive report](results/adaptive/first/index.html) and [matched request times](results/adaptive/first/pairs.csv). Open `report/index.html` locally and select a bar to see that input number under any fixed policy. Prompts and answers stay out of the report.
 
-The [1–16 lane adaptive audit](docs/adaptive.md#what-ran-on-the-release-build) matched 94,816 ordered expert selections, 2,576 output IDs and 512 HTTP replies on two small checkpoints. Of 2,370 fresh shared decoder reads, 1,861 served requests with different generated prefixes.
+The [1–16 lane adaptive audit](docs/adaptive.md#what-ran-on-the-release-build) matched 94,816 ordered expert selections, 2,576 output IDs and 512 HTTP replies on two small checkpoints. On the filtered build, 1,775 of 2,360 fresh shared decoder reads served requests with different generated prefixes.
 
-In the [eight-lane mixed run](docs/adaptive.md#eight-lane-result-on-a-small-language-model), the first controller lost 21.1% of HTTP throughput against the fastest fixed setting. Its engine gained 8.7%, but the slowest engine request took 11.6% longer than the best fixed maximum. [Inspect the four waves of each server trial](results/adaptive/first/REPORT.md).
+In the [mixed workload](docs/adaptive.md#mixed-workload-on-a-small-language-model), the filtered controller reduced HTTP p95 by **12.3% at 16 lanes** against the strongest fixed result, with 0.8% lower throughput. Its slowest request was 7.0% faster, but that result reversed when one block was removed. At eight lanes p95 was 36.4% worse. All 13,824 timed replies across both revisions matched. [Inspect the individual requests](results/adaptive/filtered/index.html) or [read the full tables](results/adaptive/filtered/REPORT.md).
 
 ## One load in the running engine
 
@@ -158,7 +158,7 @@ make smoke
 make test
 ```
 
-The smoke test should return `Paris` for `France:`. The recorded artifact digest is in [the parity report](results/parity.json). Numerically different training environments may produce different bytes. Performance scripts require the pinned example digest.
+Use `make test-release` after building Convoy to run the Blood test suite with the native release engine in fresh scratch. It links a private library copy, leaving the installed version intact. The smoke test should return `Paris` for `France:`. The recorded artifact digest is in [the parity report](results/parity.json). Numerically different training environments may produce different bytes. Performance scripts require the pinned example digest.
 
 To [audit a conversation](docs/prefill.md) locally, pass chat bodies as JSON lines. This example uses the template stored in Cues. Audit output includes token IDs and routing choices. Keep it private when the messages are private.
 

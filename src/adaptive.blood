@@ -21,6 +21,9 @@ pub struct Feedback {
     pub waits: u64 = 0
     pub waited_ns: u64 = 0
     pub slow_windows: u64 = 0
+    pub suppressed_ns: u64 = 0
+    pub late_wakes: u64 = 0
+    pub skip_waits: u64 = 0
     pub fast_windows: u64 = 0
     pub overlapped_groups: u64 = 0
     pub grouped: u64 = 0
@@ -34,15 +37,39 @@ priv fn covered_ns(began: u64, ended: u64, finished: u64) -> u64 {
     std.num.min(ended, finished) - began
 }
 
-priv fn observe(mut f: Feedback, elapsed: u64, stalled: u64) {
-    let read = std.num.min(stalled, elapsed)
+// A long interruption in one of three matrix transfers should not
+// dominate the next decision. Preserve the full raw time for accounting.
+priv fn corroborated(stalled: u64, a: u64, b: u64, c: u64) -> u64 {
+    let smaller = std.num.min(a, b)
+    let larger = std.num.max(a, b)
+    let median = std.num.max(smaller, std.num.min(larger, c))
+    if median > stalled / 3 { return stalled }
+    median * 3
+}
+
+priv fn account_wait(mut f: Feedback, requested: u64, elapsed: u64) {
+    f.waits += 1
+    f.waited_ns += elapsed
+    // Keep grouping work that is already present. After a late wake
+    // collect another 32 windows before trying any new deliberate wait.
+    if elapsed > 2 * requested + 1000 {
+        f.late_wakes += 1
+        f.skip_waits = 128
+    }
+}
+
+priv fn observe_read(mut f: Feedback, elapsed: u64, stalled: u64, signal: u64, width: u64) {
+    let raw = std.num.min(stalled, elapsed)
+    let read = std.num.min(signal, raw)
+    f.suppressed_ns += raw - read
+    if f.skip_waits > 0 { f.skip_waits -= 1 }
     f.samples += 1
-    f.exposed_ns += read
+    f.exposed_ns += raw
     f.active_ns += elapsed
-    f.latest_ns = read
+    f.latest_ns = read / width
     // Give tiny memory hits a floor and bound a single OS descheduling
     // outlier. The clipping preserves the stall fraction of long turns.
-    let total = std.num.max(32000u64, elapsed)
+    let total = std.num.max(32000u64 * width, elapsed)
     while total > 4000000 {
         total = total / 2
         read = read / 2
@@ -82,7 +109,7 @@ priv fn observe(mut f: Feedback, elapsed: u64, stalled: u64) {
 // No grace after a hit or short read, even in the middle of a high-stall
 // window. choose() also clips to the oldest outstanding row's deadline.
 priv fn allowance(f: Feedback, limit: u64) -> u64 {
-    if f.width == 1 || f.latest_ns < 16000 { return 0 }
+    if f.width == 1 || f.latest_ns < 16000 || f.skip_waits > 0 { return 0 }
     std.num.min(limit, std.num.min(f.grant_ns, f.latest_ns / 8))
 }
 

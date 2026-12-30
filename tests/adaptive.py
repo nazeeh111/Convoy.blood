@@ -18,9 +18,9 @@ from doctor import validate
 
 
 def feedback(runtime, group, layers, experts, *, width=4, slots=4, adaptive=True, slack=0, window=0,
-             stagger=False, cost=(800, 300, 300), fault=0):
+             stagger=False, cost=(800, 300, 300), fault=0, isolated=False):
     exe, env = runtime
-    raw = b"BRT2" + payload(group, layers, experts, (*cost, int(stagger)), fault)[4:]
+    raw = (b"BRT3" if isolated else b"BRT2") + payload(group, layers, experts, (*cost, int(stagger)), fault)[4:]
     args = [exe, "engine", "--model", "trace", "--lanes", len(group), "--ctx", 256, "--sync",
             "--timeout-ms", 3600000, "--window-us", window, "--sweep-turns", slack,
             "--read-span", width, "--slots", slots, "--cache-layout", "planes"]
@@ -85,6 +85,10 @@ def transitions(runtime):
     flat, warm, waits = feedback(runtime, group, 3, 8, cost=(800, 1, 300))
     assert all(set(v) == {1} for v in flat)
     assert warm["adaptive_increases"] == warm["adaptive_decreases"] == 0 and not waits
+    noise, spiky, waits = feedback(runtime, group, 3, 8, isolated=True)
+    assert all(set(v) == {1} for v in noise)
+    assert spiky["adaptive_filtered_ns"] == spiky["adaptive_stall_ns"] == spiky["read_ns"]
+    assert spiky["adaptive_peak_span"] == 1 and not waits
     for width in (1, 2, 4):
         fixed, _, _ = feedback(runtime, group, 3, 8, adaptive=False, width=width)
         assert all(set(v) == {width} for v in fixed)

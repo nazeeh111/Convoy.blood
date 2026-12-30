@@ -196,8 +196,25 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Keep assertions enabled")
     root = ROOT/"results"
+    audits = {name:json.loads((root/"graphs"/filename).read_text()) for name,filename in (
+        ("first", "live-feedback.json"), ("filtered", "filtered-feedback.json"))}
+    for k in ("models", "references", "native", "oracle", "prompts"):
+        assert audits["first"][k] == audits["filtered"][k]
+    assert len({a["binary"] for a in audits.values()}) == len(audits)
     if len(sys.argv)>1:
-        check(Path(sys.argv[1]), [Path(p) for p in sys.argv[2:]], json.loads((root/"graphs/live-feedback.json").read_text()))
+        inputs = [Path(p) for p in sys.argv[2:]]
+        binary = json.loads(inputs[0].read_text())["comparison"]["settings"]["controller"]
+        audit, = (d for d in audits.values() if d["binary"] == binary)
+        check(Path(sys.argv[1]), inputs, audit)
     else:
-        folder = root/"adaptive/first"
-        check(folder, [folder/"mixed-8.json"], json.loads((root/"graphs/live-feedback.json").read_text()))
+        common = None
+        for name, audit in audits.items():
+            folder = root/"adaptive"/name
+            paths = [folder/f"mixed-{n}.json" for n in (8,16)]
+            check(folder, paths, audit)
+            for n, path in zip((8,16),paths,strict=True):
+                cfg = json.loads(path.read_text())["comparison"]["settings"]
+                assert cfg.pop("lanes") == n and cfg.pop("controller") == audit["binary"]
+                if common is None:
+                    common = cfg
+                assert cfg == common

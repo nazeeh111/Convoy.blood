@@ -1,5 +1,9 @@
 namespace convoy
 
+priv fn observe(mut f: Feedback, elapsed: u64, stalled: u64) {
+    observe_read(mut f, elapsed, stalled, stalled, 1)
+}
+
 test "adaptive widths step up on read stalls and back down on cache hits" {
     let f = Feedback { ceiling: 4 }
     assert allowance(f, 100000) == 0
@@ -83,6 +87,37 @@ test "time spent scanning the board comes out of adaptive grace" {
     assert remaining_us(3000, 2001) == 0
     assert remaining_us(3000, 3000) == 0
     assert remaining_us(3000, 8000) == 0
+}
+
+test "one blocked stripe cannot turn cheap reads into a disk bottleneck" {
+    let f = Feedback { ceiling: 4 }
+    assert corroborated(999999, 1000, 2000, 996999) == 6000
+    assert corroborated(999999, 996999, 1000, 2000) == 6000
+    assert corroborated(999999, 1000, 996999, 2000) == 6000
+    assert corroborated(12000, 100000, 90000, 130000) == 12000
+    assert corroborated(std.u64.MAX, std.u64.MAX, std.u64.MAX, 0) == std.u64.MAX
+    for _ in 0..16u64 {
+        observe_read(mut f, 1000000, 999999, 6000, 1)
+        assert f.width == 1 && allowance(f, 100000) == 0
+    }
+    assert f.exposed_ns == 16 * 999999 && f.suppressed_ns == 16 * 993999
+    for _ in 0..8u64 { observe_read(mut f, 1000000, 900000, 810000, 1) }
+    assert f.width == 4 && allowance(f, 100000) > 0
+    for _ in 0..8u64 { observe_read(mut f, 30000, 25000, 25000, 4) }
+    assert f.width == 1 && allowance(f, 100000) == 0
+}
+
+test "late wake suspends grace without disabling ready groups" {
+    let f = Feedback { ceiling: 4 }
+    for _ in 0..8u64 { observe(mut f, 500000, 400000) }
+    account_wait(mut f, 20000, 5000)
+    assert f.late_wakes == 0 && allowance(f, 100000) > 0
+    account_wait(mut f, 20000, 5000000)
+    for _ in 0..128u64 {
+        assert f.width == 4 && allowance(f, 100000) == 0
+        observe(mut f, 500000, 400000)
+    }
+    assert allowance(f, 100000) > 0 && f.waited_ns == 5005000 && f.late_wakes == 1
 }
 
 test "read feedback stays within requested width and original deadline" (seed: u64) {

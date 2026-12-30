@@ -1,0 +1,382 @@
+"""Exercise the compiled Blood scheduler with recorded ranks and changing synthetic read costs.
+
+The host advances its clock by completed rank destinations, never by read
+count or a signal supplied to the controller. Reconstruct its timeline,
+each choice's provenance, arrivals and completions in independent Python.
+No model, SSD measurement or throughput claim enters this experiment.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+
+from blood_trace import FIELDS, ROOT, INPUTS, pack, payload, selections, sha, test_engine
+import checkpoint
+from doctor import validate
+from fixtures import digest
+from measure import guard
+from pressure import require
+from readstudy import policies
+
+# Startup and marginal costs in synthetic microseconds. Equal one-key cost.
+PROFILES = {"startup": (300, 8), "payload": (8, 300), "one-stripe": (300, 8)}
+MODELS = {"olmoe": (64, 16, 8, 32, 16), "granite": (32, 24, 8, 12, 12),
+          "language": (8, 3, 2, 31, 16)}
+ARMS = policies(4, 100)
+REFERENCE = ROOT/"results/language/reference.json"
+FIXED = ROOT/"results/trace/controller.json"
+GRAPH = 300
+COMPUTE = 5000
+
+
+def start(lane, layers, top):
+    return (lane*5 % layers)*(top*(COMPUTE+800)+GRAPH*1000)
+
+
+def after_row(lane, position):
+    scale = 50+(lane*37+position*19)%101
+    if (position+11*lane)%17 == 0:
+        scale += 300
+    return GRAPH*10*scale
+
+
+def price(profile, band, width):
+    if band%2:
+        setup, marginal = PROFILES[profile]
+        return (setup+marginal*width)*1000
+    return 400*(1+width)
+
+
+def timeline(data, group, layers, profile, arm):
+    """Recover costs and completion times from six-byte events with no host clocks."""
+    n = len(group)
+    rows, top = len(group[0]), len(group[0][0])
+    total = n*rows*top
+    done = now = first = joins = hits = 0
+    idle = wait_time = reads = filtered = 0
+    batches, keys, grouped, slept = ([0]*5 for _ in range(4))
+    due = [start(i, layers, top) for i in range(n)]
+    finish = [0]*n
+    cursor, served = [0]*n, [set() for _ in group]
+    fresh, jobs = set(), []
+    last = [0]*5
+    for kind, count, row, a, b in struct.iter_unpack("<BBHBB", data):
+        band = min(4, done*5//total)
+        if kind == 0:
+            require(not jobs and not fresh, "sleep during dispatch")
+            elapsed = count*65536 + b*256 + a
+            later = [at-now for i, at in enumerate(due) if not finish[i] and at > now]
+            # Advancing the sample exposes a decoder whose first row may
+            # already be ready. The host then returns without advancing time.
+            immediate = any(not finish[i] and not served[i] and cursor[i]%layers == 0 and at <= now
+                            for i, at in enumerate(due))
+            if not elapsed:
+                require(immediate, "zero wait without an available token boundary")
+                target = 0
+            else:
+                require(later, "wait without a pending arrival")
+                target = min(later)
+            if row:
+                require(row <= arm["window"], "grace above configured ceiling")
+                target = min(target, row*1000)
+                slept[band] += 1
+                wait_time += elapsed
+            else:
+                idle += elapsed
+            require(elapsed == target, "different wait deadline")
+            now += elapsed
+        elif kind == 1:
+            require(not jobs and not fresh and b == band and 1 <= count <= arm["width"], "bad read shape")
+            # A consumer who arrives while a read runs may join it but may
+            # never justify the original transfer, including any inner key.
+            ready = {k for i in range(n) if not finish[i] and due[i] <= now and cursor[i]%layers == row
+                     for rank, k in enumerate(group[i][cursor[i]]) if rank not in served[i]}
+            require(set(range(a, a+count)) <= ready, "read outside the original ready set")
+            fresh = {(row, k) for k in range(a, a+count)}
+            keys[band] += count
+            batches[band] += 1
+            grouped[band] += int(count > 1)
+            last[band] = count
+            cost = price(profile, band, count)
+            now += cost
+            reads += cost
+            if arm["adaptive"]:
+                filtered += cost if profile == "one-stripe" else cost%3
+        elif kind == 2:
+            i = count
+            require(i < n and not finish[i] and row == cursor[i] and due[i] <= now, "unready destination")
+            require(a < top and a not in served[i] and group[i][row][a] == b, "wrong or repeated rank")
+            if not served[i]:
+                first = max(first, now-due[i])
+            served[i].add(a)
+            jobs.append((row%layers, b))
+        elif kind == 3:
+            require(count and jobs == [(row,a)]*count and b == int((row,a) in fresh), "wrong dispatch")
+            require(b or not fresh, "cache hit inside a partly issued group")
+            fresh.discard((row,a))
+            jobs.clear()
+            hits += int(not b)
+            joins += count-1
+            now += count*COMPUTE
+            done += count
+        else:
+            i = count
+            require(kind == 4 and not jobs and i < n and len(served[i]) == top and
+                    row == cursor[i]+1 and not a and not b, "unfinished graph resumed")
+            served[i].clear()
+            cursor[i] = row
+            if row == rows:
+                finish[i] = now-start(i, layers, top)
+            else:
+                due[i] = now+after_row(i, row)
+    require(done == total and all(finish) and not jobs and not fresh, "unfinished ranks or dispatch")
+    return dict(ns=now, completed_ns=finish, first_ns=first, read_ns=reads, idle_ns=idle, wait_ns=wait_time,
+                waits=slept, batches=batches, loads=keys, groups=grouped, last_width=last,
+                filtered=filtered, hits=hits, shared_destinations=joins)
+
+
+def replay(runtime, group, model, profile, name):
+    exe, env = runtime
+    experts, layers, top, steps, _ = MODELS[model]
+    n = len(group)
+    arm = ARMS[name]
+    packet = payload(group, layers, experts, (*PROFILES[profile], GRAPH, 1), 0)
+    magic = b"BRT5" if profile == "one-stripe" else b"BRT4"
+    args = [exe, "engine", "--model", "trace", "--lanes", n, "--ctx", 256, "--sync", "--slots", 8,
+            "--read-span", arm["width"], "--window-us", arm["window"], "--cache-layout", "planes",
+            "--timeout-ms", 3600000]
+    if arm["adaptive"]:
+        args.append("--adaptive-reads")
+    p = subprocess.run(list(map(str, args)), input=magic+packet[4:], capture_output=True, timeout=600,
+                       env=env, cwd=exe.parent)
+    lines = p.stderr.decode().splitlines()
+    require(p.returncode == 0 and len(lines) >= 2 and lines[-1].startswith("BRT1 "), str(lines[-3:]))
+    m = json.loads(lines[-2])
+    h = dict(zip(FIELDS, map(int, lines[-1].split()[1:]), strict=True))
+    options = SimpleNamespace(read_span=arm["width"], window_us=arm["window"], sweep_turns=0, lanes=n)
+    validate(m, options, adaptive=arm["adaptive"])
+    t = timeline(p.stdout, group, layers, profile, arm)
+    require(m["rank_outputs"] == n*top*steps*layers and m["completed"] == n and
+            m["accepted_tokens"] == n*steps, "missing work")
+    require(t["ns"] == m["elapsed_ns"] == h["elapsed_units"] and h["max_first_wait"] == t["first_ns"]
+            and h["slowest_units"] == max(t["completed_ns"]) and h["sum_completion_units"] == sum(t["completed_ns"]),
+            "clock or lane finish mismatch")
+    require(sum(t["loads"]) == m["fetches"] and sum(t["batches"]) == m["read_batches"] and
+            t["read_ns"] == m["read_ns"] and t["shared_destinations"] == m["additional_lanes"] and
+            t["hits"] == m["hits"] and 3*m["read_batches"] == h["calls"] == m["pread_calls"],
+            "different transfer totals")
+    if arm["adaptive"]:
+        require(sum(t["groups"]) == m["adaptive_grouped_reads"] and sum(t["waits"]) == m["adaptive_wait_calls"]
+                and t["filtered"] == m["adaptive_filtered_ns"] and t["wait_ns"] == m["adaptive_wait_ns"]
+                and not m["adaptive_late_wakes"],
+                "controller wait or group totals")
+    return dict(model=model, lanes=n, profile=profile, policy=name, events=sha(p.stdout), routes=sha(packet[24:]),
+                gap=m["max_turn_gap"], final=m["adaptive_span"], peak=m["adaptive_peak_span"],
+                increases=m["adaptive_increases"],
+                decreases=m["adaptive_decreases"], **t)
+
+
+def language():
+    rows = json.loads(REFERENCE.read_text())["test"]["routes"]
+    return [[tuple(x) for x in item["routes"][5:]] for item in rows[:16]]
+
+
+def grid():
+    for model, (_, _, _, _, maximum) in MODELS.items():
+        for n in (1, 4, maximum):
+            for profile in PROFILES:
+                for arm in ARMS:
+                    yield model, n, profile, arm
+
+
+def sources(folder):
+    for name, (_, expected) in INPUTS.items():
+        path = folder/name
+        require(path.is_file() and digest(path) == expected, "missing pinned local trace, see docs/research.md")
+    groups = {name:pack(streams, experts, layers) for name, experts, layers, streams in selections(folder)}
+    groups["language"] = language()
+    return groups
+
+
+def smoke(runtime):
+    group = language()
+    for n in (1, 4, 16):
+        for arm in ("fixed-1-100", "fixed-4-0", "adaptive"):
+            row = replay(runtime, group[:n], "language", "startup", arm)
+            print(n, arm, row["ns"], row["batches"], row["groups"], row["waits"], flush=True)
+
+
+def fingerprints():
+    fixed = json.loads(FIXED.read_text())
+    out = {(r["model"], r["agents"]): r["route_sha256"] for r in fixed["runs"] if r["first"] == 0}
+    for n in (1, 4, 16):
+        out["language", n] = sha(bytes(k for seq in language()[:n] for row in seq for k in row))
+    return out
+
+
+def check_row(row, case, inputs):
+    model, n, profile, arm = case
+    require([row[k] for k in ("model", "lanes", "profile", "policy")] == list(case), "wrong cohort order")
+    require(row["routes"] == inputs[model, n] and len(bytes.fromhex(row["events"])) == 32, "unmatched ranks")
+    width = ARMS[arm]["width"]
+    _, layers, top, steps, _ = MODELS[model]
+    ranks = n*layers*top*steps
+    fields = ("loads", "batches", "groups", "last_width", "waits")
+    for k in fields:
+        require(len(row[k]) == 5 and all(type(x) is int and x >= 0 for x in row[k]), "invalid band data")
+    require(len(row["completed_ns"]) == n and min(row["completed_ns"]) > 0 and 0 < row["gap"] <= n,
+            "missing completion or excessive service gap")
+    require(max(t+start(i, layers, top) for i, t in enumerate(row["completed_ns"])) == row["ns"],
+            "wrong final completion")
+    require(all(type(row[k]) is int and 0 <= row[k] <= row["ns"] for k in
+                ("read_ns", "first_ns", "idle_ns", "wait_ns", "filtered")), "invalid times")
+    require(row["hits"] >= 0 and row["shared_destinations"] >= 0 and
+            row["hits"] + sum(row["loads"]) + row["shared_destinations"] == ranks, "lost destination")
+    time = 0
+    for i, (loads, batches, groups, last, waits) in enumerate(zip(*(row[k] for k in fields), strict=True)):
+        require(0 <= groups <= batches and batches+groups <= loads <= batches+(width-1)*groups and
+                (1 <= last <= width if batches else last == 0), "impossible range count")
+        time += batches*price(profile, i, 1) + (loads-batches)*(price(profile,i,2)-price(profile,i,1))
+    require(time == row["read_ns"] and time + COMPUTE*ranks + row["idle_ns"] + row["wait_ns"] == row["ns"]
+            and row["wait_ns"] <= 1000*ARMS[arm]["window"]*sum(row["waits"]), "unbalanced clock")
+    if arm == "adaptive":
+        require(row["final"] in (1, 2, 4) and max(row["last_width"]) <= row["peak"]
+                and 1 <= row["final"] <= row["peak"] <= width
+                and row["increases"] >= 0 and row["decreases"] >= 0
+                and row["increases"]-row["decreases"] == {1:0, 2:1, 4:2}[row["final"]], "bad width history")
+        # Integer division may leave one or two nanoseconds in the last matrix.
+        require(row["filtered"] == time if profile == "one-stripe" else
+                row["filtered"] <= 2*sum(row["batches"]), "unexplained filter time")
+        if profile == "one-stripe":
+            require(row["peak"] == 1 and not sum(row["waits"]), "unconfirmed delay enabled grouping")
+    else:
+        require(not any(row[k] for k in ("peak", "final", "increases", "decreases", "filtered")),
+                "fixed mode used feedback")
+
+
+def check(data):
+    require(data["schema"] == 1 and data["inputs"] == {k:v[1] for k,v in INPUTS.items()}
+            and data["language"] == digest(REFERENCE) and data["profiles"] == {k:list(v) for k,v in PROFILES.items()}
+            and data["graph_us"] == GRAPH and data["rank_ns"] == COMPUTE, "changed workload or prices")
+    require(all(len(bytes.fromhex(data[k])) == 32 for k in ("controller", "host", "runner")), "missing identity")
+    inputs = fingerprints()
+    for row, case in zip(data["trials"], grid(), strict=True):
+        check_row(row, case, inputs)
+
+
+def cells(rows):
+    for j in range(0, len(rows), len(ARMS)):
+        block = rows[j:j+len(ARMS)]
+        feedback = block[-1]
+        fixed = block[:-1]
+        fast = min(fixed, key=lambda x: x["ns"])
+        tail = min(fixed, key=lambda x: max(x["completed_ns"]))
+        rate = 100*(fast["ns"]/feedback["ns"] - 1)
+        improvement = 100*(1-max(feedback["completed_ns"])/max(tail["completed_ns"]))
+        yield feedback, fast, tail, rate, improvement
+
+
+def report(data):
+    check(data)
+    trials = data["trials"]
+    blocks = list(cells(trials))
+    wins = sum(rate > 0 and gain >= 0 for *_, rate, gain in blocks)
+    changes = sum(x["peak"] > 1 and x["final"] == 1 for x, *_ in blocks if x["profile"] != "one-stripe")
+    targets = sum(r["hits"]+r["shared_destinations"]+sum(r["loads"]) for r in trials)
+    def key(row):
+        return row["policy"].removeprefix("fixed-").replace("-", " / ")
+    lines = ["# Can feedback follow a changing transfer cost?", "",
+             "**Recorded routes, synthetic time.** This CPU experiment runs the compiled Blood scheduler with a "
+             "test host. No inference or storage device is timed. Use the [live measurements](../../docs/adaptive.md) "
+             "for actual request times.", "",
+             f"Across {len(trials)} controller runs, the host and an independent event reader accounted for "
+             f"{targets:,} original rank destinations. In {wins} of {len(blocks)} comparisons, feedback finished "
+             "the cohort sooner than the fastest fixed setting and matched or beat the best fixed slowest lane. "
+             f"In {changes} of 18 cases with delays spread across three matrices it widened and ended at one. "
+             "A single delayed matrix is a deliberate failure case for this policy. Its entire stall is excluded "
+             "from voting and the controller stays at one, even when grouping would pay.", "",
+             "The two fixed columns show width / grace in microseconds. Winners are chosen separately for "
+             "cohort rate and the slowest lane. Positive percentages favor feedback. Ties choose the earliest "
+             "setting in the grid. Cold groups count multi-key reads in each expensive band. Final waits count "
+             "deliberate wait calls in the last inexpensive band. Gap is the largest observed number of owner "
+             "turns between services for a parked request.", "",
+             "| Model | Lanes | Price | Best rate | Best tail | Rate change | Slowest change | Cold groups | Final width | Final waits | Gap |",
+             "| --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for x, fast, tail, rate, gain in blocks:
+        lines.append(f"| {x['model']} | {x['lanes']} | {x['profile']} | {key(fast)} | {key(tail)} | "
+                     f"{rate:+.2f}% | {gain:+.2f}% | {x['groups'][1]} / {x['groups'][3]} | "
+                     f"{x['final']} | {x['waits'][-1]} | {x['gap']} |")
+    return "\n".join([*lines, "", "[Every lane and band](feedback.json) · "
+                      "[Protocol and limitations](../../docs/controller-replay.md#changes-at-equal-progress)", ""])
+
+
+def run(o):
+    output = o.out
+    require(not output.is_symlink(), "choose a fresh private folder")
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path, table = output/"feedback.json", output/"FEEDBACK.md"
+    require(all(not p.exists() and not p.is_symlink() for p in (path, table)), "existing result, use --check")
+    guard(output, o.reserve_gib, o.min_free_percent)
+    groups = sources(o.routes)
+    cases, inputs = list(grid()), fingerprints()
+    def validate_one(i, row):
+        require(i < len(cases), "extra trial")
+        check_row(row, cases[i], inputs)
+    with test_engine(o) as runtime:
+        header = dict(schema=1, inputs={k:v[1] for k,v in INPUTS.items()}, language=digest(REFERENCE),
+                      profiles={k:list(v) for k,v in PROFILES.items()}, graph_us=GRAPH, rank_ns=COMPUTE,
+                      controller=digest(runtime[0]), host=digest(ROOT/"bench/trace_host.cpp"), runner=digest(__file__))
+        with checkpoint.resume(path, header, validate_one) as (rows, append):
+            for index in range(len(rows), len(cases)):
+                model, n, profile, name = cases[index]
+                guard(output, o.reserve_gib, o.min_free_percent)
+                row = replay(runtime, groups[model][:n], model, profile, name)
+                validate_one(index, row)
+                append(row)
+                rows.append(row)
+                if len(rows)%len(ARMS) == 0:
+                    print("Checked", len(rows), "of", len(cases), model, n, profile, flush=True)
+    data = dict(header, trials=rows)
+    text = report(data)
+    with path.open("x") as f:
+        json.dump(data, f, sort_keys=True, separators=(",", ":"))
+        f.write("\n")
+    with table.open("x") as f:
+        f.write(text)
+    require(report(json.loads(path.read_text())) == table.read_text() == text, "readback failed")
+    checkpoint.finish(path, header, rows)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check", type=Path)
+    mode.add_argument("--out", type=Path)
+    p.add_argument("--routes", type=Path, default=ROOT/".local/traces")
+    p.add_argument("--binary", type=Path)
+    p.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
+    p.add_argument("--reserve-gib", type=int, default=2)
+    p.add_argument("--min-free-percent", type=int, default=16 if sys.platform == "darwin" else 0)
+    o = p.parse_args()
+    if not __debug__ or o.reserve_gib < 1 or not 0 <= o.min_free_percent <= 100 or (o.min_free_percent and sys.platform != "darwin"):
+        p.error("keep assertions enabled and choose valid reserves")
+    if o.check:
+        doc = json.loads((o.check/"feedback.json").read_text())
+        require(report(doc) == (o.check/"FEEDBACK.md").read_text(), "different feedback report")
+        print("Verified", len(doc["trials"]), "recorded-route feedback trials")
+    elif o.out:
+        run(o)
+    else:
+        with test_engine(o) as runtime:
+            smoke(runtime)
+
+
+if __name__ == "__main__":
+    main()

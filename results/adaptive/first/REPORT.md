@@ -1,6 +1,6 @@
 # Mixed expert reads in one running server
 
-**Fixed scheduling remains the default.** 72 timed trials completed 2,304 replies. No swap-free hard RAM limit was verified. This comparison alone cannot establish a gain on an out-of-core pretrained model.
+**Fixed scheduling remains the default.** 144 timed trials completed 6,912 replies. No swap-free hard RAM limit was verified. This comparison alone cannot establish a gain on an out-of-core pretrained model.
 
 Checkpoint SHA-256 `0345eb478bc94ddf6848799b1d8b26682a12f676cad2e50a6b37ff3d0efdc9a4` (1,525,408 bytes). Each trial used 4 slots, planes layout, synchronous compute, batch 32, context 256, up to 6 generated tokens and the same 4 matched blocks. Cache method `F_NOCACHE`. The workload includes both raw prompts and rendered chat. Each timing row has to match the separately audited output text, token counts, prompt lengths, end reasons and total selected rank count.
 
@@ -92,3 +92,84 @@ Positive numbers favor feedback. Each omission removes the same block for every 
 Against the throughput winner, 47 of 128 matched requests were slower. The p95 of individual latency ratios was 4.80× and the largest ratio was 59.04×. A small denominator can make an individual ratio large. The slowest absolute completion appears in the table.
 
 Slowest adaptive request was task 6 in block 4, wave 2. It took 1,083.96 ms versus 506.33 ms with fixed-2-0. The largest added delay was 807.83 ms for task 14 in block 4, wave 2.
+
+## Streaming HTTP at 16 lanes
+
+| Width / grace in μs | Tasks/h | p95 ms | p99 ms | Slowest ms | Peak RSS MiB | Device reads/token | Expert loads/token | Batches/token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 / 0 | 24,745 | 3,103.6 | 3,201.5 | 3,234.5 | 34.9 | 498.56 | 2.00 | 2.00 |
+| 1 / 100 | 23,282 | 2,698.8 | 3,978.3 | 4,019.6 | 34.9 | 546.76 | 1.99 | 1.99 |
+| 2 / 0 | 28,905 | 2,653.7 | 2,708.2 | 2,839.9 | 35.0 | 391.86 | 1.79 | 1.16 |
+| 2 / 100 | 28,474 | 2,369.7 | 2,405.1 | 2,497.6 | 35.4 | 452.12 | 1.69 | 1.08 |
+| 3 / 0 | 36,034 | 2,220.6 | 2,303.7 | 2,305.7 | 36.8 | 313.15 | 1.81 | 0.94 |
+| 3 / 100 | 29,208 | 3,143.1 | 3,156.0 | 3,157.3 | 35.3 | 408.82 | 1.84 | 0.93 |
+| 4 / 0 | 32,852 | 2,197.7 | 2,520.2 | 2,559.4 | 34.9 | 377.88 | 1.87 | 0.87 |
+| 4 / 100 | 31,916 | 2,592.8 | 3,139.4 | 3,211.6 | 35.0 | 331.56 | 1.81 | 0.80 |
+| **Adaptive** | 31,622 | 2,379.9 | 2,698.9 | 2,740.2 | 35.8 | 381.42 | 1.85 | 1.08 |
+
+### Compared with the best fixed value for each measure
+
+Positive numbers favor feedback. Each omission removes the same block for every arm, then selects the best fixed setting again.
+
+| Measure | Winning fixed width / grace | Adaptive advantage | Range after dropping one block |
+| --- | --- | ---: | ---: |
+| Throughput | 3 / 0 | -12.2% | -21.2% to -3.6% |
+| p95 | 4 / 0 | -8.3% | -35.4% to +2.6% |
+| p99 | 3 / 0 | -17.2% | -44.9% to +1.5% |
+| Slowest | 3 / 0 | -18.8% | -43.2% to -1.5% |
+
+Against the throughput winner, 162 of 256 matched requests were slower. The p95 of individual latency ratios was 2.22× and the largest ratio was 2.76×. A small denominator can make an individual ratio large. The slowest absolute completion appears in the table.
+
+Slowest adaptive request was task 10 in block 3, wave 4. It took 2,740.16 ms versus 996.80 ms with fixed-3-0. The largest added delay was 1,743.35 ms for task 10 in block 3, wave 4.
+
+### Did the server react to the change?
+
+Process read bytes in the first half were at least twice those in the second half in 36 of 36 trials. The adaptive width moved in both directions in 4 of 4 blocks. 0 of 4 blocks passed the full transition check. That requires grouped reads during early stalls, a later fast window, a final width of one and no wait calls in the final wave.
+
+| Block | Wave | Process read MiB | Read batches | Groups | Final width | Wait calls | Wait ms | Slowest ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 A | 11.13 | 76 | 42 | 4 | 1 | 1.92 | 1160.1 |
+| 1 | 2 B | 10.78 | 75 | 41 | 4 | 0 | 0.00 | 1957.3 |
+| 1 | 3 A | 1.08 | 96 | 51 | 2 | 0 | 0.00 | 1473.4 |
+| 1 | 4 B | 0.00 | 126 | 47 | 4 | 0 | 0.00 | 1676.7 |
+| 2 | 1 A | 13.19 | 95 | 46 | 4 | 1 | 2.12 | 2202.8 |
+| 2 | 2 B | 10.69 | 68 | 50 | 4 | 0 | 0.00 | 1492.9 |
+| 2 | 3 A | 1.06 | 84 | 44 | 2 | 1 | 0.00 | 2341.0 |
+| 2 | 4 B | 0.44 | 236 | 31 | 2 | 0 | 0.00 | 1691.5 |
+| 3 | 1 A | 9.80 | 60 | 44 | 4 | 1 | 1.03 | 2066.4 |
+| 3 | 2 B | 9.20 | 61 | 37 | 4 | 0 | 0.00 | 1695.6 |
+| 3 | 3 A | 1.08 | 102 | 46 | 4 | 0 | 0.00 | 1772.8 |
+| 3 | 4 B | 0.30 | 176 | 47 | 2 | 0 | 0.00 | 2740.2 |
+| 4 | 1 A | 10.47 | 74 | 38 | 4 | 1 | 2.82 | 1996.3 |
+| 4 | 2 B | 11.17 | 81 | 47 | 4 | 0 | 0.00 | 2058.9 |
+| 4 | 3 A | 1.02 | 89 | 40 | 1 | 0 | 0.00 | 943.1 |
+| 4 | 4 B | 0.00 | 164 | 24 | 2 | 0 | 0.00 | 1875.2 |
+
+## Direct engine at 16 lanes
+
+| Width / grace in μs | Tasks/h | p95 ms | p99 ms | Slowest ms | Peak RSS MiB | Device reads/token | Expert loads/token | Batches/token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 / 0 | 83,569 | 1,153.1 | 1,282.4 | 1,390.4 | 35.0 | 127.80 | 3.24 | 3.24 |
+| 1 / 100 | 79,021 | 1,132.9 | 1,258.0 | 1,407.0 | 35.2 | 148.48 | 3.40 | 3.40 |
+| 2 / 0 | 65,693 | 1,295.5 | 1,776.7 | 1,777.6 | 36.1 | 194.95 | 2.78 | 1.79 |
+| 2 / 100 | 64,226 | 1,412.9 | 1,539.6 | 1,577.1 | 34.8 | 182.79 | 2.41 | 1.53 |
+| 3 / 0 | 73,684 | 1,056.8 | 1,352.1 | 1,451.0 | 35.3 | 176.29 | 2.69 | 1.46 |
+| 3 / 100 | 86,772 | 966.0 | 1,111.4 | 1,114.8 | 34.8 | 106.09 | 2.59 | 1.35 |
+| 4 / 0 | 80,846 | 1,159.5 | 1,308.2 | 1,457.0 | 35.3 | 127.89 | 2.86 | 1.35 |
+| 4 / 100 | 73,386 | 1,192.7 | 1,361.7 | 1,405.8 | 36.5 | 165.79 | 2.56 | 1.16 |
+| **Adaptive** | 79,739 | 1,201.9 | 1,317.8 | 1,339.3 | 34.6 | 155.43 | 2.96 | 2.24 |
+
+### Compared with the best fixed value for each measure
+
+Positive numbers favor feedback. Each omission removes the same block for every arm, then selects the best fixed setting again.
+
+| Measure | Winning fixed width / grace | Adaptive advantage | Range after dropping one block |
+| --- | --- | ---: | ---: |
+| Throughput | 3 / 100 | -8.1% | -19.8% to -0.4% |
+| p95 | 3 / 100 | -24.4% | -25.4% to -10.0% |
+| p99 | 3 / 100 | -18.6% | -26.0% to -18.5% |
+| Slowest | 3 / 100 | -20.1% | -36.4% to -20.1% |
+
+Against the throughput winner, 109 of 256 matched requests were slower. The p95 of individual latency ratios was 3.20× and the largest ratio was 16.24×. A small denominator can make an individual ratio large. The slowest absolute completion appears in the table.
+
+Slowest adaptive request was task 13 in block 2, wave 2. It took 1,339.33 ms versus 516.93 ms with fixed-3-100. The largest added delay was 1,009.13 ms for task 7 in block 2, wave 2.
