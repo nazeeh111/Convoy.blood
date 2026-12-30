@@ -160,11 +160,31 @@ def check_file(path, oracle):
     return doc
 
 
+def matched_rows(doc, scope):
+    data = doc["comparison"]
+    name = data["summary"]["results"][scope]["best_fixed"]["elapsed_ns"]
+    n = data["settings"]["lanes"]
+    for rep in range(4):
+        blocks = {r["policy"]:r for r in data["trials"] if r["scope"]==scope and r["repeat"]==rep}
+        def flatten(arm):
+            return [s for phase in blocks[arm]["phases"] for s in phase["samples"]]
+        for j, (target, fixed) in enumerate(zip(flatten("adaptive"), flatten(name), strict=True)):
+            assert target["task"] == fixed["task"]
+            task = target["task"]
+            yield [scope,n,rep+1,j//n+1,j%n+1,task+1,"chat" if task%2 else "generate",
+                   scope=="http" and j<2*n,name,6,target["first_ns"],fixed["first_ns"],
+                   target["elapsed_ns"],fixed["elapsed_ns"],target["elapsed_ns"]-fixed["elapsed_ns"]]
+
+
 def check(folder, receipts, oracle):
     import mixed_report
     docs = [check_file(path, oracle) for path in receipts]
     for key, text in mixed_report.outputs(docs).items():
         assert (folder/key).read_text() == text
+    expected = [list(map(str,row)) for doc in docs for scope in ("http","engine")
+                for row in matched_rows(doc, scope)]
+    with (folder/"pairs.csv").open() as f:
+        assert list(csv.reader(f))[1:] == expected
     assert len(read(folder/"waves.csv")) == 144*len(docs)
     assert len(read(folder/"effects.csv")) == 8*len(docs)
     for scope in ("engine", "server"):

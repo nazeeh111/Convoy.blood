@@ -22,7 +22,6 @@ from pressure import cache_mode, delta, identity, private_model, require
 
 SCOPES = ("engine", "http")
 SCORE = ("elapsed_ns", "p95_ns", "p99_ns", "slowest_ns")
-COLD = (True, True, False, False)
 
 
 def sha(path):
@@ -79,13 +78,22 @@ def policies(width, window):
     return arms
 
 
-def requests(n, repeat):
-    # Unrelated tasks, varied lengths, two endpoints. Repeat the *identical*
-    # ordered pair of waves after the cache policy changes.
-    ids = list(range(len(QUESTIONS)))
+def requests(n, repeat, local_count=None):
+    # Preserve the original four-wave sample for published comparisons.
+    # A local workload visits every supplied task twice per cache condition.
+    count = len(QUESTIONS) if local_count is None else local_count
+    require(1 <= n <= count <= 16, "provide at least one task per lane")
+    ids = list(range(count))
     random.Random(82107+repeat).shuffle(ids)
+    if local_count is not None:
+        return [ids[i:i+n] for i in range(0, count, n)]*4
     a, b = ids[:n], (ids[n:]+ids[:n])[:n]
     return [a, b, a, b]
+
+
+def order_for(config, repeat):
+    count = len(config["accepted"]) if "local_chats" in config else None
+    return requests(config["lanes"], repeat, count)
 
 
 def schedule(settings):
@@ -128,9 +136,9 @@ def http(o, tasks, rows, plan, cap, arm, order):
         with service(cmd, o.lanes, stream) as (channels, control, child), ThreadPoolExecutor(o.lanes) as pool:
             before = control.json("/metrics")
             require(before["completed"] == before["fetches"] == 0, "server was not fresh")
-            for cold, ids in zip(COLD, order, strict=True):
+            for index, ids in enumerate(order):
                 if stream:
-                    cache_mode(stream, cold)
+                    cache_mode(stream, index < len(order)//2)
                 counters = cap.sample(child.pid)
                 samples = wave(pool, channels, tasks, rows, ids, o.tokens)
                 after = control.json("/metrics")
@@ -143,14 +151,19 @@ def http(o, tasks, rows, plan, cap, arm, order):
     return phases
 
 
-def settings(o, rows, plan):
+def settings(o, rows, plan, tasks):
+    extra = {}
+    digest = fingerprint(QUESTIONS)
+    if o.prompts:
+        extra["local_chats"] = [t.chat for t in tasks]
+        digest = fingerprint([t.body(o.tokens, True) for t in tasks])
     lib = o.binary.resolve().parent/"lib"/("libconvoy_native." + ("dylib" if sys.platform == "darwin" else "so"))
     return dict(lanes=o.lanes, width=plan["effective_span"], window_us=o.window_us, slots=plan["slots"],
                 ctx=o.ctx, batch=o.batch, sweep_turns=o.sweep_turns, sync=o.sync, layout=o.cache_layout,
                 repeats=o.repeats, tokens=o.tokens, accepted=[len(r["token_ids"]) for r in rows],
                 ranks=[sum(map(len, r["routes"])) for r in rows],
                 route_digest=fingerprint([{k: r[k] for k in ("layers", "routes", "token_ids")} for r in rows]),
-                tasks_digest=fingerprint(QUESTIONS), model=sha(o.model), model_bytes=o.model.stat().st_size,
+                tasks_digest=digest, **extra, model=sha(o.model), model_bytes=o.model.stat().st_size,
                 system=platform.system(), arch=platform.machine(), release=platform.release(), controller=sha(o.binary),
                 harness={name:sha(Path(__file__).with_name(name+".py")) for name in
                          ("doctor", "pressure", "readstudy", "wire", "measure", "read_audit", "checkpoint", "cache_bound")},
@@ -197,9 +210,19 @@ def check_phase(p, config, ids, arm, scope, before, cap):
 
 
 def verify_trials(config, trials, cap):
-    require(config["tasks_digest"] == fingerprint(QUESTIONS) and 1 <= config["lanes"] <= 16 and
+    count = len(config["accepted"])
+    if "local_chats" in config:
+        chats = config["local_chats"]
+        key = config["tasks_digest"]
+        require(isinstance(chats, list) and len(chats) == count and all(type(v) is bool for v in chats)
+                and isinstance(key, str) and len(key) == 64 and all(c in "0123456789abcdef" for c in key)
+                and key != fingerprint(QUESTIONS), "invalid local workload identity")
+    else:
+        require(count == len(QUESTIONS) and config["tasks_digest"] == fingerprint(QUESTIONS),
+                "different built-in workload")
+    require(1 <= config["lanes"] <= count <= 16 and count >= 2 and
             2 <= config["width"] <= min(16, config["slots"]) and 1 <= config["repeats"] <= 16
-            and len(config["ranks"]) == len(config["accepted"]) == len(QUESTIONS)
+            and len(config["ranks"]) == count
             and all(0 <= x <= config["tokens"] for x in config["accepted"])
             and all(x > 0 for x in config["ranks"]), "bad study settings")
     require(cap["enforced"] == (cap["memory_max"] is not None and cap["swap_off"]), "invalid hard cap claim")
@@ -212,7 +235,7 @@ def verify_trials(config, trials, cap):
 def verify_one(config, row, case, cap):
     rep, scope, name, arm = case
     require([row[k] for k in ("repeat", "scope", "policy")] == [rep, scope, name], "missing or reordered trial")
-    order = requests(config["lanes"], rep)
+    order = order_for(config, rep)
     expected = order if scope == "http" else [sum(order, [])]
     previous = None
     for p, ids in zip(row["phases"], expected, strict=True):
@@ -249,8 +272,9 @@ def distinguish(phases):
     """Demand actual I/O contrast on the same task order, independent of the hint."""
     def reads(p):
         return p["metrics"]["process_disk_read_bytes"]
-    cold = [reads(p) for p in phases[:2]]
-    warm = [reads(p) for p in phases[2:]]
+    half = len(phases)//2
+    cold = [reads(p) for p in phases[:half]]
+    warm = [reads(p) for p in phases[half:]]
     return (None not in cold+warm and sum(cold) > 0 and sum(cold) >= 2*sum(warm))
 
 
@@ -280,8 +304,45 @@ def matched_tail(data, control):
                 p95_ratio=float(percentile(ratios, 95)), worst_ratio=float(max(ratios)))
 
 
+def paired_requests(study, scope):
+    """Pair by block and submission point, never by return or duration order."""
+    config = study["settings"]
+    rows = [r for r in study["trials"] if r["scope"] == scope]
+    name = study["summary"]["results"][scope]["best_fixed"]["elapsed_ns"]
+    endpoints = config.get("local_chats", [bool(i % 2) for i in range(len(QUESTIONS))])
+    for block in range(config["repeats"]):
+        cells = {r["policy"]: r for r in rows if r["repeat"] == block}
+        def samples(arm):
+            return (v for p in cells[arm]["phases"] for v in p["samples"])
+        order = order_for(config, block)
+        positions = ((wave, pos, task) for wave, group in enumerate(order, 1)
+                     for pos, task in enumerate(group, 1))
+        for (wave, pos, task), a, b in zip(positions, samples("adaptive"), samples(name), strict=True):
+            require(a["task"] == b["task"] == task and a["tokens"] == b["tokens"], "wrong latency pair")
+            source = "chat" if endpoints[task] else "generate"
+            reduced = scope == "http" and config["cache_method"] != "natural" and wave <= len(order)//2
+            yield dict(scope=scope, lanes=config["lanes"], block=block+1, wave=wave, position=pos, task=task+1,
+                       source=source, reduced_cache_requested=reduced, fixed=name, tokens=a["tokens"],
+                       adaptive_first_ns=a["first_ns"], fixed_first_ns=b["first_ns"],
+                       adaptive_ns=a["elapsed_ns"], fixed_ns=b["elapsed_ns"],
+                       extra_ns=a["elapsed_ns"]-b["elapsed_ns"])
+
+
+def tail_detail(study, scope):
+    pairs = list(paired_requests(study, scope))
+    tail = max(pairs, key=lambda p: p["adaptive_ns"])
+    delay = max(pairs, key=lambda p: p["extra_ns"])
+    message = (f"Slowest adaptive request was task {tail['task']} in block {tail['block']}, "
+               f"wave {tail['wave']}. It took {tail['adaptive_ns']/1e6:,.2f} ms "
+               f"versus {tail['fixed_ns']/1e6:,.2f} ms with {tail['fixed']}.")
+    if delay["extra_ns"] > 0:
+        message += (f" The largest added delay was {delay['extra_ns']/1e6:,.2f} ms for task {delay['task']} "
+                    f"in block {delay['block']}, wave {delay['wave']}.")
+    return message
+
+
 def following(phases):
-    slow, warm = phases[:2], phases[-1]["metrics"]
+    slow, warm = phases[:len(phases)//2], phases[-1]["metrics"]
     return (any(p["metrics"]["adaptive_slow_windows"] and p["metrics"]["adaptive_grouped_reads"]
                 for p in slow) and warm["adaptive_wait_calls"] == 0 and warm["adaptive_span"] == 1
             and warm["adaptive_fast_windows"] > 0)
@@ -332,7 +393,7 @@ def finish_journal(output, doc):
 
 
 def study(o, tasks, rows, plan, cap):
-    config = settings(o, rows, plan)
+    config = settings(o, rows, plan, tasks)
     frozen = identity(o.model)
     cases = list(schedule(config))
     with journal(o.out, config, cap.summary(), cases) as (trials, append):
@@ -344,12 +405,12 @@ def study(o, tasks, rows, plan, cap):
             require(identity(o.model) == frozen, "model replaced during the comparison")
             print(f"Checking {j+1}/{len(cases)}  {scope}  {name}", file=sys.stderr, flush=True)
             run = http if scope == "http" else engine
-            phases = run(o, tasks, rows, plan, cap, arm, requests(o.lanes, repeat))
+            phases = run(o, tasks, rows, plan, cap, arm, order_for(config, repeat))
             row = dict(repeat=repeat, scope=scope, policy=name, phases=phases)
             verify_one(config, row, cases[j], cap.summary())
             append(row)
             trials.append(row)
-    require(settings(o, rows, plan) == config, "runtime or model bytes changed during the comparison")
+    require(settings(o, rows, plan, tasks) == config, "runtime or model bytes changed during the comparison")
     return dict(settings=config, trials=trials, summary=analyze(config, trials, cap.summary()))
 
 
@@ -365,6 +426,7 @@ def describe_comparison(study):
                      f"{pct['elapsed_ns']:+.1f}%, p95 improvement {pct['p95_ns']:+.1f}%, "
                      f"slowest improvement {pct['slowest_ns']:+.1f}%.")
         pair = record["matched_to_rate_winner"]
+        lines.append(tail_detail(study, scope))
         lines.append(f"{pair['slower']} of {pair['pairs']} matched requests took longer than with "
                      f"{record['best_fixed']['elapsed_ns']}. Worst latency ratio {pair['worst_ratio']:.2f}×.")
     lines.append(f"Observed at least twice the process read bytes in the first half on "
@@ -386,17 +448,25 @@ def check(doc):
             0 <= w["different_ranks"] <= w["diverged"] and 0 <= w["different_steps"] <= w["diverged"] and
             w["extra_decode_consumers"] >= w["shared"] and 0 <= w["largest_group"] <= doc["plan"]["lanes"],
             "invalid evidence for divergent consumers")
-    require(a["tasks"] == doc["http"]["streams"] == len(QUESTIONS) and
+    config = doc["comparison"]["settings"]
+    chats = config.get("local_chats")
+    task_count = len(config["accepted"])
+    require(a["tasks"] == doc["http"]["streams"] == task_count and
             a["token_ids"] == doc["http"]["metrics"]["accepted_tokens"] and
             a["observed_ranks"] == a["checked_ranks"] == doc["http"]["metrics"]["rank_outputs"],
             "incomplete live check")
     c = doc["comparison"]
-    config = c["settings"]
     require(config["model_bytes"] == doc["plan"]["file_bytes"] and config["lanes"] == doc["plan"]["lanes"]
             and config["width"] == doc["plan"]["effective_span"] and config["slots"] == doc["plan"]["slots"]
             and sum(config["accepted"]) == doc["audit"]["token_ids"]
             and sum(config["ranks"]) == doc["audit"]["checked_ranks"], "audit and workload disagree")
     require(c["summary"] == analyze(config, c["trials"], doc["cap"]), "changed study summary")
+    work = doc["work"]
+    expected = sum(map(len, order_for(config, 0)))
+    require(doc["http"]["chat"] == (sum(chats) if chats is not None else len(QUESTIONS)//2)
+            and work["reference_tasks"] == task_count and work["pilot_tasks"] == task_count*2
+            and work["trials"] == len(c["trials"]) and work["comparison_tasks"] == expected*len(c["trials"]),
+            "comparison and planned work differ")
     return describe_comparison(c)
 
 

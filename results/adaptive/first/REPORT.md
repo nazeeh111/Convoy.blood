@@ -4,11 +4,13 @@
 
 Checkpoint SHA-256 `0345eb478bc94ddf6848799b1d8b26682a12f676cad2e50a6b37ff3d0efdc9a4` (1,525,408 bytes). Each trial used 4 slots, planes layout, synchronous compute, batch 32, context 256, up to 6 generated tokens and the same 4 matched blocks. Cache method `F_NOCACHE`. The workload includes both raw prompts and rendered chat. Each timing row has to match the separately audited output text, token counts, prompt lengths, end reasons and total selected rank count.
 
-The HTTP test keeps the same process alive for A, B, A, B. When one group fills all 16 lanes, A and B contain the same ordered tasks. The first pair requests reduced caching when supported. The second pair uses ordinary caching. Each wave ends at the last completed client response. The direct engine processes the same ordered task list as one inbox under ordinary caching. Its request clock starts at admission. The two scopes have different clocks.
+The HTTP test keeps the same process alive for A, B, A, B. When one group fills all 16 lanes, A and B contain the same ordered tasks. The first half requests reduced caching when supported. The second half uses ordinary caching. Each wave ends at the last completed client response. The direct engine processes the same ordered task list as one inbox under ordinary caching. Its request clock starts at admission. The two scopes have different clocks.
 
 Device operations include all concurrent traffic on the measured drive. A process read byte is an OS accounting unit. An expert load is a logical weight transfer. None measures the others. No result here attributes the drive's physical reads to one process. A dash indicates missing data.
 
-[Server CSV](server.csv) · [Engine CSV](engine.csv) · [Fixed winners](effects.csv) · [All HTTP waves](waves.csv)
+[Server CSV](server.csv) · [Engine CSV](engine.csv) · [Fixed winners](effects.csv) · [All HTTP waves](waves.csv) · [Matched requests](pairs.csv)
+
+Task, block, wave and position numbers start at one. A wave in the engine table marks the original submission group in its one inbox. The source column identifies the HTTP input. Positive extra_ns means the adaptive request took longer than the same task with the fastest fixed configuration. Timing alone cannot identify the cause.
 
 ## Streaming HTTP at 8 lanes
 
@@ -37,9 +39,11 @@ Positive numbers favor feedback. Each omission removes the same block for every 
 
 Against the throughput winner, 84 of 128 matched requests were slower. The p95 of individual latency ratios was 1.84× and the largest ratio was 2.80×. A small denominator can make an individual ratio large. The slowest absolute completion appears in the table.
 
+Slowest adaptive request was task 5 in block 2, wave 3. It took 2,341.09 ms versus 971.44 ms with fixed-4-0. The largest added delay was 1,369.66 ms for task 5 in block 2, wave 3.
+
 ### Did the server react to the change?
 
-Process read bytes in the first two waves were at least twice those in the final two in 36 of 36 trials. The adaptive width moved in both directions in 4 of 4 blocks. Only 0 blocks passed the full transition check. That requires grouped reads during early stalls, a later fast window, a final width of one and no wait calls in the final wave.
+Process read bytes in the first half were at least twice those in the second half in 36 of 36 trials. The adaptive width moved in both directions in 4 of 4 blocks. Only 0 blocks passed the full transition check. That requires grouped reads during early stalls, a later fast window, a final width of one and no wait calls in the final wave.
 
 | Block | Wave | Process read MiB | Read batches | Groups | Final width | Wait calls | Wait ms | Slowest ms |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -86,3 +90,5 @@ Positive numbers favor feedback. Each omission removes the same block for every 
 | Slowest | 1 / 0 | -11.6% | -16.4% to -11.1% |
 
 Against the throughput winner, 47 of 128 matched requests were slower. The p95 of individual latency ratios was 4.80× and the largest ratio was 59.04×. A small denominator can make an individual ratio large. The slowest absolute completion appears in the table.
+
+Slowest adaptive request was task 6 in block 4, wave 2. It took 1,083.96 ms versus 506.33 ms with fixed-2-0. The largest added delay was 807.83 ms for task 14 in block 4, wave 2.

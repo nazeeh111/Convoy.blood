@@ -8,9 +8,11 @@
 
 After the [build](#run-the-server), run `./convoy doctor --model /path/to/model.gguf`. It checks the fit, compares greedy output and tests live Ollama streams without opening a port. It also counts fresh expert reads that served decoders **after their answers diverged**. Add `--plan` for metadata only. Build the [stock reference](docs/benchmark.md) to check every rank against independent llama.cpp.
 
-The [cache analysis](docs/cache-bound.md) puts a lower bound on the logical loads for your actual routes. Add `--fit` to verify how much cache would remove every reload on that sample. The check respects the existing byte limits. It never resizes a running server.
+The [cache analysis](docs/cache-bound.md) puts a lower bound on the logical loads for your actual routes. Add `--fit` to check whether the selected weights can stay resident. If they cannot, Convoy tests the largest useful cache allowed by your budget. The check respects the existing byte limits. It never resizes a running server.
 
 [Adaptive reads](docs/adaptive.md) are opt-in. Pass `--adaptive-reads` to `serve` or `engine` to widen contiguous reads during sustained stalls and stop waiting on warm work. Run `./convoy doctor --model /path/to/model.gguf --compare` for a matched comparison including the slowest request. The default stays fixed. A repeatable gain on a RAM-capped pretrained model remains unproven.
+
+For your own workload, add [`--prompts`](docs/adaptive.md#find-the-requests-that-got-slower) and `--out trial.json` to the comparison. Mix raw generation with multi-turn chats. `./convoy report trial.json --out report` shows the [slowest matching requests](results/adaptive/first/pairs.csv) by input number without including prompt text.
 
 The [1–16 lane adaptive audit](docs/adaptive.md#what-ran-on-the-release-build) matched 94,816 ordered expert selections, 2,576 output IDs and 512 HTTP replies on two small checkpoints. Of 2,370 fresh shared decoder reads, 1,861 served requests with different generated prefixes.
 

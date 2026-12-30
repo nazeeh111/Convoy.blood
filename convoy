@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [ "${1-}" = report ]; then
+    shift
+    exec "${PYTHON:-python3}" -B -E -S "$base/bench/mixed_report.py" "$@"
+fi
 if [ "${1-}" = doctor ]; then
     shift
     export LD_LIBRARY_PATH="$base/build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

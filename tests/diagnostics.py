@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from copy import deepcopy
 import json
 import os
@@ -53,6 +54,65 @@ def routes():
         assert groups[:2] == groups[2:]
         assert all(len(set(row)) == len(row) == n for row in groups)
     print("Checked row shapes, empty chunks, ordering, first differing rank and 1–16-lane waves.")
+
+
+def local_inputs():
+    turns = [{"role": "system", "content": "Keep it short."},
+             {"role": "user", "content": "東京?"}, {"role": "assistant", "content": "東京"},
+             {"role": "user", "content": "λ: x \\ y\n"}]
+    chat = doctor.local_task({"messages": turns}, 1)
+    assert chat.body(3, True)["messages"] == turns
+    assert chat.body(3, False)["prompt"] == (
+        "<|im_start|>system\nKeep it short.<|im_end|>\n<|im_start|>user\n東京?<|im_end|>\n"
+        "<|im_start|>assistant\n東京<|im_end|>\n<|im_start|>user\nλ: x \\ y\n<|im_end|>\n"
+        "<|im_start|>assistant\n")
+    for item in [None, "", " ", "\0", "π"*257, {}, {"messages": []},
+                 {"messages": turns, "options": {}}, {"messages": [dict(turns[0], images=[])]},
+                 {"messages": [dict(turns[0], role="function")]}, {"messages": [dict(turns[0], content=None)]},
+                 {"messages": [dict(turns[0], content="x"*512)]}]:
+        reject(lambda: doctor.local_task(item, 1))
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder)/"workload.json"
+        args = argparse.Namespace(prompts=source)
+        for payload in ('[]', '["X"]', '["X", "\\ud800"]',
+                        '["X", {"messages": [], "messages": []}]', '["X", "Y"]'*2):
+            source.write_text(payload)
+            reject(lambda: doctor.inputs(args))
+        source.write_text(json.dumps(["π"*256, {"messages": turns}]))
+        assert doctor.inputs(args) == [doctor.Task("π"*256), chat]
+    checked = 0
+    for num in range(2, 17):
+        for n in range(1, num+1):
+            for rep in range(4):
+                waves = study.requests(n, rep, num)
+                passes = (num+n-1)//n
+                assert len(waves) == 4*passes and waves == waves[:passes]*4
+                assert sorted(sum(waves[:passes], [])) == list(range(num))
+                assert all(len(w) == n for w in waves[:passes-1])
+                assert len(waves[-1]) == (num%n or n)
+                checked += 1
+    print(checked, "local schedules and strict multi-turn rendering verified.")
+
+
+def budgets():
+    # Neither payload nor cache ceilings are necessarily multiples of a slot.
+    import random
+    rng = random.Random(85113)
+    for _ in range(2048):
+        stride = rng.randint(10, 123456)
+        fixed = rng.randint(0, 1048576)
+        original = rng.randint(1, 64)
+        keys = rng.randint(1, 128)
+        payload = fixed + original*stride + rng.randint(0, 250*stride)
+        cache = original*stride + rng.randint(0, 250*stride)
+        plan = dict(slots=original, slot_bytes=stride, cache_bytes=original*stride,
+                    estimated_payload_bytes=fixed+original*stride,
+                    payload_limit_bytes=payload, cache_limit_bytes=cache)
+        result = doctor.fit_plan(plan, keys)
+        best = max(k for k in range(1,keys+1) if fixed+k*stride<=payload and k*stride<=cache)
+        assert result["slots"] == best and result["fits_all"] == (best == keys)
+        assert result["payload_bytes"] == fixed+best*stride
+    print("2,048 partial cache budgets checked by enumerating every slot count.")
 
 
 def cap_fixtures():
@@ -206,6 +266,15 @@ def live(o):
         assert fit["audit"]["cache_bound"]["min_slots_no_reload"] == 17
         too_small = json.loads(run("--fit", "--payload-mib", 1, "--lanes", 2).stdout)
         assert too_small["fit"]["status"] == "over_budget" and not too_small["fit"]["verified"]
+        partial = json.loads(run("--fit", "--payload-mib", 1, "--lanes", 2, "--slots", 2).stdout)
+        attempt = partial["fit"]
+        assert attempt["status"] == "partial" and attempt["verified"] and not attempt["fits_all"]
+        assert attempt["slots"] == 6 and attempt["extra_slot_bytes"] == 4*49152
+        assert attempt["engine_loads"] >= attempt["cache_bound"]["min_loads"]
+        for mode, start in (("engine", "audit"), ("http", "http")):
+            assert attempt[mode+"_saved"]+attempt[mode+"_loads"] == partial[start]["metrics"]["fetches"]
+        limited = json.loads(run("--fit", "--cache-mib", 1, "--lanes", 16, "--slots", 4).stdout)["fit"]
+        assert limited["status"] == "partial" and limited["slots"] == 21
         enough = json.loads(run("--fit", "--slots", 24, "--lanes", 4).stdout)
         assert enough["fit"]["status"] == "already_resident" and enough["fit"]["verified"]
         fallback = json.loads(run("--oracle", d/"none", "--lanes", 1, "--tokens", 4).stdout)
@@ -225,6 +294,46 @@ def live(o):
         receipt(data)
         run("--out", target, status=2)
         assert target.read_text() == p.stdout
+        # Five tasks on two lanes must include the last, shorter wave in
+        # each pass. Keep conversation and file contents out of all reports.
+        private.write_text(json.dumps(["France:", {"messages": [
+            {"role": "system", "content": marker}, {"role": "user", "content": "Name the city."},
+            {"role": "assistant", "content": "東京"}, {"role": "user", "content": "Capital?"}
+        ]}, "λ: x \\ y\n", {"messages": [{"role": "user", "content": "Read 7."}]}, "2 + 3 = "]))
+        flags = ("--compare", "--prompts", private, "--scratch", d, "--read-span", 2,
+                 "--window-us", 0, "--reserve-gib", o.reserve_gib, "--min-free-percent", o.min_free_percent,
+                 "--tokens", 3, "--lanes", 2, "--slots", 4)
+        plan = json.loads(run(*flags, "--plan").stdout)["work"]
+        assert plan["comparison_tasks"] == 120 and plan["reference_tasks"] == 5
+        local = d/"local.json"
+        result = run(*flags, "--out", local)
+        assert marker not in result.stdout+result.stderr and str(d) not in result.stdout
+        private_doc = json.loads(local.read_text())
+        assert private_doc["work"] == plan and private_doc["http"]["chat"] == 2
+        receipt(private_doc)
+        for r in private_doc["comparison"]["trials"]:
+            expected = [2,2,1]*4 if r["scope"]=="http" else [20]
+            assert [len(p["samples"]) for p in r["phases"]] == expected
+        report = d/"summary"
+        cmd = [ROOT/"convoy", "report", local, "--out", report]
+        subprocess.run(cmd, check=True, timeout=60)
+        subprocess.run([*cmd, "--check"], check=True, timeout=60)
+        assert not report.stat().st_mode & 0o077
+        assert all(marker not in p.read_text() and str(d) not in p.read_text() for p in report.iterdir())
+        with (report/"pairs.csv").open() as f:
+            pairs = list(csv.DictReader(f))
+        assert len(pairs) == 40 and sum(p["source"]=="chat" for p in pairs) == 16
+        assert all(int(p["extra_ns"])==int(p["adaptive_ns"])-int(p["fixed_ns"]) for p in pairs)
+        assert len((report/"waves.csv").read_text().splitlines()) == 37
+        wrong = deepcopy(private_doc)
+        wrong["comparison"]["settings"]["local_chats"][0] = True
+        reject(lambda: study.check(wrong), "planned work")
+        wrong = deepcopy(private_doc)
+        wrong["work"]["comparison_tasks"] -= 1
+        reject(lambda: study.check(wrong), "planned work")
+        private.write_text(json.dumps(["France:", "capital:"]))
+        assert json.loads(run("--prompts", private, "--plan").stdout)["plan"]["lanes"] == 2
+        run("--prompts", private, "--plan", "--lanes", 3, status=2)
     print("Verified a live plan, rejected budget, private inputs, fallback, both endpoints and a paired run.")
 
 
@@ -239,6 +348,8 @@ if __name__ == "__main__":
     if not __debug__:
         p.error("run without -O")
     routes()
+    local_inputs()
+    budgets()
     cap_fixtures()
     sensitivity()
     if a.receipt:

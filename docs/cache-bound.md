@@ -2,12 +2,16 @@
 
 Run `./convoy doctor --model "$MODEL"` after [building Convoy](../README.md#run-the-server). It measures the routes chosen for the probe, estimates the minimum number of expert slots needed to avoid all reloads, and bounds how many logical loads and read batches any change of scheduling could still remove. The [calculation](../bench/cache_bound.py) runs on the CPU using the already observed routes. It needs no second model pass.
 
-Use `--fit` to check the sufficient slot count in practice. If the current slots hold every selected key, the diagnostic checks that each was fetched once. Otherwise it checks the proposed count against the existing byte limits and current headroom. When feasible it runs the engine and HTTP probe again on the original file, with the same prompts, context length, lane count and greedy settings. The previous processes have already exited. Only the number of slots changes. Every rank and generated ID has to match the first audit. Both new processes must load each selected expert exactly once. Nothing is installed or persisted as a serving preference.
+Use `--fit` to check the result in practice. If the current cache can hold every selected key, the diagnostic checks that each was fetched once. Otherwise it chooses the smaller of the working set and the maximum slot count admitted by both the cache and payload limits. If the count increases and current headroom permits it, the diagnostic starts fresh engine and HTTP processes. The previous processes have already exited. It uses the same file, prompts, context, lane count, requested read width and greedy settings. Every engine rank and generated ID has to match the first audit. Every stream must match the first answer and counts.
+
+A full fit requires exactly one load per selected key in both processes. A partial fit reports the actual changes, including any increases, and recomputes the load and batch bounds. Extra slots can change the feasible read width and execution order. A single check gives no latency guarantee. Nothing is installed or persisted as a serving preference.
 
 ```sh
 ./convoy doctor --model "$MODEL" --lanes 4 --slots 4 --fit --plan
 ./convoy doctor --model "$MODEL" --lanes 4 --slots 4 --fit
 ```
+
+For a small partial fit, use `./convoy doctor --model examples/cues.gguf --slots 2 --lanes 2 --payload-mib 1 --fit`. Two padded contexts leave room for six slots. The second run uses four extra slots, or 196,608 bytes. With six slots already requested the diagnostic skips the second run. The [preflight calculation](preflight.md#small-reproducible-check) shows the byte budget.
 
 A slot stores one complete expert at one layer. Two equal numeric IDs at different layers are different keys. A logical load brings all three matrices into a slot. A batch can bring several consecutive keys from one layer in three file stripes. OS-level caching, short reads, request latency and physical SSD activity are separate measurements.
 

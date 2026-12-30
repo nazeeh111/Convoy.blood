@@ -1,0 +1,18 @@
+[
+  "The shortest path around the lake is",
+  {
+    "messages": [
+      {"role": "system", "content": "Reply in a single word."},
+      {"role": "user", "content": "Which city is the capital of Japan?"},
+      {"role": "assistant", "content": "Tokyo"},
+      {"role": "user", "content": "And of Peru?"}
+    ]
+  },
+  "def nth_square(n):\n    return ",
+  {
+    "messages": [
+      {"role": "user", "content": "東京の春はどんな季節ですか？"}
+    ]
+  },
+  "In a proof by contradiction, assume"
+]

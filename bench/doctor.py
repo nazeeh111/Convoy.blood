@@ -58,28 +58,61 @@ GAUGES = ("peak_rss_bytes", "max_turn_gap", "turn_gap_limit", "adaptive_span",
 class Task:
     prompt: str
     chat: bool = False
+    history: tuple[tuple[str, str], ...] = ()
+
+    def turns(self):
+        return self.history or (("user", self.prompt),)
 
     def rendered(self):
         if self.chat:
-            return "<|im_start|>user\n" + self.prompt + "<|im_end|>\n<|im_start|>assistant\n"
+            return "".join("<|im_start|>"+role+"\n"+body+"<|im_end|>\n"
+                           for role, body in self.turns()) + "<|im_start|>assistant\n"
         return self.prompt
 
     def body(self, limit, stream):
         data = dict(model="convoy", stream=stream, options=dict(temperature=0, num_predict=limit))
         if self.chat and stream:
-            return dict(data, messages=[dict(role="user", content=self.prompt)])
+            return dict(data, messages=[dict(role=role, content=body) for role, body in self.turns()])
         return dict(data, raw=True, prompt=self.rendered())
+
+
+def local_task(item, index):
+    reason = f"task {index} must be a raw string or a messages object with text-only ChatML turns"
+    if isinstance(item, str):
+        task = Task(item)
+        require(bool(item.strip()), reason)
+    else:
+        require(isinstance(item, dict) and set(item) == {"messages"} and
+                isinstance(item["messages"], list) and 1 <= len(item["messages"]) <= 512, reason)
+        history = []
+        for turn in item["messages"]:
+            require(isinstance(turn, dict) and set(turn) == {"role", "content"} and
+                    turn["role"] in ("user", "assistant", "system") and isinstance(turn["content"], str), reason)
+            history.append((turn["role"], turn["content"]))
+        task = Task("", True, tuple(history))
+    rendered = task.rendered()
+    require("\0" not in rendered and len(rendered.encode("utf-8")) <= 512,
+            f"task {index} must fit 512 rendered UTF-8 bytes and contain no NUL")
+    return task
 
 
 def inputs(o):
     if o.prompts:
+        def strict_object(pairs):
+            obj = dict(pairs)
+            require(len(obj) == len(pairs), "duplicate key in local workload")
+            return obj
         require(o.prompts.is_file() and o.prompts.stat().st_size <= 65536,
                 "expected a small UTF-8 JSON array of local prompts")
-        qs = json.loads(o.prompts.read_text(encoding="utf-8"))
-        require(isinstance(qs, list) and 2 <= len(qs) <= 16 and
-                all(isinstance(q, str) and q.strip() and "\0" not in q and len(q.encode()) <= 512 for q in qs),
-                "provide 2–16 nonempty strings of up to 512 bytes")
-        return [Task(q) for q in qs]
+        try:
+            with o.prompts.open("rb") as f:
+                raw = f.read(65537)
+            require(len(raw) <= 65536, "local workload exceeds 64 KiB")
+            qs = json.loads(raw.decode("utf-8"), object_pairs_hook=strict_object)
+            require(isinstance(qs, list) and 2 <= len(qs) <= 16, "provide 2–16 local tasks")
+            return [local_task(item, i) for i, item in enumerate(qs, 1)]
+        except (UnicodeError, json.JSONDecodeError, RecursionError):
+            raise ValueError("expected valid UTF-8 JSON in the local workload") from None
     count = 16 if o.compare else max(2, o.lanes)
     return [Task(q, bool(i % 2)) for i, q in enumerate(QUESTIONS[:count])]
 
@@ -389,30 +422,38 @@ def live(o, tasks, rows, cap):
                 slowest_ns=max(s["elapsed_ns"] for s in samples), metrics=difference(before, after))
 
 
-def confirm(o, tasks, rows, audit_result, http_result, plan, cap):
-    """Test a sufficient slot count on the same work, with no second oracle."""
-    limit = audit_result["cache_bound"]
-    count = limit["sufficient_slots"]
+def fit_plan(plan, needed):
+    """Largest useful cache that both explicit byte limits admit."""
     base = plan["estimated_payload_bytes"] - plan["cache_bytes"]
-    target = base + count*plan["slot_bytes"]
-    result = dict(slots=count, payload_bytes=target, verified=False)
+    stride = plan["slot_bytes"]
+    available = min(plan["payload_limit_bytes"]-base, plan["cache_limit_bytes"])
+    slots = min(needed, 65536, available//stride)
+    require(slots >= min(needed, plan["slots"]), "inconsistent cache budget")
+    return dict(slots=slots, payload_bytes=base+slots*stride, verified=False, fits_all=slots == needed)
+
+
+def confirm(o, tasks, rows, audit_result, http_result, plan, cap):
+    """Try one additional feasible cache size on the same work and verify parity."""
+    count = audit_result["cache_bound"]["sufficient_slots"]
+    result = fit_plan(plan, count)
+    slots = result["slots"]
     if count <= plan["slots"]:
         require(audit_result["metrics"]["fetches"] == http_result["metrics"]["fetches"] == count,
                 "the full working set fits but a key was fetched twice")
         return dict(result, status="already_resident", verified=True)
-    if count > 65536 or target > plan["payload_limit_bytes"] or count*plan["slot_bytes"] > plan["cache_limit_bytes"]:
+    if slots <= plan["slots"]:
         return dict(result, status="over_budget")
-    if target > cap.budget()*MIB:
+    if result["payload_bytes"] > cap.budget()*MIB:
         return dict(result, status="low_headroom")
     if o.min_free_percent:
         from measure import guard
         guard(ROOT, 0, o.min_free_percent)
     candidate = copy(o)
-    candidate.slots = count
+    candidate.slots = slots
     candidate.automatic_lanes = False
     probe = inspect(candidate, cap)
-    require(probe["within_limits"] and probe["slots"] == count and probe["lanes"] == plan["lanes"]
-            and probe["estimated_payload_bytes"] == target, "cache confirmation plan changed")
+    require(probe["within_limits"] and probe["slots"] == slots and probe["lanes"] == plan["lanes"]
+            and probe["estimated_payload_bytes"] == result["payload_bytes"], "cache confirmation plan changed")
     cmd = [*common(candidate, "engine", o.model), "--audit"]
     observed, metrics = invoke(cmd, [json.dumps(t.body(o.tokens, False)) for t in tasks], cap=cap)
     validate(metrics, candidate)
@@ -421,16 +462,18 @@ def confirm(o, tasks, rows, audit_result, http_result, plan, cap):
         require(actual["done_reason"] == ref["done_reason"] and actual["response"] == ref["response"],
                 f"cache confirmation changed reply {i+1}")
     require(metrics["rank_outputs"] == audit_result["observed_ranks"] and
-            metrics["accepted_tokens"] == audit_result["token_ids"] and metrics["fetches"] == count,
-            "full-cache engine did not reach the compulsory load count")
+            metrics["accepted_tokens"] == audit_result["token_ids"], "cache confirmation changed work")
+    bound = diagnose(rows, probe, metrics)
     second = live(candidate, tasks, rows, cap)
-    require(second["metrics"]["fetches"] == count and
-            second["metrics"]["rank_outputs"] == metrics["rank_outputs"],
-            "full-cache HTTP did not reach the compulsory load count")
-    return dict(result, status="confirmed", verified=True, engine_loads=count, http_loads=count,
-                engine_saved=audit_result["metrics"]["fetches"]-count,
-                http_saved=http_result["metrics"]["fetches"]-count,
-                extra_slot_bytes=target-plan["estimated_payload_bytes"])
+    engine, http = metrics["fetches"], second["metrics"]["fetches"]
+    require(second["metrics"]["rank_outputs"] == metrics["rank_outputs"], "HTTP cache check changed work")
+    if result["fits_all"]:
+        require(engine == http == count, "full-cache check did not reach the compulsory load count")
+    return dict(result, status="confirmed" if result["fits_all"] else "partial", verified=True,
+                engine_loads=engine, http_loads=http, cache_bound=bound, effective_span=probe["effective_span"],
+                engine_saved=audit_result["metrics"]["fetches"]-engine,
+                http_saved=http_result["metrics"]["fetches"]-http,
+                extra_slot_bytes=result["payload_bytes"]-plan["estimated_payload_bytes"])
 
 
 def options(argv):
@@ -439,7 +482,7 @@ def options(argv):
     p.add_argument("--plan", action="store_true", help="only inspect metadata, never load contexts")
     p.add_argument("--json", action="store_true", help="print sanitized machine-readable results")
     p.add_argument("--fit", action="store_true",
-                   help="also test enough slots for the observed keys, within the same byte limits")
+                   help="test the observed working set or the largest partial cache within both byte limits")
     p.add_argument("--lanes", type=int, help="1–16, fit up to four when omitted")
     p.add_argument("--tokens", type=int, default=4, help="greedy output limit, 1–32")
     p.add_argument("--ctx", type=int, default=256)
@@ -452,7 +495,7 @@ def options(argv):
     p.add_argument("--sweep-turns", type=int, default=0)
     p.add_argument("--read-span", type=int, default=4)
     p.add_argument("--window-us", type=int, default=100)
-    p.add_argument("--prompts", type=Path, help="private local JSON array of raw prompts")
+    p.add_argument("--prompts", type=Path, help="local JSON array of strings and text-only messages objects")
     p.add_argument("--max-audit-ranks", type=int, default=1 << 22, help="cap the in-memory route comparison")
     p.add_argument("--binary", type=Path, default=ROOT/"build/convoy", help=argparse.SUPPRESS)
     p.add_argument("--oracle", type=Path, default=ROOT/"build/llama-batch", help=argparse.SUPPRESS)
@@ -481,8 +524,6 @@ def options(argv):
         p.error("use a positive --max-audit-ranks")
     if o.compare and o.fit:
         p.error("choose --fit for a capacity check or --compare for a matched policy study")
-    if o.prompts and o.compare:
-        p.error("use the built-in paired workload for --compare")
     if o.repeats != 1 and not o.compare:
         p.error("--repeats requires --compare")
     if o.out and (o.out.exists() or o.out.is_symlink() or not o.out.parent.is_dir()):
@@ -542,10 +583,17 @@ def describe(doc):
     if fit and fit["status"] == "confirmed":
         lines.append(f"Verified --slots {hi} on fresh runs. An extra {fit['extra_slot_bytes']/MIB:.2f} MiB "
                      f"eliminated {fit['engine_saved']} engine and {fit['http_saved']} HTTP reloads.")
+    elif fit and fit["status"] == "partial":
+        lines.append(f"The byte limits allowed --slots {fit['slots']} of {hi} distinct keys. "
+                     f"With {fit['extra_slot_bytes']/MIB:.2f} MiB more, loads changed from "
+                     f"{a['metrics']['fetches']} to {fit['engine_loads']} on the engine and from "
+                     f"{s['metrics']['fetches']} to {fit['http_loads']} on HTTP.")
+        lines.append(f"At least {fit['cache_bound']['min_loads']} engine loads remained necessary. "
+                     f"The new width ceiling was {fit['effective_span']}.")
     elif fit and not fit["verified"]:
         lines.append("Skipped the larger run. It would exceed the cache, payload or available-memory limit.")
     elif not fit and hi > p["slots"] and "comparison" not in doc:
-        lines.append("Use --fit to verify the full working set within your byte limits.")
+        lines.append("Use --fit to test the largest useful cache within your byte limits.")
     c = a["aligned"]
     if c["decode_ranks"]:
         lines.append(f"With aligned, cold decode layers, {c['decode_ranks']} rank requests would need "
@@ -577,7 +625,7 @@ def workload(o, plan, count):
         from readstudy import policies
         arms = len(policies(plan["effective_span"], o.window_us))
     trials = 2*arms*o.repeats
-    timed = trials*4*o.lanes
+    timed = trials*4*(count if o.prompts else o.lanes)
     # Each expert is served at most once per parked lane and layer, even
     # if all 64 prompt positions selected it. Intermediate prompt chunks
     # have no final-layer work. Maximize over all allowed decode lengths.
@@ -599,10 +647,13 @@ def examine(o):
     require(o.binary.is_file(), "build the executable with make setup && make")
     src = identity(o.model)
     cap = Cap(o.model, o.require_hard_cap)
+    tasks = inputs(o) if o.prompts else None
+    if tasks and o.automatic_lanes:
+        o.lanes = min(o.lanes, len(tasks))
     plan = inspect(o, cap)
     doc = dict(schema=1, plan=plan, cap=cap.summary())
     if plan["within_limits"]:
-        tasks = inputs(o)
+        tasks = tasks or inputs(o)
         require(len(tasks) >= o.lanes, "provide at least one prompt per lane or reduce --lanes")
         doc["work"] = workload(o, plan, len(tasks))
     if plan["within_limits"] and not o.plan:

@@ -5,10 +5,11 @@ import argparse
 import csv
 import io
 import json
+import os
 from pathlib import Path
 
 from pressure import MIB, require
-from readstudy import SCOPES, SCORE, check, statistics
+from readstudy import SCOPES, SCORE, check, paired_requests, statistics, tail_detail
 
 
 def table(rows):
@@ -38,9 +39,13 @@ def phases(receipt):
             continue
         for i, item in enumerate(row["phases"], 1):
             m = item["metrics"]
+            half = len(row["phases"])//2
+            group = "A" if i%2 else "B"
+            if "local_chats" in c["settings"]:
+                group = str(1+(i-1)%(half//2))
             yield dict(lanes=n, repeat=row["repeat"]+1, policy=row["policy"], wave=i,
-                       request_group="A" if i%2 else "B", reduced_cache_requested=(
-                           i <= 2 and c["settings"]["cache_method"] != "natural"),
+                       request_group=group, reduced_cache_requested=(
+                           i <= half and c["settings"]["cache_method"] != "natural"),
                        slowest_ms=item["elapsed_ns"]/1e6, process_read_bytes=m["process_disk_read_bytes"],
                        whole_device_reads=m["device_read_ops"], keys=m["fetches"], batches=m["read_batches"],
                        groups=m["adaptive_grouped_reads"] if row["policy"]=="adaptive" else None,
@@ -67,6 +72,7 @@ def outputs(receipts):
     rows = {s: [] for s in SCOPES}
     waves = []
     effects = []
+    pairs = []
     sections = []
     replies = runs = 0
     same = first = None
@@ -88,6 +94,7 @@ def outputs(receipts):
             r = summary["results"][scope]
             controls, delta = r["best_fixed"], r["advantage_pct"]
             paired = r["matched_to_rate_winner"]
+            pairs.extend(paired_requests(c, scope))
             trials = [t for t in c["trials"] if t["scope"]==scope]
             title = "Streaming HTTP" if scope=="http" else "Direct engine"
             lines = [f"## {title} at {n} lanes","",
@@ -123,9 +130,10 @@ def outputs(receipts):
                           f"were slower. The p95 of individual latency ratios was {paired['p95_ratio']:.2f}× "
                           f"and the largest ratio was {paired['worst_ratio']:.2f}×. A small denominator can "
                           "make an individual ratio large. The slowest absolute completion appears in the table.",""])
+            lines.extend([tail_detail(c, scope), ""])
             if scope=="http":
                 lines.extend(["### Did the server react to the change?","",
-                              f"Process read bytes in the first two waves were at least twice those in the final two "
+                              "Process read bytes in the first half were at least twice those in the second half "
                               f"in {summary['observed_io_contrast']} of {summary['servers']} trials. The adaptive width "
                               f"moved in both directions in {summary['reversed_width']} of {config['repeats']} blocks. "
                               f"Only {summary['cold_groups_warm_no_wait']} blocks passed the full transition check. "
@@ -146,6 +154,15 @@ def outputs(receipts):
     memory = (f"Linux cgroup memory.max of {cap['memory_max']/MIB:,.1f} MiB with swap off."
               if cap["enforced"] else "No swap-free hard RAM limit was verified.")
     compute = "synchronous compute" if same["sync"] else "pipelined compute"
+    traffic = "The workload includes both raw prompts and rendered chat."
+    pattern = ("The HTTP test keeps the same process alive for A, B, A, B. When one group fills all 16 lanes, "
+               "A and B contain the same ordered tasks.")
+    if "local_chats" in first:
+        count = len(first["local_chats"])
+        chat = sum(first["local_chats"])
+        traffic = f"The local workload has {chat} chat and {count-chat} raw tasks."
+        pattern = ("Each block shuffles every task once. One server handles four identical passes, "
+                   "including a shorter last wave when the lane count does not divide the task count.")
     lines = ["# Mixed expert reads in one running server","",
              f"**Fixed scheduling remains the default.** {runs:,} timed trials completed {replies:,} replies. "
              f"{memory} This comparison alone cannot establish a gain on an out-of-core pretrained model.","",
@@ -153,20 +170,23 @@ def outputs(receipts):
              f"Each trial used {first['slots']} slots, {first['layout']} layout, {compute}, "
              f"batch {first['batch']}, context {first['ctx']}, up to {first['tokens']} generated tokens "
              f"and the same {first['repeats']} matched blocks. Cache method `{first['cache_method']}`. "
-             "The workload includes both raw prompts and rendered chat. Each timing row has to match the separately "
+             f"{traffic} Each timing row has to match the separately "
              "audited output text, token counts, prompt lengths, end reasons and total selected rank count.","",
-             "The HTTP test keeps the same process alive for A, B, A, B. When one group fills all 16 lanes, "
-             "A and B contain the same ordered tasks. The first pair requests reduced "
-             "caching when supported. The second pair uses ordinary caching. Each wave ends at the last "
+             f"{pattern} The first half requests reduced "
+             "caching when supported. The second half uses ordinary caching. Each wave ends at the last "
              "completed client response. The direct engine processes the same ordered task list as one inbox "
              "under ordinary caching. Its request clock starts at admission. The two scopes have different clocks.","",
              "Device operations include all concurrent traffic on the measured drive. A process read byte is "
              "an OS accounting unit. An expert load is a logical weight transfer. None measures the others. "
              "No result here attributes the drive's physical reads to one process. A dash indicates missing data.","",
              "[Server CSV](server.csv) · [Engine CSV](engine.csv) · [Fixed winners](effects.csv) · "
-             "[All HTTP waves](waves.csv)","",*sections]
+             "[All HTTP waves](waves.csv) · [Matched requests](pairs.csv)","",
+             "Task, block, wave and position numbers start at one. A wave in the engine table marks "
+             "the original submission group in its one inbox. The source column identifies the HTTP input. "
+             "Positive extra_ns means the adaptive request took longer than the same task with the "
+             "fastest fixed configuration. Timing alone cannot identify the cause.","",*sections]
     return {"REPORT.md":"\n".join(lines),"server.csv":table(rows["http"]),"engine.csv":table(rows["engine"]),
-            "waves.csv":table(waves),"effects.csv":table(effects)}
+            "waves.csv":table(waves),"effects.csv":table(effects),"pairs.csv":table(pairs)}
 
 
 def main():
@@ -177,7 +197,8 @@ def main():
     opts = p.parse_args()
     result = outputs([json.loads(path.read_text()) for path in opts.receipts])
     if not opts.check:
-        opts.out.mkdir(parents=True, exist_ok=False)
+        os.umask(0o077)
+        opts.out.mkdir(mode=0o700, parents=True, exist_ok=False)
     for name, contents in result.items():
         path = opts.out/name
         if not opts.check:
