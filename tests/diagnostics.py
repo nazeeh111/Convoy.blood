@@ -94,6 +94,27 @@ def local_inputs():
     print(checked, "local schedules and strict multi-turn rendering verified.")
 
 
+def filters():
+    old = dict(adaptive_stall_ns=60, adaptive_grace_ns=100, adaptive_wait_calls=2)
+    doctor.check_filter(old, True)
+    current = dict(old, adaptive_late_wakes=1, adaptive_filtered_ns=59, adaptive_wait_cooldown=0)
+    doctor.check_filter(current, True)
+    doctor.check_filter(dict(current, adaptive_grace_ns=0, adaptive_wait_cooldown=128), True)
+    reject(lambda: doctor.check_filter(current, False))
+    reject(lambda: doctor.check_filter(dict(old, adaptive_late_wakes=1), True))
+    for k, value in (("adaptive_wait_cooldown", 1), ("adaptive_filtered_ns", 61),
+                     ("adaptive_late_wakes", 3), ("adaptive_wait_cooldown", -1),
+                     ("adaptive_filtered_ns", True)):
+        reject(lambda: doctor.check_filter(dict(current, **{k:value}), True))
+    # Counters accumulate, while the suspension length is a gauge that can fall.
+    before = dict.fromkeys((*doctor.READ_COUNTERS, *doctor.GAUGES, *doctor.DEVICE), 0)
+    before.update(current, adaptive_grace_ns=0, adaptive_wait_cooldown=120, adaptive_reads=True)
+    after = dict(before, adaptive_stall_ns=150, adaptive_filtered_ns=79, adaptive_wait_cooldown=98)
+    delta = doctor.difference(before, after)
+    assert delta["adaptive_filtered_ns"] == 20 and delta["adaptive_wait_cooldown"] == 98
+    reject(lambda: doctor.difference(before, dict(after, adaptive_filtered_ns=29)))
+
+
 def budgets():
     # Neither payload nor cache ceilings are necessarily multiples of a slot.
     import random
@@ -318,7 +339,7 @@ def live(o):
         cmd = [ROOT/"convoy", "report", local, "--out", report]
         subprocess.run(cmd, check=True, timeout=60)
         subprocess.run([*cmd, "--check"], check=True, timeout=60)
-        assert not report.stat().st_mode & 0o077
+        assert not report.stat().st_mode & 0o077 and (report/"index.html").is_file()
         assert all(marker not in p.read_text() and str(d) not in p.read_text() for p in report.iterdir())
         with (report/"pairs.csv").open() as f:
             pairs = list(csv.DictReader(f))
@@ -349,6 +370,7 @@ if __name__ == "__main__":
         p.error("run without -O")
     routes()
     local_inputs()
+    filters()
     budgets()
     cap_fixtures()
     sensitivity()

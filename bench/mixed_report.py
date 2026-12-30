@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 
+from mixed_view import render
 from pressure import MIB, require
 from readstudy import SCOPES, SCORE, check, paired_requests, statistics, tail_detail
 
@@ -136,7 +137,7 @@ def outputs(receipts):
                               "Process read bytes in the first half were at least twice those in the second half "
                               f"in {summary['observed_io_contrast']} of {summary['servers']} trials. The adaptive width "
                               f"moved in both directions in {summary['reversed_width']} of {config['repeats']} blocks. "
-                              f"Only {summary['cold_groups_warm_no_wait']} blocks passed the full transition check. "
+                              f"{summary['cold_groups_warm_no_wait']} of {config['repeats']} blocks passed the full transition check. "
                               "That requires grouped reads during early stalls, a later fast window, a final width of one "
                               "and no wait calls in the final wave.","",
                               "| Block | Wave | Process read MiB | Read batches | Groups | Final width | Wait calls | Wait ms | Slowest ms |",
@@ -179,13 +180,14 @@ def outputs(receipts):
              "Device operations include all concurrent traffic on the measured drive. A process read byte is "
              "an OS accounting unit. An expert load is a logical weight transfer. None measures the others. "
              "No result here attributes the drive's physical reads to one process. A dash indicates missing data.","",
-             "[Server CSV](server.csv) · [Engine CSV](engine.csv) · [Fixed winners](effects.csv) · "
+             "[Interactive matched requests](index.html) · [Server CSV](server.csv) · [Engine CSV](engine.csv) · "
+             "[Fixed winners](effects.csv) · "
              "[All HTTP waves](waves.csv) · [Matched requests](pairs.csv)","",
              "Task, block, wave and position numbers start at one. A wave in the engine table marks "
              "the original submission group in its one inbox. The source column identifies the HTTP input. "
              "Positive extra_ns means the adaptive request took longer than the same task with the "
              "fastest fixed configuration. Timing alone cannot identify the cause.","",*sections]
-    return {"REPORT.md":"\n".join(lines),"server.csv":table(rows["http"]),"engine.csv":table(rows["engine"]),
+    return {"index.html":render(receipts),"REPORT.md":"\n".join(lines),"server.csv":table(rows["http"]),"engine.csv":table(rows["engine"]),
             "waves.csv":table(waves),"effects.csv":table(effects),"pairs.csv":table(pairs)}
 
 

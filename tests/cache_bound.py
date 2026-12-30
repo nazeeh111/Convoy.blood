@@ -222,6 +222,39 @@ def exhaustive():
     print(trials, "complete small scheduling problems with no overclaim of unavoidable work.")
 
 
+def schedules():
+    # The exact solver has no notion of next-use ordering or cut witnesses.
+    # A single sequence of unions enforces the row barrier between waves.
+    rng = random.Random(8718)
+    matched = 0
+    for _ in range(256):
+        q = [[rng.choices(range(5), k=rng.randint(1,3)) for _ in range(rng.randint(1,5))]
+             for _ in range(rng.randint(1,4))]
+        lanes = rng.randint(1, len(q))
+        slots = rng.randint(1, 4)
+        waves = bound.aligned(q, lanes)
+        expected = []
+        for start in range(0, len(q), lanes):
+            batch = q[start:start+lanes]
+            for index in range(max(map(len, batch))):
+                expected.append(set(k for r in batch if index < len(r) for k in r[index]))
+        assert list(map(set, waves)) == expected
+        low = bound.solve(q, slots, 5, 1, lanes)[0]["min_loads"]
+        actual = exact([waves], slots, 5, 1, 1)[0]
+        result = bound.optimum(waves, slots)
+        assert low <= actual == result["min_loads"]
+        assert result["gap_floor"] <= actual
+        matched += result["gap_floor"] == actual
+    assert 0 < matched < 256
+    for bad in ([], [[]], [[(1,0),(2,0)]], [[(0,1),(1,0)]], [[(1,0),(1,0)]]):
+        try:
+            bound.replay_slots([(0,1)], 1, bad)
+        except ValueError:
+            continue
+        raise AssertionError("broken schedule accepted")
+    print("256 exact row schedules,", matched, "also certified by the independent gap bound.")
+
+
 def observed():
     doc = json.loads((ROOT/"results/graphs/live-feedback.json").read_text())
     sequences = {name:bound.routes(rows, 8) for name, rows in doc["references"].items()}
@@ -270,5 +303,6 @@ if __name__ == "__main__":
     gaps()
     intervals()
     exhaustive()
+    schedules()
     observed()
     published_table()

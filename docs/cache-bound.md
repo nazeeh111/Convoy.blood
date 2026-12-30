@@ -32,6 +32,10 @@ At 16 lanes the last row leaves a wide gap. The proof rules out eliminating more
 
 The Cues routes require **at least 17 slots** to avoid all reloads. All 24 selected keys fit in 24 slots. For Shakespeare the bracket is **18 to 23**. A necessary capacity can still be insufficient in a real execution. Keeping every distinct key is sufficient for any order. Other prompts can have a different working set.
 
+## How much does replacement alone buy?
+
+The diagnostic also aligns each cohort by graph row and solves the [fixed-wave problem](wave-optimum.md) exactly. It assigns a real slot to every miss. A tie on the next wave can reverse which key is worth keeping. This offline calculation includes prefill and keeps its cache across successive cohorts. Compare it with the unrestricted bound above. Reordering work across graph rows can change the optimum.
+
 ## What exactly is proved?
 
 Start with an empty expert cache of S whole slots. At most N requests can be in service at once. Preserve the selected keys of every graph row and the order of rows in each request. Each key belongs to a single immutable model and layer. Ranks inside a row can run in any order. Keep the only reusable copies of expert weights in those S slots. Each logical read batch contains at most W consecutive keys from the same layer, without gaps or unselected padding. A slot stays occupied while the key is used. Cache replacement, grouping, queue order and arrival timing are otherwise free.

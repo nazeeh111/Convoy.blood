@@ -12,6 +12,8 @@ A router selects *K* experts per token and layer. Two prompts can have unrelated
 
 [APRO-MoE](https://arxiv.org/abs/2612.16084) stores a low-precision base in memory and fetches selected refinements. That is a different numerical contract. The [feedback policy](adaptive.md) changes transfer width and intentional waiting while using the original GGUF bytes for every selected rank. It treats time overlapped with a previous multiply separately from exposed stalls.
 
+Two related approaches illustrate why the admissible inputs matter. [CECAR](https://arxiv.org/abs/2611.20119) uses predicted reuse distance to guide both routing and cache management. [SpecPrefetch](https://arxiv.org/abs/2607.24787) separates the predictor for transfers from the original router for execution. Convoy keeps the original routing **and** requires a pending destination for every key before the transfer begins. It uses future keys only after inference to [bound what replacement could save](wave-optimum.md).
+
 The [compiled controller replay](controller-replay.md) checks the fixed scheduler against the independent CPU model at every transfer, destination and dispatch boundary. The [486-run receipt](../results/trace/CONTROLLER.md) covers two external trace sets. It also checks short reads and partial-transfer failures without model weights.
 
 ## Replay before native expert execution
@@ -26,6 +28,8 @@ The first CPU replay used route traces from two independent collection efforts. 
 Drop all prompt steps and four early generated steps. Never duplicate a request to reach a larger batch. At each concurrency take disjoint complete groups in the recorded order and drop the incomplete tail. Aligned replay presents the same decode step and layer for each request. Skew replay offsets each request by `(5 × index) mod layers` waves, then drains the entire trace. The sequences and counts of requested keys per agent are unchanged. These are generated-token selections after distinct prompts. Textual divergence at every position is not assumed.
 
 For the ready set at one wave, let D count all demanded ranks and U count distinct layer/expert keys. With no retained slots, the largest possible saving **within those waves** is `1 − ΣU / ΣD`. This is conditional on alignment and equal-size weights. It is not a universal upper bound on a scheduler allowed to rearrange time. With a cache compare two LRU traversals, one visiting all ranks in request order and one retaining the first occurrence of each key per wave. The offline floor knows the next use of every key, consumes resident hits first, and allows bypass. Keeping the earliest future uses is optimal in this simplified model by the usual exchange argument. It ignores deadlines, compute, prefetch opportunities, unequal byte sizes, read amplification and per-request completion times.
+
+The [compulsory admission study](../results/trace/MANDATORY.md) fixes the same waves but requires a real slot for every access. The earlier bypass floor was strictly lower in 378 of 918 positive-capacity cases. At eight slots with aligned traffic, even perfect replacement could eliminate only 0.94% of deduplicated LRU loads over the two 16-agent OLMoE cohorts and 1.08% on the 12-agent Granite cohort. At 64 slots the corresponding figures were 8.01% and 9.02%. These figures apply to replacement and ordering **within** each wave. They place no limit on the separate gains available from changing which requests meet.
 
 ### Aligned CPU results
 

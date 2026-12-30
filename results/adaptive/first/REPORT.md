@@ -8,7 +8,7 @@ The HTTP test keeps the same process alive for A, B, A, B. When one group fills 
 
 Device operations include all concurrent traffic on the measured drive. A process read byte is an OS accounting unit. An expert load is a logical weight transfer. None measures the others. No result here attributes the drive's physical reads to one process. A dash indicates missing data.
 
-[Server CSV](server.csv) · [Engine CSV](engine.csv) · [Fixed winners](effects.csv) · [All HTTP waves](waves.csv) · [Matched requests](pairs.csv)
+[Interactive matched requests](index.html) · [Server CSV](server.csv) · [Engine CSV](engine.csv) · [Fixed winners](effects.csv) · [All HTTP waves](waves.csv) · [Matched requests](pairs.csv)
 
 Task, block, wave and position numbers start at one. A wave in the engine table marks the original submission group in its one inbox. The source column identifies the HTTP input. Positive extra_ns means the adaptive request took longer than the same task with the fastest fixed configuration. Timing alone cannot identify the cause.
 
@@ -43,7 +43,7 @@ Slowest adaptive request was task 5 in block 2, wave 3. It took 2,341.09 ms vers
 
 ### Did the server react to the change?
 
-Process read bytes in the first half were at least twice those in the second half in 36 of 36 trials. The adaptive width moved in both directions in 4 of 4 blocks. Only 0 blocks passed the full transition check. That requires grouped reads during early stalls, a later fast window, a final width of one and no wait calls in the final wave.
+Process read bytes in the first half were at least twice those in the second half in 36 of 36 trials. The adaptive width moved in both directions in 4 of 4 blocks. 0 of 4 blocks passed the full transition check. That requires grouped reads during early stalls, a later fast window, a final width of one and no wait calls in the final wave.
 
 | Block | Wave | Process read MiB | Read batches | Groups | Final width | Wait calls | Wait ms | Slowest ms |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

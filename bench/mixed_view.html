@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Convoy.blood · Matched requests</title>
+<style>
+:root{color-scheme:light;--ink:#102a3c;--quiet:#4e6370;--rule:#cbd4d3;--paper:#faf9f6;--shade:#eef2ef;--accent:#006955;--loss:#a2392b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1392px;padding:0 40px 48px;margin:auto}
+header,.controls,.device,.brand,.legend,.rail,.heading,.jump{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.rail,.heading,.device{justify-content:space-between}
+header{border-bottom:1px solid var(--rule);padding:16px 0}
+.brand{font-size:18px;font-weight:600}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,3vw,40px);letter-spacing:-.025em;line-height:1.2;font-weight:500;margin:28px 0 8px}
+h2{font-size:20px;font-weight:600;line-height:1.4}
+h3{font-size:15px;font-weight:600}
+p,small,.legend,label,.rail,.note{font-size:14px;color:var(--quiet)}
+#intro{font-size:16px;max-width:860px}
+.controls{align-items:flex-end;gap:16px;margin:20px 0 24px}
+label{display:grid;gap:4px;font-weight:500}
+.controls label{flex:1;min-width:144px}
+.controls label:first-child{flex:0 1 96px;min-width:80px}
+.controls label:nth-child(3){flex:1.5;min-width:208px}
+select,button,input{font:inherit;cursor:pointer;color:var(--ink)}
+select,button{background:white;border:1px solid #aebbbd;border-radius:8px;min-height:40px;padding:0 12px;font-size:15px;font-weight:500}
+select{width:100%;min-width:0}
+select:hover,button:hover{border-color:var(--accent)}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+button:disabled{color:var(--quiet);background:var(--shade);cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(344px,1fr);border-top:2px solid var(--ink);border-bottom:1px solid var(--rule)}
+figure,aside{margin:0;min-width:0;padding:24px 0}
+figure{padding-right:32px}
+aside{border-left:1px solid var(--rule);padding-left:32px}
+.legend{gap:16px;margin-top:8px}
+.legend span{display:flex;gap:8px;align-items:center}
+.legend b{width:10px;height:10px;background:currentColor}
+.loss{color:var(--loss)}
+.gain{color:var(--accent)}
+#chart{margin-top:8px;display:block;width:100%;height:296px;cursor:crosshair;touch-action:pan-y}
+.rail{gap:12px;margin:4px 0 12px}
+.rail input{flex:1;min-width:96px;margin:0;accent-color:var(--accent);height:28px}
+.rail output{min-width:68px;text-align:right}
+.jump{gap:8px;margin-bottom:12px}
+.jump button{font-size:14px;min-height:36px}
+#pair-title{margin:8px 0 4px}
+#change{font-size:clamp(28px,3.2vw,40px);letter-spacing:-.03em;line-height:1.2;font-weight:500}
+#basis{margin:4px 0 12px}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:right}
+th,td{padding:8px;white-space:nowrap;border-bottom:1px solid var(--rule);font-weight:400}
+th:first-child,td:first-child{text-align:left}
+thead th{color:var(--quiet);font-weight:500}
+#metrics th:first-child,#metrics td:first-child{padding-left:0}
+#metrics th:last-child,#metrics td:last-child{padding-right:0}
+#metrics .group th{font-size:13px;padding-top:16px;color:var(--quiet)}
+#waits{margin:12px 0 4px}
+.policies{padding-top:24px}
+.policies p{margin:6px 0 12px}
+.scroller{overflow:auto}
+#grid{min-width:800px}
+#grid tbody tr:first-child{background:var(--shade)}
+#grid tr[data-active=true]{background:#dfebe5;box-shadow:inset 3px 0 0 var(--accent)}
+#grid td,#grid th{padding:12px}
+#grid button{padding:0;background:none;border:0;border-radius:0;font:inherit;min-height:24px;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+#grid tr:first-child th{font-weight:600}
+#grid td strong{font-weight:600}
+footer{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding-top:16px}
+@media(max-width:960px){
+ main{padding:0 24px 32px}
+ .layout{display:block}
+ figure{padding-right:0}
+ aside{border-left:0;border-top:1px solid var(--rule);padding-left:0}
+ #metrics{max-width:600px}
+ .controls label:nth-child(3){min-width:232px}
+}
+@media(max-width:620px){
+ main{padding:0 16px 24px}
+ #chart{height:256px}
+ .controls{display:grid;grid-template-columns:1fr 1.7fr;gap:12px}
+ .controls label,.controls label:nth-child(3){min-width:0}
+ .controls label:nth-child(n+3){grid-column:1/-1}
+ .rail{gap:8px}
+ .rail label{font-size:13px}
+ #metrics{font-size:13px}
+ #metrics th,#metrics td{padding:8px 4px}
+ footer{grid-template-columns:1fr;gap:12px}
+ .jump button{font-size:13px;padding:0 8px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">
+<svg viewBox="0 0 36 32" width="36" height="32" aria-hidden="true" fill="none" stroke="#006955" stroke-width="3">
+<path d="M2 4h6c8 0 6 12 14 12h12M2 28h6c8 0 6-12 14-12M2 16h14"/><path d="M29 11l5 5-5 5"/></svg>
+Convoy.blood</div><small id="hardware"></small></header>
+<h1>Which requests took longer?</h1>
+<p id="intro">Compare adaptive reads with a fixed policy on the same tasks, in the same order. Each mark represents one matched pair.</p>
+<noscript>This report uses local JavaScript. The adjacent REPORT.md and CSVs contain the measurements.</noscript>
+<div class="controls">
+<label>Lanes<select id="lanes"></select></label>
+<label>Scope<select id="scope"><option value="http">Streaming HTTP</option><option value="engine">Direct engine</option></select></label>
+<label>Fixed control<select id="baseline"></select></label>
+<label>Measure<select id="measure"><option value="1">Completion</option><option value="0">First response</option></select></label>
+</div>
+<div class="layout">
+<figure>
+<div class="heading"><h2 id="plot-title">Time difference per request</h2><small id="count"></small></div>
+<div class="legend"><span><b class="loss"></b>Above zero · slower</span><span><b class="gain"></b>Below zero · faster</span></div>
+<svg id="chart" role="img" aria-labelledby="plot-title caption"></svg>
+<div class="rail"><label for="pair">Pair in launch order</label><input id="pair" type="range" value="1" min="1" max="1"><output for="pair" id="ordinal"></output></div>
+<div class="jump" aria-label="Select a pair">
+<button id="loss">Largest delay</button><button id="slow">Slowest adaptive</button><button id="gain">Largest saving</button>
+</div>
+<figcaption id="caption" class="note"></figcaption>
+</figure>
+<aside aria-labelledby="pair-title">
+<p id="position"></p>
+<div aria-live="polite" aria-atomic="true">
+<h2 id="pair-title"></h2>
+<div id="change"></div>
+<p id="basis"></p>
+</div>
+<table id="metrics"><thead><tr><th>Request</th><th>Adaptive</th><th>Fixed</th></tr></thead><tbody></tbody></table>
+<p id="waits"></p>
+<p id="explain"></p>
+</aside>
+</div>
+<section class="policies" aria-labelledby="policy-title">
+<div class="heading"><h2 id="policy-title">All policies</h2><small id="traffic"></small></div>
+<p>Select a fixed row to compare its requests. Each setting gives the maximum number of adjacent experts and the allowed wait.</p>
+<div class="scroller" tabindex="0" role="region" aria-label="Timing comparison, scroll horizontally for all metrics">
+<table id="grid"><thead><tr><th>Read policy</th><th>Tasks/h</th><th>p95 ms</th><th>p99 ms</th><th>Slowest ms</th><th>Peak MiB</th><th>Drive reads/token</th></tr></thead><tbody></tbody></table>
+</div>
+</section>
+<footer>
+<p>Latency percentiles use all measured completions. Each fixed winner is selected independently. A short run can give unstable rankings. The serving default remains fixed.</p>
+<p>Drive operations include unrelated traffic. Process read bytes use separate OS accounting. A dash marks an unavailable measurement. This local report contains no prompts or answers.</p>
+</footer>
+</main>
+<script type="application/json" id="records">{{RECORDS}}</script>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const data = JSON.parse($('records').textContent)
+const number = (v,n=0) => v==null ? '—' : v.toLocaleString('en-US',{minimumFractionDigits:n,maximumFractionDigits:n})
+const ms = v => number(v/1e6,2)
+const mib = v => number(v==null?null:v/1048576,2)
+function label(id){
+  if(id==='adaptive') return 'Adaptive'
+  const [,span,wait]=id.split('-')
+  return span+' wide · '+wait+' μs'
+}
+function compare(set,name,metric){
+  const a=set.arms.adaptive.times,b=set.arms[name].times
+  const delta=a.map((row,i)=>row[metric]-b[i][metric])
+  const slow=a.reduce((index,row,i)=>row[metric]>a[index][metric]?i:index,0)
+  return {delta,slow,loss:delta.indexOf(Math.max(...delta)),gain:delta.indexOf(Math.min(...delta)),
+          slower:delta.filter(t=>t>0).length,faster:delta.filter(t=>t<0).length}
+}
+function geometry(delta,width,height){
+  const mag=Math.max(1,...delta.map(Math.abs))
+  const size=10**Math.floor(Math.log10(mag))
+  const peak=[1,2,2.5,4,5,8,10].map(x=>x*size).find(x=>x>=mag)
+  const left=width<480?56:72,right=8,step=(width-left-right)/delta.length
+  const mid=height/2,half=mid-24
+  return {peak,left,step,mid,half,x:i=>left+(i+.5)*step,y:v=>mid-half*v/peak,
+          nearest:x=>Math.min(delta.length-1,Math.max(0,Math.floor((x-left)/step)))}
+}
+function el(tag,text){
+  const element=document.createElement(tag)
+  if(text!=null)element.textContent=text
+  return element
+}
+function svg(parent,tag,attrs,text){
+  const node=document.createElementNS('http://www.w3.org/2000/svg',tag)
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v)
+  if(text!=null)node.textContent=text
+  parent.append(node)
+  return node
+}
+let set,current,name,selection,plot,geo,cursor
+const special={elapsed_ns:'Fastest fixed',p95_ns:'Lowest p95',p99_ns:'Lowest p99',slowest_ns:'Lowest maximum'}
+function choice(menu,id,text){
+  const option=el('option',text)
+  option.value=id
+  menu.append(option)
+}
+function populate(keep=false){
+  current=data[$('lanes').value]
+  set=current[$('scope').value]
+  const menu=$('baseline'),last=menu.value
+  menu.replaceChildren()
+  for(const [k,v] of Object.entries(special))choice(menu,k,v+' · '+label(set.best[k]))
+  for(const id of Object.keys(set.arms))if(id!=='adaptive')choice(menu,id,label(id))
+  if(Array.from(menu.options).some(o=>o.value===last))menu.value=last
+  $('hardware').textContent=mib(current.bytes)+' MiB model · '+current.slots+' expert slots · '+
+    (current.memory!=null&&current.swap?mib(current.memory)+' MiB cap, swap off':'No verified hard RAM limit')
+  update(keep)
+}
+function draw(){
+  const chart=$('chart'),w=Math.max(248,chart.clientWidth),h=chart.clientHeight||296
+  chart.replaceChildren()
+  chart.setAttribute('viewBox','0 0 '+w+' '+h)
+  geo=geometry(plot.delta,w,h)
+  const {left,step,mid,peak,x,y}=geo
+  const unit=peak<1000000?1000:1000000
+  for(const part of [1,.5,0,-.5,-1]){
+    const yy=y(part*peak)
+    svg(chart,'line',{x1:left,x2:w-4,y1:yy,y2:yy,stroke:part?'#d6ddda':'#6d818a','stroke-width':part?1:1.5})
+    const value=part*peak/unit
+    svg(chart,'text',{x:left-8,y:yy+4,'text-anchor':'end',fill:'#4e6370','font-size':12},
+        (value>0?'+':'')+value.toLocaleString('en-US',{maximumSignificantDigits:4}))
+  }
+  svg(chart,'text',{x:left-8,y:10,'text-anchor':'end',fill:'#4e6370','font-size':12},unit===1000?'μs':'ms')
+  let last=0
+  plot.delta.forEach((v,i)=>{
+    const block=set.entries[i][0]
+    if(block!==last){
+      if(i)svg(chart,'line',{x1:left+i*step,x2:left+i*step,y1:24,y2:h-24,stroke:'#a1b1b4','stroke-dasharray':'3 4'})
+      if((w-left)/current.repeats>22)svg(chart,'text',{x:left+step*(i+plot.delta.length/(2*current.repeats)),y:h-4,
+          'text-anchor':'middle',fill:'#4e6370','font-size':12},((w-left)/current.repeats>72?'Block ':'B')+block)
+      last=block
+    }
+    svg(chart,'line',{x1:x(i),x2:x(i),y1:mid,y2:y(v),stroke:v>0?'#b34b38':'#087662',
+        'stroke-width':Math.max(.6,Math.min(step*.72,20))})
+  })
+  cursor=svg(chart,'g',{})
+  mark()
+}
+function mark(){
+  cursor.replaceChildren()
+  const x=geo.x(selection),y=geo.y(plot.delta[selection])
+  svg(cursor,'line',{x1:x,x2:x,y1:16,y2:geo.mid*2-20,stroke:'#102a3c','stroke-width':1.5})
+  svg(cursor,'circle',{cx:x,cy:y,r:5,fill:'#102a3c',stroke:'#faf9f6','stroke-width':2})
+}
+function inspect(i){
+  selection=i
+  const [block,wave,pos,task,chat,phase,reduced,tokens]=set.entries[i]
+  const isHTTP=$('scope').value==='http',a=set.arms.adaptive,b=set.arms[name]
+  const change=plot.delta[i],first=$('measure').value==='0'
+  $('pair').value=i+1
+  $('ordinal').textContent=(i+1)+' / '+plot.delta.length
+  $('position').textContent='Block '+block+' · Wave '+wave+' · Position '+pos
+  $('pair-title').textContent='Task '+task+' · '+(chat?'Chat':'Generate')+' · '+tokens+' token'+(tokens===1?'':'s')
+  $('change').className=change>0?'loss':change<0?'gain':''
+  const amount=Math.abs(change)
+  const interval=amount>=1000000?ms(amount)+' ms':amount>=1000?number(amount/1000,2)+' μs':number(amount)+' ns'
+  $('change').textContent=change?interval+' '+(change>0?'slower':'faster'):'Same time'
+  $('basis').textContent=(first?'First response':'Completion')+' against '+label(name)
+  const body=$('metrics').tBodies[0]
+  body.replaceChildren()
+  function row(title,left,right){
+    const line=el('tr')
+    line.append(el('th',title),el('td',left),el('td',right))
+    body.append(line)
+  }
+  row('First · ms',ms(a.times[i][0]),ms(b.times[i][0]))
+  row('Finish · ms',ms(a.times[i][1]),ms(b.times[i][1]))
+  const head=el('tr'),title=el('th',isHTTP?'HTTP wave '+wave+' · '+(reduced?'Reduced caching requested':'Ordinary caching'):'Engine · Whole inbox')
+  title.colSpan=3
+  title.style.whiteSpace='normal'
+  head.className='group'
+  head.append(title)
+  body.append(head)
+  const ca=a.counters[phase],cb=b.counters[phase]
+  row('Process read MiB',mib(ca[0]),mib(cb[0]))
+  row('Expert loads',number(ca[8]),number(cb[8]))
+  row('Read batches',number(ca[1]),number(cb[1]))
+  row('Extra keys merged',number(ca[2]),number(cb[2]))
+  row('Gap / limit',ca[3]+' / '+ca[4],cb[3]+' / '+cb[4])
+  $('waits').textContent='Adaptive width ended at '+ca[5]+'. '+(ca[6]?number(ca[6])+' deliberate waits took '+ms(ca[7])+' ms.':'No deliberate waits.')
+  $('explain').textContent=(isHTTP?'The gap covers the server through this wave. Other counters cover the whole wave.':
+    'Wave marks the input order. All counters cover the full inbox.')+' They cannot explain an individual delay on their own.'
+  for(const k of ['gain','loss','slow'])$(k).setAttribute('aria-pressed',String(!$(k).disabled&&i===plot[k]))
+  mark()
+}
+function policies(){
+  const table=$('grid').tBodies[0]
+  table.replaceChildren()
+  const ids=Object.keys(set.arms).filter(k=>k!=='adaptive').sort((a,b)=>set.arms[b].rate-set.arms[a].rate)
+  for(const id of ['adaptive',...ids]){
+    const arm=set.arms[id],line=el('tr'),head=el('th')
+    line.dataset.active=String(id===name)
+    if(id==='adaptive')head.textContent=label(id)
+    else{
+      const button=el('button',label(id))
+      button.setAttribute('aria-pressed',String(id===name))
+      button.onclick=()=>{$('baseline').value=id;update(true);$('pair').focus()}
+      head.append(button)
+    }
+    line.append(head)
+    const values=[number(arm.rate),ms(arm.p95),ms(arm.p99),ms(arm.slowest),mib(arm.peak),number(arm.device,2)]
+    const winners=['elapsed_ns','p95_ns','p99_ns','slowest_ns']
+    values.forEach((v,j)=>{
+      const cell=el('td')
+      cell.append(el(winners[j]&&set.best[winners[j]]===id?'strong':'span',v))
+      line.append(cell)
+    })
+    table.append(line)
+  }
+}
+function update(keep=false){
+  name=set.best[$('baseline').value]||$('baseline').value
+  plot=compare(set,name,Number($('measure').value))
+  $('count').textContent=plot.slower+' of '+plot.delta.length+' slower'
+  $('caption').textContent=($('scope').value==='http'?'From simultaneous client release, including stream delivery.':'From engine admission, excluding earlier queue time.')+
+    ' Select any mark or use the slider and arrow keys.'
+  $('traffic').textContent=current.repeats+' matched '+(current.repeats===1?'block':'blocks')+' · '+plot.delta.length+' requests per policy'
+  $('pair').max=plot.delta.length
+  $('loss').disabled=!plot.slower
+  $('gain').disabled=!plot.faster
+  if(!keep||selection==null||selection>=plot.delta.length) selection=plot.slower?plot.loss:plot.slow
+  draw()
+  inspect(selection)
+  policies()
+}
+for(const n of Object.keys(data))choice($('lanes'),n,n)
+$('lanes').onchange=()=>populate()
+$('scope').onchange=()=>populate(true)
+for(const id of ['baseline','measure'])$(id).onchange=()=>update(true)
+for(const k of ['loss','gain','slow'])$(k).onclick=()=>inspect(plot[k])
+$('pair').oninput=()=>inspect(Number($('pair').value)-1)
+$('chart').onclick=event=>{
+  const b=$('chart').getBoundingClientRect()
+  inspect(geo.nearest(event.clientX-b.left))
+}
+window.addEventListener('resize',draw)
+populate()
+</script>
+</body>
+</html>

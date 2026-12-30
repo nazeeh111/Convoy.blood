@@ -15,7 +15,7 @@ import random
 import sys
 
 import checkpoint
-from doctor import (QUESTIONS, READ_COUNTERS, GAUGES, DEVICE, common, difference, invoke, service,
+from doctor import (QUESTIONS, READ_COUNTERS, GAUGES, DEVICE, COOLDOWN, check_filter, common, difference, invoke, service,
                     validate, wave)
 from measure import guard
 from pressure import cache_mode, delta, identity, private_model, require
@@ -172,6 +172,9 @@ def settings(o, rows, plan, tasks):
 
 def check_phase(p, config, ids, arm, scope, before, cap):
     m, samples = p["metrics"], p["samples"]
+    check_filter(m, arm["adaptive"])
+    if before is not None:
+        require((COOLDOWN in m) == (COOLDOWN in before), "feedback instrumentation changed")
     require([x["task"] for x in samples] == ids, "wrong task order")
     require(all(x["tokens"] == config["accepted"][x["task"]] and 0 < x["first_ns"] <= x["elapsed_ns"]
                 for x in samples), "timing or accepted length changed")

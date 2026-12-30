@@ -8,6 +8,8 @@ checker only counts covered gaps and slot credits, with no simulation.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from heapq import heapify, heappop, heappush
+from itertools import zip_longest
 
 
 def require(condition, message):
@@ -338,11 +340,115 @@ def solve(sequences, slots, experts, width, lanes=16):
     return summary, witness
 
 
+def aligned(sequences, lanes):
+    """One legal admission and traversal order, with later rows held back."""
+    require(1 <= lanes <= 16 and 1 <= len(sequences) <= 16, "bad wave dimensions")
+    waves = []
+    for i in range(0, len(sequences), lanes):
+        active = sequences[i:i+lanes]
+        for group in zip_longest(*active, fillvalue=()):
+            waves.append(tuple(sorted(set().union(*group))))
+    return waves
+
+
+def preferences(waves):
+    """Sort farthest first, reversing future preferences within each next wave.
+
+    One backwards pass assigns integer priorities for arbitrary-length
+    ties. The resulting list is reusable across slot budgets.
+    """
+    end = sum(len(row) for row in waves)
+    start = end
+    future, priorities = {}, []
+    for wave in reversed(waves):
+        require(wave and len(wave) == len(set(wave)), "expected nonempty demand sets")
+        order = sorted(((future.get(k, end), k) for k in wave), reverse=True)
+        priorities.append(order)
+        start -= len(order)
+        for rank, (_, k) in enumerate(order):
+            future[k] = start+rank
+    return priorities[::-1]
+
+
+def allocation(priorities, slots):
+    """Place hits first, then mandatory fills, in actual cache slots."""
+    require(slots >= 1, "no cache")
+    held, heap, schedule = {}, [], []
+    for order in priorities:
+        # Serving resident keys first makes their slots available. Put
+        # the most valuable miss last so it survives the compulsory fill.
+        hits, misses = [], []
+        for pair in order:
+            (hits if pair[1] in held else misses).append(pair)
+        step = []
+        for due, k in (*hits, *misses):
+            if k in held:
+                slot = held[k][0]
+            elif len(held) < slots:
+                slot = len(held)
+            else:
+                # Entries predating a more recent hit are stale.
+                while True:
+                    expiry, victim = heappop(heap)
+                    if victim in held and held[victim][1] == -expiry:
+                        slot, _ = held.pop(victim)
+                        break
+            held[k] = slot, due
+            heappush(heap, (-due, k))
+            step.append((k, slot))
+        if len(heap) > 2*slots:
+            heap = [(-due, k) for k, (_, due) in held.items()]
+            heapify(heap)
+        schedule.append(step)
+    return schedule
+
+
+def replay_slots(waves, slots, schedule):
+    """Use only current row demand and a table of physical slot occupants."""
+    require(slots > 0, "no cache")
+    cache, resident = {}, {}
+    loads = 0
+    for wave, step in zip(waves, schedule, strict=True):
+        demand = set(wave)
+        require(len(step) == len(demand), "wrong number of accesses")
+        for k, slot in step:
+            require(type(slot) is int and 0 <= slot < slots and k in demand, "bad slot or missing demand")
+            demand.remove(k)
+            if cache.get(slot) == k:
+                continue
+            require(k not in resident, "unnecessary move while resident")
+            if slot in cache:
+                del resident[cache[slot]]
+            cache[slot] = k
+            resident[k] = slot
+            loads += 1
+        require(not demand, "incomplete wave")
+    return loads
+
+
+def optimum(waves, slots):
+    """Exact for the supplied order of sets. Other orders may need fewer loads."""
+    require(bool(waves), "missing waves")
+    schedule = allocation(preferences(waves), slots)
+    cost = replay_slots(waves, slots, schedule)
+    # The separate cut argument is sometimes tight. Its verifier never
+    # consults the slot trace or next-use order.
+    extra, cuts = gap_partition(waves, slots)
+    counts, fee = gap_charges(waves, cuts, slots)
+    floor = sum(counts.values())-fee
+    require(len(counts)+extra == floor <= cost, "wave schedule beats gap bound")
+    peak = peak_live(waves)
+    require((cost == len(counts)) == (slots >= peak), "cache threshold disagrees")
+    return dict(min_loads=cost, gap_floor=floor, min_slots_no_reload=peak)
+
+
 def diagnose(rows, plan, metrics):
     sequences = routes(rows, plan["experts"])
     bound, _ = solve(sequences, plan["slots"], plan["experts"], plan["effective_span"], plan["lanes"])
     loads, batches = metrics["fetches"], metrics["read_batches"]
     require(bound["min_loads"] <= loads and bound["min_batches"] <= batches,
             "observed fewer loads than the independent cache bound allows")
-    return dict(bound, removable_loads_at_most=loads-bound["min_loads"],
+    ordered = optimum(aligned(sequences, plan["lanes"]), plan["slots"])
+    require(bound["min_loads"] <= ordered["min_loads"], "constructed schedule beats joint bound")
+    return dict(bound, aligned_cache=ordered, removable_loads_at_most=loads-bound["min_loads"],
                 removable_batches_at_most=batches-bound["min_batches"])

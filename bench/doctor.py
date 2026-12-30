@@ -49,6 +49,8 @@ READ_COUNTERS = (
     "adaptive_active_ns", "adaptive_stall_ns", "overlapped_read_ns", "adaptive_overlapped_groups",
     "adaptive_increases", "adaptive_decreases", "adaptive_slow_windows", "adaptive_fast_windows",
 )
+FILTER_COUNTERS = ("adaptive_filtered_ns", "adaptive_late_wakes")
+COOLDOWN = "adaptive_wait_cooldown"
 DEVICE = ("device_read_bytes", "device_read_ops", "process_disk_read_bytes")
 GAUGES = ("peak_rss_bytes", "max_turn_gap", "turn_gap_limit", "adaptive_span",
           "adaptive_peak_span", "adaptive_grace_ns", "max_first_dispatch_ns")
@@ -184,7 +186,20 @@ def invoke(cmd, lines, *, oracle=False, cap=None):
     return [r["body"] for r in rows], m
 
 
+def check_filter(m, adaptive):
+    # Pre-filter receipts lack all three fields. Never silently mix versions.
+    fields = (*FILTER_COUNTERS, COOLDOWN)
+    if not any(k in m for k in fields):
+        return
+    require(all(type(m.get(k)) is int and m[k] >= 0 for k in fields), "missing feedback measurements")
+    require(m["adaptive_filtered_ns"] <= m["adaptive_stall_ns"] and
+            m["adaptive_late_wakes"] <= m["adaptive_wait_calls"] and m[COOLDOWN] <= 128 and
+            (not m[COOLDOWN] or not m["adaptive_grace_ns"]), "invalid feedback filtering or cooldown")
+    require(adaptive or not any(m[k] for k in fields), "feedback active in a fixed control")
+
+
 def validate(m, o, *, adaptive=True, lanes=None):
+    check_filter(m, adaptive)
     require(m["turn_gap_limit"] == (lanes or o.lanes) + o.sweep_turns and
             0 <= m["max_turn_gap"] <= m["turn_gap_limit"], "owner service bound exceeded")
     require(all(m[k] == 0 for k in ("failures", "rejected", "cancelled", "active_requests",
@@ -204,12 +219,18 @@ def validate(m, o, *, adaptive=True, lanes=None):
 
 
 def difference(before, after):
-    d = {k: after[k] - (before[k] if before else 0) for k in READ_COUNTERS}
+    counters = READ_COUNTERS
+    if COOLDOWN in after:
+        counters += FILTER_COUNTERS
+    d = {k: after[k] - (before[k] if before else 0) for k in counters}
     require(min(d.values()) >= 0, "metrics rolled back")
     for k in DEVICE:
         x = before[k] if before else 0
         d[k] = after[k]-x if after[k] >= x >= 0 else None
     d.update({k: after[k] for k in GAUGES})
+    if COOLDOWN in after:
+        d[COOLDOWN] = after[COOLDOWN]
+        check_filter(d, after["adaptive_reads"])
     return d
 
 
@@ -573,6 +594,10 @@ def describe(doc):
                  f"at this capacity. At most {bound['removable_loads_at_most']:,} could be removed by scheduling.")
     lines.append(f"At least {bound['min_batches']:,} read batches were necessary "
                  f"at width {p['effective_span']} or less.")
+    ordered = bound["aligned_cache"]
+    lines.append(f"With each cohort aligned by row, the exact offline minimum was "
+                 f"{ordered['min_loads']:,} loads. Avoiding reloads in that order needs "
+                 f"{ordered['min_slots_no_reload']} slots.")
     lo, hi = bound["min_slots_no_reload"], bound["sufficient_slots"]
     if hi <= p["slots"]:
         lines.append("Every expert used in the sample fits. A larger cache cannot reduce these loads.")
@@ -604,6 +629,9 @@ def describe(doc):
                  f"{m['merged_fetches']} merged loads. Exposed reads took {fraction:.1f}% of dispatch time.")
     lines.append(f"Width reached {m['adaptive_peak_span']}, ended at {m['adaptive_span']}. "
                  f"Longest service gap was {m['max_turn_gap']} of {m['turn_gap_limit']} turns.")
+    if COOLDOWN in m:
+        lines.append(f"The controller set aside {m['adaptive_filtered_ns']/1e6:,.2f} ms of isolated read delay "
+                     f"when voting. {m['adaptive_late_wakes']} of {m['adaptive_wait_calls']} waits woke late.")
     if "comparison" in doc:
         from readstudy import describe_comparison
         lines.extend(describe_comparison(doc["comparison"]))
@@ -673,8 +701,9 @@ def examine(o):
             require(identity(o.model) == src, "model changed before cache confirmation")
             doc["fit"] = confirm(o, tasks, rows, doc["audit"], doc["http"], plan, cap)
         if o.compare:
-            from readstudy import study
+            from readstudy import check, study
             doc["comparison"] = study(o, tasks, rows, plan, cap)
+            check(doc)
     require(identity(o.model) == src, "the model changed during the diagnostic")
     return doc
 

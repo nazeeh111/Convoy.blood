@@ -10,9 +10,11 @@ After the [build](#run-the-server), run `./convoy doctor --model /path/to/model.
 
 The [cache analysis](docs/cache-bound.md) puts a lower bound on the logical loads for your actual routes. Add `--fit` to check whether the selected weights can stay resident. If they cannot, Convoy tests the largest useful cache allowed by your budget. The check respects the existing byte limits. It never resizes a running server.
 
+With the same requests aligned by graph row, Convoy also computes the [exact minimum number of loads](docs/wave-optimum.md) and verifies a slot assignment that reaches it. Across two 16-agent OLMoE cohorts at eight slots, even perfect knowledge of future uses would remove just [0.94% of the shared LRU loads](results/trace/MANDATORY.md). Changing the order between rows is a separate opportunity.
+
 [Adaptive reads](docs/adaptive.md) are opt-in. Pass `--adaptive-reads` to `serve` or `engine` to widen contiguous reads during sustained stalls and stop waiting on warm work. Run `./convoy doctor --model /path/to/model.gguf --compare` for a matched comparison including the slowest request. The default stays fixed. A repeatable gain on a RAM-capped pretrained model remains unproven.
 
-For your own workload, add [`--prompts`](docs/adaptive.md#find-the-requests-that-got-slower) and `--out trial.json` to the comparison. Mix raw generation with multi-turn chats. `./convoy report trial.json --out report` shows the [slowest matching requests](results/adaptive/first/pairs.csv) by input number without including prompt text.
+For your own workload, add [`--prompts`](docs/adaptive.md#find-the-requests-that-got-slower) and `--out trial.json` to the comparison. Mix raw generation with multi-turn chats. `./convoy report trial.json --out report` creates [an interactive report](results/adaptive/first/index.html) and [matched request times](results/adaptive/first/pairs.csv). Open `report/index.html` locally and select a bar to see that input number under any fixed policy. Prompts and answers stay out of the report.
 
 The [1–16 lane adaptive audit](docs/adaptive.md#what-ran-on-the-release-build) matched 94,816 ordered expert selections, 2,576 output IDs and 512 HTTP replies on two small checkpoints. Of 2,370 fresh shared decoder reads, 1,861 served requests with different generated prefixes.
 
