@@ -18,6 +18,7 @@ import checkpoint
 from doctor import (QUESTIONS, READ_COUNTERS, GAUGES, DEVICE, COOLDOWN, check_filter, check_order, common, difference, invoke, service,
                     validate, wave)
 from measure import guard
+from policy_model import policies
 from pressure import cache_mode, delta, identity, private_model, require
 
 SCOPES = ("engine", "http")
@@ -67,18 +68,6 @@ def model_handle(o):
             # Darwin duplicates the parent's open file description. Linux
             # hints apply to the private inode. No flag enters the server.
             yield ("/dev/fd/0" if sys.platform == "darwin" else target), stream
-
-
-def policies(width, window, ordered=False):
-    arms = {}
-    for w in range(1, width+1):
-        for g in sorted({0, window}):
-            arms[f"fixed-{w}-{g}"] = dict(adaptive=False, width=w, window=g)
-    if ordered:
-        arms.update({name.replace("fixed-", "deadline-"): dict(arm, deadline=True)
-                     for name, arm in arms.items()})
-    arms["adaptive"] = dict(adaptive=True, width=width, window=window)
-    return arms
 
 
 def requests(n, repeat, local_count=None):
@@ -171,7 +160,8 @@ def settings(o, rows, plan, tasks):
                 tasks_digest=digest, **extra, model=sha(o.model), model_bytes=o.model.stat().st_size,
                 system=platform.system(), arch=platform.machine(), release=platform.release(), controller=sha(o.binary),
                 harness={name:sha(Path(__file__).with_name(name+".py")) for name in
-                         ("doctor", "pressure", "readstudy", "wire", "measure", "read_audit", "checkpoint", "cache_bound")},
+                         ("doctor", "pressure", "readstudy", "wire", "measure", "read_audit", "checkpoint", "cache_bound",
+                          "policy_model", "sweep_replay", "route_lab")},
                 native=sha(lib), oracle=sha(o.oracle), cache_method=o.cache_method)
 
 

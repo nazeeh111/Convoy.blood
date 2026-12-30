@@ -1,0 +1,196 @@
+"""Compare scheduling on audited decoder choices with no further model reads.
+
+Use the bundled public routes with ./convoy replay or probe a local checkpoint
+with ./convoy doctor --model MODEL.gguf --replay. No measured latency or SSD
+claim follows from these synthetic clocks.
+"""
+from __future__ import annotations
+
+import argparse
+from fractions import Fraction
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+from policy_model import policies, simulate
+from read_audit import check_routes, prefill_rows, require
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = "23d06e74a424743e5efbcc497f3cb36c2af5700baeeb52302f849b5ea77b0c5a"
+PROFILES = {"warm": "Warm throughout", "startup": "Cost per read",
+            "payload": "Cost per expert", "one-stripe": "One slow matrix", "rotating": "Rotating delay"}
+METRICS = ("elapsed_ns", "slowest_ns")
+
+
+def settings(plan, window, sweep):
+    width, slots = plan["effective_span"], plan["slots"]
+    require(1 <= width <= min(16, slots, plan["experts"]) and 1 <= plan["lanes"] <= 16 and
+            0 <= window <= 10000 and 0 <= sweep <= 4096, "invalid replay configuration")
+    return policies(width, window, not sweep)
+
+
+def workload(plan, window, sweep):
+    count = len(settings(plan, window, sweep))
+    return dict(profiles=len(PROFILES), policies=count, comparisons=count*len(PROFILES))
+
+
+def decode_waves(rows, plan, batch):
+    """Remove prompt work, never cut a generated tail to the shortest reply."""
+    depth, n = plan["layers"], plan["lanes"]
+    require(1 <= n <= 16 and 1 <= len(rows) <= 16, "invalid number of tasks or lanes")
+    groups = []
+    for start in range(0, len(rows), n):
+        group = [[] for _ in range(n)]
+        for lane, row in enumerate(rows[start:start+n]):
+            check_routes(row, batch, depth, plan["experts"], plan["top_k"])
+            first = prefill_rows(row["prompt_eval_count"], batch, depth)
+            group[lane] = row["routes"][first:]
+        if any(group):
+            groups.append(group)
+    return groups
+
+
+def evaluate(groups, plan, profile, arm, sweep):
+    elapsed = stalls = waits = idle = loads = batches = grouped = shared = hits = 0
+    slowest = max_gap = ranks = 0
+    for wave in groups:
+        _, m, times = simulate(wave, plan["layers"], profile, arm, plan["slots"], sweep=sweep)
+        elapsed += m["elapsed_ns"]
+        slowest = max(slowest, max(times["completion"]))
+        stalls += m["read_ns"]
+        waits += times["wait_ns"]
+        idle += times["idle_ns"]
+        loads += m["fetches"]
+        hits += m["hits"]
+        batches += m["read_batches"]
+        grouped += times["groups"]
+        shared += m["decode_shared_reads"]
+        ranks += m["rank_outputs"]
+        max_gap = max(max_gap, m["max_turn_gap"])
+    require(stalls+waits+idle+5000*ranks == elapsed and 0 < max_gap <= plan["lanes"]+sweep,
+            "time or service bound differs")
+    require(batches+grouped <= loads <= batches+(arm["width"]-1)*grouped and
+            0 <= shared <= loads and hits+loads+shared <= ranks, "replay lost work")
+    return dict(elapsed_ns=elapsed, slowest_ns=slowest, read_ns=stalls, wait_ns=waits, idle_ns=idle,
+                loads=loads, batches=batches, grouped=grouped, shared_loads=shared, hits=hits, gap=max_gap)
+
+
+def score(grid, arms):
+    """Smallest worst time ratio over two objectives and all price profiles."""
+    fixed = [name for name in arms if name != "adaptive"]
+    worst = {name: Fraction(0) for name in arms}
+    winners, witness = {}, {}
+    for profile in PROFILES:
+        values = grid[profile]
+        require(values.keys() == arms.keys(), "incomplete pricing comparison")
+        winners[profile] = {}
+        for metric in METRICS:
+            winner = min(fixed, key=lambda name: values[name][metric])
+            winners[profile][metric] = winner
+            base = values[winner][metric]
+            require(base > 0, "no completed work")
+            for name in arms:
+                value = values[name][metric]
+                require(value > 0, "invalid completion time")
+                ratio = Fraction(value, base)
+                if ratio > worst[name]:
+                    worst[name] = ratio
+                    witness[name] = dict(profile=profile, metric=metric, fixed=winner)
+    robust = min(fixed, key=lambda name: worst[name])
+    return dict(winners=winners, fixed=robust, worst_extra_pct={k:float((v-1)*100) for k,v in worst.items()},
+                limiting_case={k:witness[k] for k in (robust, "adaptive")})
+
+
+def analyze(rows, plan, batch, window, sweep=0):
+    arms = settings(plan, window, sweep)
+    groups = decode_waves(rows, plan, batch)
+    tokens = sum(len(seq) for group in groups for seq in group)//plan["layers"]
+    common = dict(schema=1, clock="synthetic", scope="decode", waves=len(groups),
+                  tasks=len(rows), active=sum(bool(seq) for group in groups for seq in group),
+                  decoder_steps=tokens, ranks=tokens*plan["layers"]*plan["top_k"],
+                  lanes=plan["lanes"], slots=plan["slots"], width=plan["effective_span"],
+                  grace_us=window, sweep_turns=sweep)
+    if not tokens:
+        return dict(common, status="empty")
+    grid = {p:{name:evaluate(groups, plan, p, arm, sweep) for name, arm in arms.items()} for p in PROFILES}
+    return dict(common, status="ok", costs=grid, **score(grid, arms))
+
+
+def label(policy, sweep):
+    rule, width, grace = policy.split("-")
+    name = "sweep" if sweep else ("layer" if rule == "deadline" else "cyclic")
+    return f"{name} {width}/{grace}"
+
+
+def describe(result):
+    if result["status"] == "empty":
+        return ["No decoder rows to replay. Try a longer continuation with --tokens or a different prompt."]
+    lines = ["CPU replay of decoder routes with synthetic time and a cold start per wave.",
+             f"{result['active']} of {result['tasks']} tasks contributed {result['ranks']:,} selected ranks. "
+             f"{result['waves']} waves, {result['slots']} slots and {result['lanes']} lanes.",
+             "Each fixed label gives order, width and wait ceiling in μs. Lower times are better.",
+             "Price                 Best total      Best slowest   Feedback time vs best fixed",
+             "                                                        Total   Slowest"]
+    for profile, title in PROFILES.items():
+        winners = result["winners"][profile]
+        values = result["costs"][profile]
+        names = [label(winners[k], result["sweep_turns"]) for k in METRICS]
+        delta = [100*(values["adaptive"][k]/values[winners[k]][k]-1) for k in METRICS]
+        lines.append(f"{title:<21} {names[0]:<15} {names[1]:<15} {delta[0]:+7.1f}% {delta[1]:+7.1f}%")
+    robust = result["fixed"]
+    row = result["limiting_case"]["adaptive"]
+    metric = "total time" if row["metric"] == "elapsed_ns" else "slowest request"
+    best = result["worst_extra_pct"]
+    rule, width, grace = robust.split("-")
+    extra = (" --deadline-order" if rule == "deadline" else "") + (
+        f" --sweep-turns {result['sweep_turns']}" if result["sweep_turns"] else "")
+    lines.extend([f"Smallest worst fixed overhead {best[robust]:.1f}% across both times and all five prices.",
+                  f"Fixed candidate to benchmark  --read-span {width} --window-us {grace}{extra}",
+                  f"Worst feedback difference {best['adaptive']:+.1f}% for {metric} "
+                  f"under {PROFILES[row['profile']].lower()}.",
+                  "Only a live comparison can test throughput, memory pressure and physical reads."])
+    return lines
+
+
+def example(name, lanes, slots, width, window, sweep=0, root=ROOT):
+    path = root/"results/graphs/deadline-feedback.json"
+    raw = path.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == SAMPLE, "the public example changed")
+    rows = json.loads(raw)["references"][name]
+    plan = dict(layers=3, experts=8, top_k=2, lanes=lanes, slots=min(24, slots),
+                effective_span=min(8, width, slots))
+    return analyze(rows, plan, 32, window, sweep)
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if any(arg == "--model" or arg.startswith("--model=") for arg in argv):
+        from doctor import main as diagnose
+        return diagnose(["--replay", *argv])
+    p = argparse.ArgumentParser(prog="./convoy replay", description=__doc__)
+    p.add_argument("--example", choices=["language", "cues"], default="language")
+    p.add_argument("--lanes", type=int, default=8)
+    p.add_argument("--slots", type=int, default=4)
+    p.add_argument("--read-span", type=int, default=4)
+    p.add_argument("--window-us", type=int, default=100)
+    p.add_argument("--sweep-turns", type=int, default=0)
+    p.add_argument("--json", action="store_true")
+    o = p.parse_args(argv)
+    if not 1 <= o.slots <= 65536 or not 1 <= o.read_span <= 16:
+        p.error("choose 1–65536 slots and a read width of 1–16")
+    try:
+        result = example(o.example, o.lanes, o.slots, o.read_span, o.window_us, o.sweep_turns)
+    except (OSError, ValueError) as err:
+        p.error(str(err))
+    if o.json:
+        print(json.dumps(result, allow_nan=False, separators=(",", ":")))
+    else:
+        print("Public sample ·", o.example)
+        print(*describe(result), sep="\n")
+        print("To replay your own routes, use ./convoy doctor --model MODEL.gguf --replay.")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

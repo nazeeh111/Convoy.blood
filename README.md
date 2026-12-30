@@ -4,9 +4,17 @@
 
 [Run the server](#run-the-server) · [Check your own model](docs/adaptive.md) · [Verify offline](#verify-the-results-offline) · [Ollama compatibility](docs/compatibility.md) · [CPU replay](docs/research.md) · [Measurements](#what-the-runs-show) · [Reproduce](docs/benchmark.md) · [Code license](LICENSE)
 
+## Try the scheduler with no weights
+
+```sh
+./convoy replay
+```
+
+With Python 3.11 or newer, this runs [85 scheduling and cost combinations](docs/route-lab.md) on public decoder routes. No build or download is needed. The result identifies the fixed setting with the smallest worst penalty across total time and the slowest request. These are synthetic clocks. The [compiled test](results/trace/ordered/FEEDBACK.md) matched all 23,840,281 predicted events across 612 runs. Feedback beat the fastest fixed choice without losing on the worst request in only one of 36 comparisons.
+
 ## Check a model in one command
 
-After the [build](#run-the-server), run `./convoy doctor --model /path/to/model.gguf`. It checks the fit, compares greedy output and tests live Ollama streams without opening a port. It also counts fresh expert reads that served decoders **after their answers diverged**. Add `--plan` for metadata only. Build the [stock reference](docs/benchmark.md) to check every rank against independent llama.cpp.
+After the [build](#run-the-server), run `./convoy doctor --model /path/to/model.gguf`. It checks the fit, compares greedy output and tests live Ollama streams without opening a port. It also counts fresh expert reads that served decoders **after their answers diverged**. Add `--plan` for metadata only. Add `--replay` to compare schedules on those same routes without another pass over the weights. Build the [stock reference](docs/benchmark.md) to check every rank against independent llama.cpp.
 
 The [cache analysis](docs/cache-bound.md) puts a lower bound on the logical loads for your actual routes. Add `--fit` to check whether the selected weights can stay resident. If they cannot, Convoy tests the largest useful cache allowed by your budget. The check respects the existing byte limits. It never resizes a running server.
 

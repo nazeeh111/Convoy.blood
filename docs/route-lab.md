@@ -1,0 +1,63 @@
+# Compare scheduling choices before rereading a model
+
+A measurement sweep can read the same expert weights thousands of times. Convoy can first test how sensitive the scheduling choice is to the cost of an expert read. It uses decoder choices already collected during one ordinary [model check](adaptive.md). None of the additional schedules opens a GGUF.
+
+## Try it with no weights
+
+In the checkout, with Python 3.11 or newer, run
+
+```sh
+./convoy replay
+./convoy replay --example cues --lanes 5 --slots 3
+```
+
+Both samples use [recorded greedy routes](../results/graphs/deadline-feedback.json). The first uses the small language checkpoint. The second leaves four vacant positions at the end of a partial wave. No build, external package or network access is required. The launcher honors an explicit `PYTHON`. Otherwise it checks `python3` and versioned interpreters on the path.
+
+The default example has eight lanes and four expert slots. On its 672 decoder ranks, the fastest policy changes with the price of a transfer. When starting a read dominates, cyclic order with width four and zero grace finishes first. When the number of experts dominates, layer order with width one and zero grace finishes first.
+
+A single fixed configuration has to live with both conditions. For this example, cyclic order with width four and no grace has the smallest worst time penalty, **12.4%** over the best fixed result for each objective and price. Feedback's worst penalty is **62.7%** when the delayed matrix rotates. The numbers are deterministic sensitivity tests. They cannot predict how fast a model will run on your SSD.
+
+## Check your own prompts
+
+After the [normal build](../README.md#run-the-server), use your local GGUF and a small set of actual tasks.
+
+```sh
+./convoy replay --model "$MODEL" --prompts examples/workload.json --lanes 2 --plan
+./convoy replay --model "$MODEL" --prompts examples/workload.json --lanes 2
+```
+
+This is shorthand for `./convoy doctor --replay`. The metadata plan includes the number of simulated comparisons. The normal probe still reads weights for the single-sequence reference, engine audit and HTTP streams. The replay runs in memory afterward. For an independent check of every router rank, build the stock callback with `make baseline`. The fallback checks generated token IDs and obtains actual routes from the Convoy engine.
+
+Use `--json` or `--out` to inspect the numbers. The `replay` object contains aggregate times and counts, the best fixed choices for each column, and which conditions gave the largest penalty. It excludes prompts, answers, individual routes, token IDs and file paths. Keep the receipt private. Counts can still identify a distinctive workload. Neither replay nor the live comparison changes your server settings.
+
+For a measured follow-up, use the same lane count, cache budget and input file with `--compare`. Keep the comparison's width ceiling and maximum grace at least as high as the candidate. Read [the measurement protocol](adaptive.md#compare-the-same-requests-under-changing-conditions) before running a large model. Use `--plan` first.
+
+## How to read the result
+
+Each fixed label shows the owner rule, the maximum number of adjacent experts per read and the allowed wait in microseconds. Cyclic walks the lanes in order. Layer prefers a nearby layer among owners that keep [every service deadline feasible](service-model.md). Both have the original turn bound. An explicit positive `--sweep-turns` requests the older relaxed bound for all policies in that comparison.
+
+* **Total** adds whole wave times. Each wave starts at zero, so late arrivals contribute to the duration. **Slowest** measures the longest task from its own scheduled arrival.
+* The two percentages compare feedback with the best fixed choice separately for each measure. **Positive means slower** here. The live benchmark reports throughput and latency improvement instead.
+* To choose one fixed candidate, divide each simulated time by the best fixed time in its column. Take the largest of the ten ratios for each policy, then choose the fixed policy with the smallest such ratio. A ratio of 1.10 means at most 10% extra time across the tested cases. Ties keep the first policy in the grid. This calculation uses exact integer fractions. It is an offline selection rule. The serving controller has no access to these results.
+* The standard grid includes both owner rules at each integer width up to the effective ceiling with zero and the configured grace, plus feedback. With a ceiling of four and nonzero grace there are 17 policies and 85 combinations. Duplicate settings are removed.
+
+### What the clock models
+
+The [simulator](../bench/policy_model.py) starts each wave with empty expert slots and a fresh controller. It retains the original request order, vacant lanes and all complete decoder steps after prefill. A prompt that stops immediately contributes no decoder row. An end-of-sequence decision may require one extra graph. No long answer is cut to match a short one. If the entire sample has no decoder work, Convoy explains this instead of reporting a winner.
+
+One rank costs 5 synthetic microseconds. The first scenario uses inexpensive reads throughout. In four other scenarios, transfer costs alternate across five bands of completed rank work. Two expensive bands charge primarily for starting a transfer or for its payload. Two more place the startup-dominated cost on the last matrix or rotate it across matrices. The [exact clocks](controller-replay.md#changes-at-equal-progress) also define staggered graph arrivals. The picker sees only the current callback, earlier stall observations and queue state. It cannot observe a future selection, any price label or the boundaries.
+
+The replay assumes synchronous computation. It excludes prompt evaluation, OS preemption, kernel and network overhead, the HTTP queue and cross-wave reuse. It neither measures physical reads nor enforces a memory limit. A result that is sensitive to these assumptions is a reason to benchmark, especially when the slowest task matters.
+
+## Check the implementation
+
+The independent [ordered replay](../results/trace/ordered/FEEDBACK.md) predicted the entire event stream before starting the actual Blood executable. A separate [uneven-wave test](../tests/ragged.py) compares all ordered events and clocks when clients have different answer lengths. It covers 1–16 lanes, vacant positions, irregular width ceilings, small caches and both strict and relaxed service limits. In 160 such waves the reference matched 105,724 rank destinations and 314,710 events. The first version of the reference predicted an extra idle wait when a lane stopped immediately. The engine checks its finite inbox first. The corrected reference accounts for that poll.
+
+```sh
+python3 -B -E -S tests/route_lab.py
+python3 -B -E -S tests/feedback_decisions.py
+# With the ordinary build and a C++17 compiler
+python3 -B -E -S tests/ragged.py
+# Also requires the Cues checkpoint
+python3 -B -E -S tests/route_lab.py --live
+```

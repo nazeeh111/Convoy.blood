@@ -93,6 +93,15 @@ The original run stopped after 80 trials at a free-space guard and resumed from 
 
 ### Predict the stream before launching Blood
 
+The [expanded comparison](../results/trace/ordered/FEEDBACK.md) checked **23,840,281 ordered events** on **8,778,120 rank destinations**. The 612 runs used the [deadline build](https://github.com/nazeeh111/Convoy.blood/tree/5fe482522f0396342a0e5532eeeeceec37ed8dac). All 216 fixed settings in common with the earlier grid reproduced every recorded field. The [offline check](../tests/feedback_decisions.py) regenerates all 204 language streams without the external trace files. A separate [test of uneven tails](route-lab.md#check-the-implementation) covers incomplete waves.
+
+The repeated single-matrix slowdown now widened reads and returned to one in all nine comparisons. Feedback still finished sooner than the fastest fixed control and matched or improved the best fixed maximum only once, on the four-lane language workload with payload-dominated prices. Charging all the delay to a different matrix on successive reads kept the controller at one. If those are real delays, it can lose badly.
+
+```sh
+python3 -B -E -S bench/feedback_replay.py --check results/trace/ordered
+python3 -B -E -S tests/feedback_decisions.py
+```
+
 The current grid adds [deadline order](service-model.md) at every fixed width and grace, plus a fourth price profile. The rotating case moves the entire transfer delay from the first matrix to the second, the third and back to the first. Every read has the same price as in the one-stripe profile for its given band and width. This distinguishes recurrence on one matrix from a sequence of unrelated outliers.
 
 The [reference scheduler](../bench/policy_model.py) reads the route file before starting each test process. It only makes a row available to the simulated picker when that graph reaches its callback. Arrival offsets and later wakeups are functions of lane and position. Original ranks, an LRU cache, eviction assists, one-row grace, deadline reservations and the stall controller determine what the next event should be. The test compares the complete predicted byte stream with the executable. It also compares turn counts, filtered and restored time, width changes, observed gaps and clock totals. An [independent timeline reader](../bench/feedback_replay.py) still reconstructs completion times from the emitted events.

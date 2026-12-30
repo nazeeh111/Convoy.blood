@@ -523,6 +523,8 @@ def options(argv):
     p.add_argument("--model", required=True, type=Path, help="local single-file GGUF")
     p.add_argument("--plan", action="store_true", help="only inspect metadata, never load contexts")
     p.add_argument("--json", action="store_true", help="print sanitized machine-readable results")
+    p.add_argument("--replay", action="store_true",
+                   help="compare schedules on this probe's decoder routes with no additional weight reads")
     p.add_argument("--fit", action="store_true",
                    help="test the observed working set or the largest partial cache within both byte limits")
     p.add_argument("--lanes", type=int, help="1–16, fit up to four when omitted")
@@ -597,6 +599,10 @@ def describe(doc):
                      f"{work['comparison_tasks']} timed requests in {work['trials']} comparison trials.")
         lines.append(f"Audit upper bound {work['max_ranks']:,} ranks. Logical expert reads at most "
                      f"{work['max_expert_bytes']/(1<<30):,.2f} GiB at full context with no reuse between rows.")
+        if "replay" in work:
+            replay = work["replay"]
+            lines.append(f"CPU replay adds up to {replay['comparisons']} simulated comparisons "
+                         "with no additional model loads.")
         if not work["fits_audit"]:
             lines.append("The audit would exceed --max-audit-ranks. Reduce --ctx or probe fewer tasks.")
         lines.append("Metadata only. No inference ran.")
@@ -653,6 +659,9 @@ def describe(doc):
     if COOLDOWN in m:
         lines.append(f"The controller set aside {m['adaptive_filtered_ns']/1e6:,.2f} ms of isolated read delay "
                      f"when voting. {m['adaptive_late_wakes']} of {m['adaptive_wait_calls']} waits woke late.")
+    if "replay" in doc:
+        from route_lab import describe as explain
+        lines.extend(explain(doc["replay"]))
     if "comparison" in doc:
         from readstudy import describe_comparison
         lines.extend(describe_comparison(doc["comparison"]))
@@ -711,6 +720,9 @@ def examine(o):
         tasks = tasks or inputs(o)
         require(len(tasks) >= o.lanes, "provide at least one prompt per lane or reduce --lanes")
         doc["work"] = workload(o, plan, len(tasks))
+        if o.replay:
+            from route_lab import workload as replay_work
+            doc["work"]["replay"] = replay_work(plan, o.window_us, o.sweep_turns)
     if plan["within_limits"] and not o.plan:
         require(doc["work"]["fits_audit"],
                 "route audit exceeds --max-audit-ranks, reduce --ctx or probe fewer tasks")
@@ -724,6 +736,10 @@ def examine(o):
             guard(ROOT, 0, o.min_free_percent)
         rows, doc["audit"] = audit(o, tasks, plan, cap)
         doc["http"] = live(o, tasks, rows, cap)
+        if o.replay:
+            from route_lab import analyze
+            doc["replay"] = analyze(rows, plan, o.batch, o.window_us, o.sweep_turns)
+            delta(cap.initial, cap.sample())
         if o.fit:
             require(identity(o.model) == src, "model changed before cache confirmation")
             doc["fit"] = confirm(o, tasks, rows, doc["audit"], doc["http"], plan, cap)

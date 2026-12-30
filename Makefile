@@ -50,6 +50,9 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/adaptive.py
 	"$(PYTHON)" -B -E -S tests/diagnostics.py
 	"$(PYTHON)" -B -E -S tests/feedback_replay.py
+	"$(PYTHON)" -B -E -S tests/feedback_decisions.py
+	"$(PYTHON)" -B -E -S tests/route_lab.py
+	"$(PYTHON)" -B -E -S tests/ragged.py
 	"$(PYTHON)" -B -E -S tests/controller.py
 	"$(PYTHON)" -B -E -S tests/deadline.py
 	"$(PYTHON)" -B -E -S tests/cache_bound.py

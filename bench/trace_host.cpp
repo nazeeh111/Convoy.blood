@@ -42,7 +42,7 @@ void event(u64 kind,u64 count,u64 row,u64 a,u64 b) {
 
 struct Lane {
     std::vector<byte> route;
-    u64 start=0, due=0, pos=0, mask=0, finish=0;
+    u64 start=0, due=0, pos=0, mask=0, finish=0, length=0;
     bool active=false, sample=true, captured=false;
 };
 constexpr std::array<u64,4> stripe{0,16,48,112};
@@ -63,15 +63,15 @@ u64 pin=none;
 u64 levels,experts,top,rows,startup,per_key,graph,stagger,fault;
 u64 now,first_wait,loops,issued,completed,cancelled,calls,interrupted,short_reads,planar;
 bool failed=false,variable=false,isolated_delay=false;
-u64 batches=0,rank_progress=0;
-bool by_progress=false,rotating=false;
+u64 batches=0,rank_progress=0,rank_total=0;
+bool by_progress=false,rotating=false,ragged=false;
 constexpr u64 period=16;
 // In BRT2 the time of each completed transfer changes, outside the
 // scheduler. No hint or clock profile is exposed through cv_info.
 u64 phase() {
-    // BRT4/5 use a fixed number of original rank destinations as a
+    // The progress profiles use a fixed number of rank destinations as a
     // clock. Carry a single read's price through all three stripes.
-    if (by_progress) return std::min<u64>(4,5*rank_progress/(rows*top*lanes.size()));
+    if (by_progress) return std::min<u64>(4,5*rank_progress/rank_total);
     return std::min<u64>(4,batches/period);
 }
 
@@ -143,7 +143,7 @@ i64 transfer(const u64 * dest,size_t count,u64 dst,u64 start,u64 part_size,u64 d
             // BRT3/5 put that same cost on the last one only.
             // BRT6 rotates the delay to a different matrix on every batch.
             const u64 total=by_progress
-                ? (phase()%2 ? (startup+count*per_key)*1000 : 400+400*count)
+                ? (phase()%2 && (startup || per_key) ? (startup+count*per_key)*1000 : 400+400*count)
                 : (phase()%2 ? per_key*1000 : startup);
             const u64 per=isolated_delay ? 0 : total/3;
             if (rotating) now+=tx.part==batches%3 ? total : 0;
@@ -167,9 +167,13 @@ int cv_probe(const byte * name,size_t len) {
     VERIFY(std::string(reinterpret_cast<const char *>(name),len)=="trace");
     char magic[4];
     VERIFY(std::fread(magic,1,4,stdin)==4);
-    isolated_delay=std::memcmp(magic,"BRT3",4)==0 || std::memcmp(magic,"BRT5",4)==0;
-    rotating=std::memcmp(magic,"BRT6",4)==0;
-    by_progress=rotating || std::memcmp(magic,"BRT4",4)==0 || std::memcmp(magic,"BRT5",4)==0;
+    // BRT7/8/9 carry a step count for each lane, including empty
+    // positions in a partial wave. The header is an upper bound.
+    ragged=std::memcmp(magic,"BRT",3)==0 && magic[3]>='7' && magic[3]<='9';
+    isolated_delay=std::memcmp(magic,"BRT3",4)==0 || std::memcmp(magic,"BRT5",4)==0 ||
+                   std::memcmp(magic,"BRT8",4)==0;
+    rotating=std::memcmp(magic,"BRT6",4)==0 || std::memcmp(magic,"BRT9",4)==0;
+    by_progress=ragged || rotating || std::memcmp(magic,"BRT4",4)==0 || std::memcmp(magic,"BRT5",4)==0;
     variable=by_progress || isolated_delay || std::memcmp(magic,"BRT2",4)==0;
     VERIFY(variable || std::memcmp(magic,"BRT1",4)==0);
     const u64 n=word();
@@ -185,11 +189,14 @@ int cv_probe(const byte * name,size_t len) {
     lanes.resize(n);
     for (u64 i=0;i<n;++i) {
         auto & r=lanes[i];
-        r.route.resize(rows*top);
-        VERIFY(std::fread(r.route.data(),1,r.route.size(),stdin)==r.route.size());
+        r.length=ragged ? word()*levels : rows;
+        VERIFY(r.length<=rows);
+        rank_total+=r.length*top;
+        r.route.resize(r.length*top);
+        if (r.length) VERIFY(std::fread(r.route.data(),1,r.route.size(),stdin)==r.route.size());
         r.start=r.due=stagger ? i*5%levels*solo : 0;
     }
-    VERIFY(std::getchar()==EOF);
+    VERIFY(rank_total>0 && std::getchar()==EOF);
     return int(levels);
 }
 int cv_load(u64 n,u64,u64,u64,u64 reference,u64 uncached) {
@@ -242,7 +249,7 @@ int cv_apply(u64 id,u64 layer,u64 expert,const u64 * jobs,size_t n) {
         VERIFY((!j || i>previous) && i<lanes.size() && !pos && rank<top);
         previous=i;
         auto & r=lanes[i];
-        VERIFY(r.active && r.captured && !r.sample && r.pos<rows && r.due<=now);
+        VERIFY(r.active && r.captured && !r.sample && r.pos<r.length && r.due<=now);
         VERIFY(r.pos%levels==layer && r.route[r.pos*top+rank]==expert);
         VERIFY(!(r.mask&(1ull<<rank)));
         if (!r.mask) first_wait=std::max(first_wait,now-r.due);
@@ -274,7 +281,7 @@ int cv_state(u64 i) {
 }
 u64 cv_ids(u64 i,u32 * dst,size_t cap) {
     auto & r=lanes.at(i);
-    VERIFY(r.active && !r.captured && !r.sample && r.due<=now && r.pos<rows && cap>=top);
+    VERIFY(r.active && !r.captured && !r.sample && r.due<=now && r.pos<r.length && cap>=top);
     r.captured=true;
     for (u64 k=0;k<top;++k) dst[k]=r.route[r.pos*top+k];
     return top;
@@ -287,7 +294,7 @@ void cv_resume(u64 i) {
     ++r.pos;
     if (by_progress) event(4,i,r.pos,0,0);
     r.sample=(r.pos%levels==0);
-    if (r.pos==rows) {
+    if (r.pos==r.length) {
         r.finish=now-r.start;
         return;
     }
@@ -301,7 +308,7 @@ void cv_resume(u64 i) {
 int cv_sample(u64 i) {
     auto & r=lanes.at(i);
     VERIFY(r.active && r.sample);
-    return r.pos==rows ? -1 : int(65+i);
+    return r.pos==r.length ? -1 : int(65+i);
 }
 int cv_piece(int id,byte * dest,size_t cap) {
     VERIFY(cap>=1 && id>=65 && id<81);
@@ -310,7 +317,7 @@ int cv_piece(int id,byte * dest,size_t cap) {
 }
 void cv_advance(u64 i,int token) {
     auto & r=lanes.at(i);
-    VERIFY(r.active && r.sample && token==int(65+i) && r.pos<rows);
+    VERIFY(r.active && r.sample && token==int(65+i) && r.pos<r.length);
     r.sample=false;
 }
 void cv_abort(u64 i) {
@@ -332,10 +339,10 @@ int cv_emit(u64 id,u64 status,u64 stream,u64 final,const byte * raw,size_t size)
     VERIFY(id && id<=lanes.size() && !stream && final);
     if (failed) { VERIFY(status==503); return 0; }
     auto & r=lanes.at(id-1);
-    VERIFY(r.active && r.pos==rows && r.finish>0 && status==200);
+    VERIFY(r.active && r.pos==r.length && (r.finish>0 || !r.length) && status==200);
     const std::string doc(reinterpret_cast<const char *>(raw),size);
     VERIFY(doc.find("\"done_reason\":\"stop\"")!=std::string::npos);
-    const std::string marker(rows/levels,char(64+id));
+    const std::string marker(r.length/levels,char(64+id));
     VERIFY(doc.find("\"response\":\""+marker+"\"")!=std::string::npos);
     r.active=false;
     ++completed;
@@ -351,7 +358,7 @@ void cv_shutdown() {
         sum+=r.finish;
     }
     if (!failed) {
-        VERIFY(!cancelled && tx.slots.empty());
+        VERIFY(!cancelled && tx.slots.empty() && rank_progress==rank_total);
         for (const auto & s:cache) VERIFY(!s.fresh);
     }
     std::fprintf(stderr,"BRT1 %llu %llu %llu %llu %llu %llu %llu\n",

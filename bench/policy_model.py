@@ -1,8 +1,8 @@
 """Independent, deterministic reference for the changing-price decoder host.
 
 No weights, native code or system clock. Only capture() can expose new
-router choices to the scheduler. Simulate the synchronous, eight-slot
-comparison with no failures or oversleep and constant cost per rank.
+router choices to the scheduler. Model synchronous issue with no failures
+or oversleep and constant cost per rank. Each lane can finish independently.
 """
 from __future__ import annotations
 
@@ -10,8 +10,19 @@ from collections import OrderedDict
 from dataclasses import dataclass
 import struct
 
-from extents import anchored
-from sweep_replay import deadline_owner
+from sweep_replay import deadline_owner, owner as sweep_owner
+
+
+def policies(width, window, ordered=False):
+    arms = {}
+    for w in range(1, width+1):
+        for g in sorted({0, window}):
+            arms[f"fixed-{w}-{g}"] = dict(adaptive=False, width=w, window=g)
+    if ordered:
+        arms.update({name.replace("fixed-", "deadline-"): dict(arm, deadline=True)
+                     for name, arm in arms.items()})
+    arms["adaptive"] = dict(adaptive=True, width=width, window=window)
+    return arms
 
 
 @dataclass
@@ -75,7 +86,7 @@ class Reference:
 
 
 def matrix_times(profile, band, count, batch):
-    if band in (1, 3):
+    if profile != 'warm' and band in (1, 3):
         price = 1000*((8+300*count) if profile == "payload" else (300+8*count))
     else:
         price = 400*(1+count)
@@ -86,14 +97,42 @@ def matrix_times(profile, band, count, batch):
     return q, q, q+rem
 
 
+def segment(keys, anchor, width):
+    """Split a run starting at its lowest demanded ID, with no dense bitmap."""
+    lo = anchor
+    while lo-1 in keys:
+        lo -= 1
+    first = lo+(anchor-lo)//width*width
+    count = 1
+    while count < width and first+count in keys:
+        count += 1
+    return first, count
+
+
 def predict(group, layers, profile, arm, slots=8):
     """Predict every event from the route file, without reading a Blood trace."""
+    log, counters, _ = simulate(group, layers, profile, arm, slots, record=True)
+    return log, counters
+
+
+def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
+    """One cold, independent wave. Empty lanes keep their places in the ring."""
     n = len(group)
-    rows, top = len(group[0]), len(group[0][0])
-    due = [(i*5 % layers)*(300_000+5_800*top) for i in range(n)]
-    total = n*rows*top
+    rows = list(map(len, group))
+    if not (1 <= n <= 16 and layers >= 1 and any(rows) and all(k%layers == 0 for k in rows)
+            and 1 <= arm["width"] <= min(slots, 16) and 0 <= arm["window"] <= 10000
+            and profile in ("warm", "startup", "payload", "one-stripe", "rotating")
+            and 0 <= sweep <= 4096 and not (sweep and arm.get("deadline"))):
+        raise ValueError("invalid decoder wave")
+    top = len(next(seq[0] for seq in group if seq))
+    if not 1 <= top <= 16:
+        raise ValueError("invalid rank count")
+    arrival = [(i*5 % layers)*(300_000+5_800*top) for i in range(n)]
+    due = arrival.copy()
+    finish = [0]*n
+    total = sum(rows)*top
     adaptive = arm["adaptive"]
-    ordered = adaptive or arm.get("deadline", False)
+    ordered = not sweep and (adaptive or arm.get("deadline", False))
     window = 1_000*arm["window"]
     feedback = Reference(arm["width"])
     cache = OrderedDict()
@@ -101,25 +140,34 @@ def predict(group, layers, profile, arm, slots=8):
     board = [Row(0, 0, 0, {}) for _ in group]
     turn = pivot = cursor = now = done = batches = gap = tight = nearby = 0
     log = bytearray()
+    loads = hits = dispatches = groups = read_ns = urgent = shared = 0
+    wait_calls = wait_ns = idle_ns = 0
 
     def emit(kind, count, row, a, b):
-        log.extend(struct.pack("<BBHBB", kind, count, row, a, b))
+        if record:
+            log.extend(struct.pack("<BBHBB", kind, count, row, a, b))
 
     def capture(i, age_base):
         route = group[i][pos[i]]
+        if len(route) != top or len(set(route)) != top or min(route) < 0:
+            raise ValueError("invalid expert selection")
         board[i] = Row(age_base, pos[i]%layers, now, {k: r for r, k in enumerate(route)})
 
     def wait(micros):
-        nonlocal now
-        target = min(due[i] for i in range(n) if pos[i] < rows and not board[i].mask)
+        nonlocal now, wait_calls, wait_ns, idle_ns
+        target = min(due[i] for i in range(n) if pos[i] < rows[i] and not board[i].mask)
         elapsed = max(0, target-now)
         if micros:
             elapsed = min(micros*1000, elapsed)
+            wait_calls += 1
+            wait_ns += elapsed
+        else:
+            idle_ns += elapsed
         emit(0, elapsed >> 16, micros, elapsed & 255, elapsed >> 8 & 255)
         now += elapsed
 
     def dispatch(layer, key, fresh):
-        nonlocal done, now, gap
+        nonlocal done, now, gap, hits, dispatches, shared
         size = 0
         for j, row in enumerate(board):
             if row.layer != layer or key not in row.mask:
@@ -131,30 +179,44 @@ def predict(group, layers, profile, arm, slots=8):
             row.started = True
         if size:
             emit(3, size, layer, key, int(fresh))
+            dispatches += 1
+            hits += not fresh
+            shared += fresh and size > 1
             done += size
             now += 5_000*size
         elif fresh:
             raise ValueError("predicted an unused expert")
 
+    eof = False
     while done < total:
         # Advancing a token consumes one graph poll. A read can still
         # discover the new row later in the same turn.
         active = []
         for i in range(n):
-            if pos[i] == rows:
+            if pos[i] == rows[i]:
                 continue
             active.append(i)
             if sample[i]:
                 sample[i] = False
             elif not board[i].mask and due[i] <= now:
                 capture(i, turn)
+        # The finite inbox initially fills every lane. When a lane
+        # retires, the engine checks for more input before its first
+        # idle sleep. The next pass then observes EOF.
+        check_inbox = not eof and len(active) < n
+        eof |= check_inbox
         ready = [i for i in active if board[i].mask]
         if not ready:
-            wait(0)
+            if not check_inbox:
+                wait(0)
             continue
         width = feedback.width if adaptive else arm["width"]
         near = not adaptive or width > 1
-        if ordered:
+        forced = False
+        if sweep:
+            owner, forced = sweep_owner(board, cursor, pivot, layers, turn, sweep)
+            constrained = False
+        elif ordered:
             owner, constrained = deadline_owner(board, cursor, pivot, layers, turn, near=near)
         else:
             owner, constrained = min(ready, key=lambda j: (j-cursor)%n), False
@@ -180,6 +242,7 @@ def predict(group, layers, profile, arm, slots=8):
         turn += 1
         nearby += int(ordered and near)
         tight += int(constrained)
+        urgent += int(forced)
         pivot, cursor = layer, (owner+1)%n
         start = now
         count, stripes = 1, (0, 0, 0)
@@ -188,9 +251,7 @@ def predict(group, layers, profile, arm, slots=8):
             dispatch(layer, anchor, False)
         else:
             cold = {k for j in ready if board[j].layer == layer for k in board[j].mask if (layer, k) not in cache}
-            part = anchored(sum(1 << k for k in cold), anchor, width)
-            first = (part & -part).bit_length()-1
-            count = part.bit_count()
+            first, count = segment(cold, anchor, width)
             wide_path = count > 1 or (not adaptive and width > 1)
             while len(cache)+count > slots:
                 (old, key), _ = cache.popitem(last=False)
@@ -198,8 +259,11 @@ def predict(group, layers, profile, arm, slots=8):
                     dispatch(old, key, False)
             band = min(4, done*5//total)
             stripes = matrix_times(profile, band, count, batches)
+            read_ns += sum(stripes)
             now += sum(stripes)
             batches += 1
+            loads += count
+            groups += count > 1
             emit(1, count, layer, first, band)
             for k in range(first, first+count):
                 cache[layer, k] = True
@@ -215,15 +279,23 @@ def predict(group, layers, profile, arm, slots=8):
             pos[j] += 1
             emit(4, j, pos[j], 0, 0)
             sample[j] = pos[j]%layers == 0
+            if pos[j] == rows[j]:
+                finish[j] = now-arrival[j]
             extra = 300 if (pos[j]+11*j)%17 == 0 else 0
             due[j] = now+3_000*(50+(37*j+19*pos[j])%101+extra)
         if adaptive:
             feedback.observe(stripes, now-start, count)
-    if pos != [rows]*n or done != total or gap > n:
-        raise ValueError("incomplete reference or overdue row")
-    return log, dict(owner_turns=turn, max_turn_gap=gap, tight_turns=tight, layer_turns=nearby,
-                     read_batches=batches, elapsed_ns=now, adaptive_filtered_ns=feedback.filtered,
-                     adaptive_recovered_ns=feedback.recovered, adaptive_increases=feedback.increases,
-                     adaptive_decreases=feedback.decreases, adaptive_slow_windows=feedback.slow,
-                     adaptive_fast_windows=feedback.fast, adaptive_peak_span=feedback.peak if adaptive else 0,
-                     adaptive_span=feedback.width if adaptive else 0)
+    if (pos != rows or done != total or gap > n+sweep or hits+loads != dispatches or
+            any(bool(length) != bool(t) for length, t in zip(rows, finish, strict=True)) or
+            now != 5_000*total+read_ns+wait_ns+idle_ns):
+        raise ValueError("incomplete reference, unbalanced time or overdue row")
+    counters = dict(owner_turns=turn, max_turn_gap=gap, tight_turns=tight, layer_turns=nearby,
+                    urgent_turns=urgent, rank_outputs=done, decode_shared_reads=shared, dispatches=dispatches,
+                    fetches=loads, hits=hits, read_ns=read_ns, read_batches=batches, elapsed_ns=now,
+                    adaptive_wait_calls=wait_calls if adaptive else 0, adaptive_wait_ns=wait_ns if adaptive else 0,
+                    adaptive_grouped_reads=groups if adaptive else 0, adaptive_filtered_ns=feedback.filtered,
+                    adaptive_recovered_ns=feedback.recovered, adaptive_increases=feedback.increases,
+                    adaptive_decreases=feedback.decreases, adaptive_slow_windows=feedback.slow,
+                    adaptive_fast_windows=feedback.fast, adaptive_peak_span=feedback.peak if adaptive else 0,
+                    adaptive_span=feedback.width if adaptive else 0)
+    return log, counters, dict(completion=finish, wait_ns=wait_ns, idle_ns=idle_ns, groups=groups)
