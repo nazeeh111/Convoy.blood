@@ -13,7 +13,8 @@ import io
 import json
 from pathlib import Path
 
-from capacity import BACKENDS, LIMIT, PROMPTS, validate_reference, validate_trial
+from capacity import BACKENDS, LIMIT, PROMPTS, validate_reference, read_prefix
+import capacity_tuning as auto
 from measure import INPUTS, MODEL_SHA, digest, p95
 
 
@@ -31,16 +32,16 @@ def read(folder,uncached):
     if meta["cue_check"] and meta["model"]!=MODEL_SHA:
         raise ValueError("wrong cue fixture")
     validate_reference(oracle["samples"])
-    observed=[json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    if "calibration" in meta:auto.verify(folder,meta,read_prefix,validate_reference)
     plan=meta["plan"]
-    if not plan or len(observed)>len(plan) or len({tuple(c[:4]) for c in plan})!=len(plan):
+    if not plan or len({tuple(c[:4]) for c in plan})!=len(plan):
         raise ValueError("invalid plan length or duplicate trial")
     for case in plan:
         scope,mode,n,rep,_=case
         if mode not in BACKENDS[scope] or not 1<=n<=16 or rep<0:
             raise ValueError("invalid trial")
-    for row,case in zip(observed,plan):
-        validate_trial(row,case,oracle["samples"],meta)
+    jobs=[(case,list(range(case[2]))) for case in plan]
+    observed=read_prefix(path,jobs,oracle["samples"],meta)
     return meta,observed
 
 
@@ -67,6 +68,7 @@ def aggregate(meta,rows):
             state+=" with mismatch"
         yield dict(scope=scope,agents=n,mode=mode,tuning=key,status=state,
                    planned=len(group),trials=len(used),responses=len(requests),exact_tasks=good,
+                   completed_per_hour=len(requests)*3.6e12/elapsed if elapsed else None,
                    accepted_tokens=tokens,tasks_per_hour=good*3.6e12/elapsed if elapsed else None,
                    p95_ms=latency("elapsed_ns"),p95_first_ms=latency("first_ns"),peak_mib=peak,
                    device_read_ops_per_token=per_token("device_read_ops"),
@@ -93,6 +95,19 @@ def outputs(folder,uncached):
            "peak RSS and accepted token count include all measured work, including mismatches. SSD reads are "
            "device-wide. Process bytes are a different OS counter. Ollama peak RSS samples the server and "
            "runner together. A dash means no observation. A missing row has no result, never a zero rate.",""]
+    if "calibration" in meta:
+        calibration=auto.paths(folder,uncached)
+        tasks=json.loads(calibration["manifest"].read_text())["plan"]
+        lines.extend(["## Separate calibration","",
+                      f"Selection used {len(tasks)} trials and {sum(c[2] for c in tasks)} requests. "
+                      "All candidates see the same development prompts in each block. "
+                      "The one-lane stock engine reproduced the reference on all 24 inputs. "
+                      "Only the 16 evaluation prompts appear in the measurements below.","",
+                      "| Scope | Backend | Frozen setting |","| --- | --- | --- |"])
+        choice=json.loads(calibration["selection"].read_text())
+        for scope in sorted(choice):
+            for name,key in sorted(choice[scope].items()):lines.append(f"| {scope} | {name} | {key} |")
+        lines.append("")
     files={}
     def fmt(x,n=1):
         return "—" if x is None else f"{x:,.{n}f}"
@@ -105,12 +120,12 @@ def outputs(folder,uncached):
         writer.writerows(subset)
         files[scope+".csv"]=f.getvalue()
         lines+=["## "+scope.title(),"",f"[All counters]({scope}.csv)","",
-                "| Agents | Mode | Status | Exact / returned | Exact tasks/h | p95 ms | Peak MiB | SSD ops/token | Process B/token |",
-                "| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+                "| Agents | Mode | Status | Exact / returned | Completed/h | Exact tasks/h | p95 ms | Peak MiB | SSD ops/token | Process B/token |",
+                "| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for c in subset:
             fraction=f"{c['exact_tasks']}/{c['responses']}" if c["responses"] else "—"
             lines.append("| "+" | ".join([str(c["agents"]),c["mode"],c["status"],fraction,
-                        fmt(c["tasks_per_hour"],0),fmt(c["p95_ms"]),fmt(c["peak_mib"]),
+                        fmt(c["completed_per_hour"],0),fmt(c["tasks_per_hour"],0),fmt(c["p95_ms"]),fmt(c["peak_mib"]),
                         fmt(c["device_read_ops_per_token"],2),fmt(c["process_disk_bytes_per_token"])])+" |")
         lines.append("")
     files["REPORT.md"]="\n".join(lines)

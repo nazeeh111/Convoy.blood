@@ -70,6 +70,8 @@ Each upstream configuration gets four calibration trials. The llama.cpp grid use
 
 A row records the input index, returned text digest, accepted count, total and cached prompt counts, first output and completion times. On HTTP, the first output is the first nonempty text, and on the engine it is the reported end of prompt processing. Pooled p95 is observation 61 of 64 in sorted order. Completed and exact tasks per hour both use all elapsed time. Drive operations, drive bytes and process bytes divide by all 2,048 accepted tokens per cell. Drive counters include unrelated activity. Negative or unavailable counters never become zero. Reported server and runner memory for Ollama is the largest sampled sum. Other peaks are process high-water values.
 
+The [I/O analysis](../bench/language_io.py) reconciles joint dispatches with the control's cache hits. A shared operation that replaces a hit removes computation overhead without necessarily saving a load. The analysis also counts how many unrelated reads would have to be removed from the side with the higher whole-drive read rate to erase the difference. It leaves the actual hardware counters unchanged. Because the denominator is identical on both sides here, that threshold is the absolute difference in observed operations. With unequal denominators, the [tests](../tests/language_io.py) check the first integer crossover by direct enumeration.
+
 The [independent checker](../tests/language_results.py) recomputes selection, workload coverage, all 144 measurement rows and the 192 paired comparisons directly from raw trial records. The [consumer analysis](../bench/language_consumers.py) applies the [lower bounds](consumer-bounds.md) to the 31 prefixes actually consumed after each prompt. It requires an unambiguous byte spelling and charges every rank of any uncertain reply against the bound. The [audit checks](../tests/language.py) compare these conservative bounds with actual consumer membership and repeat the calculation with one third of the answer hashes withheld.
 
 The [report generator](../bench/language_report.py) has a read-only mode. With `run=build/runs/language`, use the following after a full ARM run.
@@ -80,6 +82,16 @@ python3 -B -E -S bench/language_report.py "$run" quality --check
 python3 -B -E -S bench/language_report.py "$run" branches --check
 python3 -B -E -S bench/language_report.py "$run/performance" timing --check
 python3 -B -E -S tests/language_results.py "$run/performance"
+python3 -B -E -S bench/language_io.py "$run/performance" --check
+python3 -B -E -S tests/language_io.py "$run/performance"
+```
+
+For a complete local measurement directory, the viewer can add the two natural-language policies. The published default viewer uses only completed studies. These commands regenerate and check both profiles with the locally measured data.
+
+```sh
+python3 -B -E -S bench/explore.py --language-folder "$run/performance" --out "$run/comparison.html"
+python3 -B -E -S tests/explore.py "$run/comparison.html" "$run/performance"
+node tests/explore.mjs "$run/comparison.html" "$run/performance"
 ```
 
 Supply the pinned corpus to `tests/language.py --corpus` to check the public data offsets, reference predictions against the actual suffixes and both count baselines. The ordinary offline check uses the committed split digests and aggregate scores. It cannot independently rescore the trained network without regenerating its parameters.

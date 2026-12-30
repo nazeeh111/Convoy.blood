@@ -94,8 +94,14 @@ def file_check():
         p=Path(d)/"copy"
         p.write_bytes(b"1234")
         stat=p.stat()
+        # Reading a file to hash it may refresh atime even without a write.
+        # Check identity and content metadata at nanosecond resolution.
+        os.utime(p,ns=(stat.st_atime_ns-10**10,stat.st_mtime_ns))
+        stat=p.stat()
         expected=digest(p)
-        assert study.checked_file(p,stat,expected)==stat
+        after=study.checked_file(p,stat,expected)
+        assert os.path.samestat(after,stat)
+        assert (after.st_size,after.st_mtime_ns,after.st_nlink)==(stat.st_size,stat.st_mtime_ns,stat.st_nlink)
         os.utime(p,ns=(stat.st_atime_ns,stat.st_mtime_ns-10**10))
         reject(lambda:study.checked_file(p,stat,expected,after_import=True))
         link=Path(d)/"linked"

@@ -1,9 +1,9 @@
 """A checkable lower bound on logical expert loads for a cold, shared S-slot cache.
 
 Each request reveals one ordered sequence of sets. Different requests can
-interleave arbitrarily. Within a set, ranks can run in any order. The fast
-search proposes a partition of each request. The certificate checker only
-counts appearances in the chosen segments, with no scheduling simulation.
+interleave arbitrarily. Within a set, ranks can run in any order. The search
+selects cuts between rows or inside other rows during a reuse gap. The
+checker only counts covered gaps and slot credits, with no simulation.
 """
 from __future__ import annotations
 
@@ -103,6 +103,71 @@ def appearances(rows, cuts):
     return counts
 
 
+def gap_partition(rows, slots):
+    """Cover reuse gaps with cuts before or inside a row, less slot credits.
+
+    Number rows from zero. Gap (i, j) covers [2*i+1, 2*j-1]. A cut at
+    2*r occurs during row r and can carry only S-1 keys with open gaps.
+    A cut at 2*r+1, between rows r and r+1, can carry S. The sentinel
+    at zero selects no cuts. No key can cover that point.
+    """
+    require(slots > 0 and rows and all(rows), "empty row in gap search")
+    last = {key: i for i, row in enumerate(rows) for key in row}
+    previous = {}
+    tree = Frontier(2*len(rows))
+    tree.open(0, 0, 0)
+    back = [0]
+    best = (0, 0, 0)
+    for t in range(1, 2*len(rows)-2):
+        i = t // 2
+        if t % 2:
+            # New gaps open strictly after this row.
+            count = 0
+            for key in set(rows[i]):
+                previous[key] = t
+                count += last[key] > i
+            if count:
+                tree.add(0, t-1, count)
+        else:
+            # Ended gaps no longer cover the next cut. Advancing a cut
+            # counts a gap only when its preceding cut missed that gap.
+            ends = Counter(previous[k] for k in set(rows[i]) if k in previous)
+            for start, count in ends.items():
+                tree.add(0, start-1, -count)
+        score, negative, prev = tree.best[1]
+        back.append(prev)
+        score -= slots-1+t%2
+        tree.open(t, score, 1-negative)
+        best = max(best, (score, negative-1, t))
+    value, negative, at = best
+    cuts = []
+    while at:
+        cuts.append(at)
+        at = back[at]
+    require(len(cuts) == -negative, "broken gap trace")
+    return value, cuts[::-1]
+
+
+def gap_charges(rows, points, slots):
+    """Independent linear scan. Only the latest point before a use matters."""
+    end = 2*len(rows)-2
+    cost = previous = 0
+    for t in points:
+        require(type(t) is int and previous < t < end, "invalid gap cut")
+        cost += slots-1+t%2
+        previous = t
+    index = 0
+    charges, last = Counter(), {}
+    for i, row in enumerate(rows):
+        while index < len(points) and points[index] < 2*i:
+            index += 1
+        for key in set(row):
+            if key not in last or (index and points[index-1] > last[key]):
+                charges[key] += 1
+            last[key] = 2*i
+    return charges, cost
+
+
 def combine(counts, costs):
     """Choose the best subset of these proposed per-request partitions.
 
@@ -198,57 +263,78 @@ def overlap_floor(floors, slots, lanes):
 
 def check(sequences, slots, experts, width, proof, lanes=16):
     """Verify a feasible lower bound even if the search was suboptimal."""
-    require(0 < len(sequences) == len(proof["cuts"]) <= 16 and 1 <= width <= min(slots, experts)
+    n = len(sequences)
+    require(0 < n == len(proof["cuts"]) <= 16 and 1 <= width <= min(slots, experts)
             and slots <= 65536, "invalid cache or request count")
-    mask = proof["chosen"]
-    require(type(mask) is int and 0 <= mask < (1 << len(sequences)), "invalid request subset")
-    demand = Counter()
-    boundaries = live = 0
+    # Plain boundary certificates remain valid without the second family.
+    points = proof.get("points", [[] for _ in sequences])
+    mask, point_mask = proof["chosen"], proof.get("point_subset", 0)
+    require(len(points) == n and all(type(m) is int and 0 <= m < (1 << n) for m in (mask, point_mask)),
+            "invalid request subset")
+    demand, gap_demand = Counter(), Counter()
+    boundaries = gap_credit = live = 0
     per_request = []
-    for i, (rows, cuts) in enumerate(zip(sequences, proof["cuts"], strict=True)):
+    for i, rows in enumerate(sequences):
         require(rows and all(row and all(type(k) is int and k >= 0 for k in row) for row in rows),
                 "invalid key sequence")
+        cuts = proof["cuts"][i]
         visits = appearances(rows, cuts)
-        per_request.append(max(len(visits), sum(visits.values()) - slots*len(cuts)))
+        charges, cost = gap_charges(rows, points[i], slots)
+        per_request.append(max(len(visits), sum(visits.values()) - slots*len(cuts),
+                               sum(charges.values()) - cost))
         live = max(live, peak_live(rows))
-        chosen = bool(mask & 1 << i)
-        for k, n in visits.items():
-            demand[k] = max(demand[k], n if chosen else 1)
-        if chosen:
+        for k, count in visits.items():
+            demand[k] = max(demand[k], count if mask & 1 << i else 1)
+            gap_demand[k] = max(gap_demand[k], charges[k] if point_mask & 1 << i else 1)
+        if mask & 1 << i:
             boundaries += len(cuts)
-    # Charge each key only to a request attaining its maximum. At the
-    # first row of each later segment at most S keys can already be held.
-    # The first segments start at the global empty-cache boundary.
+        if point_mask & 1 << i:
+            gap_credit += cost
+    # Each key belongs to one request attaining its maximum. The two
+    # certificates may charge the same load, so combine by maximum only.
     credit = slots*boundaries
     one = dict.fromkeys(demand, 1)
     cold = len(demand)
     distinct_segments = max(cold, sum(demand.values())-credit)
+    gap_floor = max(cold, sum(gap_demand.values())-gap_credit)
     overlap = overlap_floor(per_request, slots, lanes)
-    loads = max(distinct_segments, overlap, cold+int(live > slots))
+    loads = max(distinct_segments, gap_floor, overlap, cold+int(live > slots))
     batches = max(separated(one, experts, width), (loads+width-1)//width,
-                  separated(demand, experts, width)-credit)
+                  separated(demand, experts, width)-credit, separated(gap_demand, experts, width)-gap_credit)
     return dict(distinct=cold, unavoidable_reloads=loads-cold, min_loads=loads,
-                min_batches=batches, cuts=boundaries, key_floor=distinct_segments,
+                min_batches=batches, cuts=boundaries, key_floor=distinct_segments, gap_floor=gap_floor,
                 concurrency_floor=overlap, min_slots_no_reload=max(live, (slots+1) if loads > cold else 1),
                 sufficient_slots=cold, contributing_requests=mask.bit_count())
 
 
+def subset(counts, fees):
+    # Ignore requests whose repeated charges cannot pay for their cuts.
+    active = [i for i, tab in enumerate(counts) if sum(tab.values())-len(tab) > fees[i]]
+    gain, compressed = combine([counts[i] for i in active], [fees[i] for i in active])
+    return gain, sum(1 << i for pos, i in enumerate(active) if compressed & 1 << pos)
+
+
 def solve(sequences, slots, experts, width, lanes=16):
     require(1 <= len(sequences) <= 16, "expected 1–16 independent chains")
-    best = []
-    counts = []
+    best, counts, points, charges, fees = [], [], [], [], []
     for rows in sequences:
         score, cuts = partition(rows, slots)
         table = appearances(rows, cuts)
         require(score == sum(table.values())-slots*len(cuts), "incorrect cut score")
         best.append(cuts)
         counts.append(table)
-    active = [i for i, cuts in enumerate(best) if cuts]
-    gain, compressed = combine([counts[i] for i in active], [slots*len(best[i]) for i in active])
-    mask = sum(1 << i for pos, i in enumerate(active) if compressed & 1 << pos)
-    witness = dict(chosen=mask, cuts=best)
+        extra, locations = gap_partition(rows, slots)
+        tab, fee = gap_charges(rows, locations, slots)
+        require(extra + len(tab) == sum(tab.values())-fee >= score, "incorrect gap score")
+        points.append(locations)
+        charges.append(tab)
+        fees.append(fee)
+    gain, mask = subset(counts, [slots*len(cuts) for cuts in best])
+    improvement, point_mask = subset(charges, fees)
+    witness = dict(chosen=mask, cuts=best, point_subset=point_mask, points=points)
     summary = check(sequences, slots, experts, width, witness, lanes)
-    require(gain + summary["distinct"] == summary["key_floor"], "incorrect joint certificate")
+    require(gain + summary["distinct"] == summary["key_floor"] and
+            improvement + summary["distinct"] == summary["gap_floor"], "incorrect joint certificate")
     return summary, witness
 
 

@@ -29,11 +29,17 @@ def stored(folder,expected):
 
 def reports():
     import calibration
+    import capacity_report
     import chart
     import explore
     import effect_plot
     import consumer_bounds
     import holdout_report
+    import language_report
+    import language_io
+    import language_figure
+    import path_bounds
+    import joint_paths
     import meeting_report
     import neon
     import report
@@ -60,6 +66,8 @@ def reports():
             expected.update(sensitivity.outputs(folder))
         if name in ("guarded","q4","chat"):expected.update(calibration.outputs(folder))
         count+=stored(folder,expected)
+    folder=RESULTS/"capacity/calibrated"
+    count+=stored(folder,capacity_report.outputs(folder,False))
     count+=stored(RESULTS,{"explore.html":explore.render()})
     count+=stored(RESULTS/"neon",neon.stored(RESULTS/"neon"))
     folder=RESULTS/"sharing"
@@ -74,6 +82,15 @@ def reports():
     count+=stored(folder,runtime_report.outputs(folder))
     count+=stored(folder,consumer_bounds.outputs(folder,True))
     count+=stored(folder,{"effects.svg":effect_plot.kernel(folder)})
+    folder=RESULTS/"language"
+    count+=stored(folder,language_report.quality(folder))
+    if (folder/"performance").is_dir():
+        count+=stored(folder/"performance",language_report.timing(folder/"performance"))
+        count+=stored(folder/"performance",language_io.outputs(folder/"performance"))
+    count+=stored(folder,language_report.speculation(folder))
+    count+=stored(folder,path_bounds.outputs(folder))
+    count+=stored(folder,joint_paths.outputs(folder))
+    count+=stored(folder,{"continuations.svg":language_figure.chart(folder)})
     folder=RESULTS/"trace"
     count+=stored(folder,{"SWEEP.md":sweep_report.report(folder/"sweep.csv"),
                           "SHADOW.md":shadow_report.report(folder/"shadow.csv"),
@@ -172,9 +189,12 @@ def links():
 def main():
     if sys.version_info<(3,11):raise SystemExit("Use Python 3.11 or newer")
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
+    timed_text=(RESULTS/"language/performance").is_dir()
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout","shadow",
-                   "controller","diagnostics","live_feedback","cache_bound","service_model","storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
-                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon","effect_plot","consumer_bounds","runtime_plan","runtime_results"):
+                   "controller","diagnostics","live_feedback","cache_bound","service_model","mixed_results","storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
+                   "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon","effect_plot","consumer_bounds","runtime_plan","runtime_results",
+                   "sampled_peak","language","language_runs","verification","branch_budget","decode_churn","language_figure",
+                   "capacity_calibration","path_bounds","joint_paths","language_io","language_results"):
         args=[sys.executable,"-B","-E","-S","tests/"+script+".py"]
         if script=="live_feedback":args+=["--check","results/graphs/live-feedback.json"]
         if script=="sharing":args+=["--check","results/sharing/reads.json"]
@@ -183,6 +203,12 @@ def main():
         if script=="prefill":args+=["--check","results/prefill"]
         if script=="templates":args+=["--check","results/prefill/templates.json"]
         if script=="effect_plot":args+=["results/runtime"]
+        if script=="language_results" and not timed_text:continue
+        if script in ("effect_plot","language_io","language_results") and timed_text:args+=["results/language/performance"]
+        if script=="capacity_calibration":args+=["--stored","results/capacity/calibrated"]
+        if script=="language":args+=["--folder","results/language","--neon"]
+        if script in ("verification","branch_budget"):args+=["--stored","results/language"]
+        if script in ("decode_churn","language_figure","joint_paths"):args+=["results/language"]
         if script=="recall":args+=["--check","results/swatch/recall.json"]
         subprocess.run(args,check=True,cwd=ROOT)
     subprocess.run([sys.executable,"-B","-E","-S","tests/graph_evidence.py","results/neon/cases.json"],

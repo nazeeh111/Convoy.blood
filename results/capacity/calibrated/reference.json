@@ -1,0 +1,317 @@
+{
+  "model": "4ca9db950fa8fbfeb421a987d7f1bb1fee15558f7e375c7c6f60116a24c86c22",
+  "prompts": [
+    "France:",
+    "2+3:",
+    "NaCl:",
+    "git undo:",
+    "ocean:",
+    "bread:",
+    "tiger:",
+    "CPU:",
+    "rain:",
+    "knight:",
+    "tea:",
+    "Venus:",
+    "violin:",
+    "north:",
+    "HTTPS:",
+    "hive:"
+  ],
+  "limit": 3,
+  "samples": [
+    {
+      "task": 0,
+      "text": "Par",
+      "ids": [
+        80,
+        97,
+        114
+      ],
+      "tokens": 3,
+      "prefill": 7,
+      "first_ns": 53059084,
+      "elapsed_ns": 91451959
+    },
+    {
+      "task": 1,
+      "text": "fiv",
+      "ids": [
+        102,
+        105,
+        118
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 1486500,
+      "elapsed_ns": 4264166
+    },
+    {
+      "task": 2,
+      "text": "sal",
+      "ids": [
+        115,
+        97,
+        108
+      ],
+      "tokens": 3,
+      "prefill": 5,
+      "first_ns": 3604250,
+      "elapsed_ns": 4882083
+    },
+    {
+      "task": 3,
+      "text": "rev",
+      "ids": [
+        114,
+        101,
+        118
+      ],
+      "tokens": 3,
+      "prefill": 9,
+      "first_ns": 17322750,
+      "elapsed_ns": 117524333
+    },
+    {
+      "task": 4,
+      "text": "blu",
+      "ids": [
+        98,
+        108,
+        117
+      ],
+      "tokens": 3,
+      "prefill": 6,
+      "first_ns": 1741459,
+      "elapsed_ns": 2298959
+    },
+    {
+      "task": 5,
+      "text": "flo",
+      "ids": [
+        102,
+        108,
+        111
+      ],
+      "tokens": 3,
+      "prefill": 6,
+      "first_ns": 791875,
+      "elapsed_ns": 1122416
+    },
+    {
+      "task": 6,
+      "text": "cat",
+      "ids": [
+        99,
+        97,
+        116
+      ],
+      "tokens": 3,
+      "prefill": 6,
+      "first_ns": 377875,
+      "elapsed_ns": 640375
+    },
+    {
+      "task": 7,
+      "text": "chi",
+      "ids": [
+        99,
+        104,
+        105
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 221125,
+      "elapsed_ns": 440917
+    },
+    {
+      "task": 8,
+      "text": "wat",
+      "ids": [
+        119,
+        97,
+        116
+      ],
+      "tokens": 3,
+      "prefill": 5,
+      "first_ns": 657583,
+      "elapsed_ns": 1039958
+    },
+    {
+      "task": 9,
+      "text": "che",
+      "ids": [
+        99,
+        104,
+        101
+      ],
+      "tokens": 3,
+      "prefill": 7,
+      "first_ns": 283291,
+      "elapsed_ns": 534041
+    },
+    {
+      "task": 10,
+      "text": "lea",
+      "ids": [
+        108,
+        101,
+        97
+      ],
+      "tokens": 3,
+      "prefill": 4,
+      "first_ns": 213167,
+      "elapsed_ns": 433667
+    },
+    {
+      "task": 11,
+      "text": "pla",
+      "ids": [
+        112,
+        108,
+        97
+      ],
+      "tokens": 3,
+      "prefill": 6,
+      "first_ns": 642250,
+      "elapsed_ns": 1038416
+    },
+    {
+      "task": 12,
+      "text": "bow",
+      "ids": [
+        98,
+        111,
+        119
+      ],
+      "tokens": 3,
+      "prefill": 7,
+      "first_ns": 263666,
+      "elapsed_ns": 482958
+    },
+    {
+      "task": 13,
+      "text": "sou",
+      "ids": [
+        115,
+        111,
+        117
+      ],
+      "tokens": 3,
+      "prefill": 6,
+      "first_ns": 230208,
+      "elapsed_ns": 625291
+    },
+    {
+      "task": 14,
+      "text": "TLS",
+      "ids": [
+        84,
+        76,
+        83
+      ],
+      "tokens": 3,
+      "prefill": 6,
+      "first_ns": 282917,
+      "elapsed_ns": 583584
+    },
+    {
+      "task": 15,
+      "text": "bee",
+      "ids": [
+        98,
+        101,
+        101
+      ],
+      "tokens": 3,
+      "prefill": 5,
+      "first_ns": 247750,
+      "elapsed_ns": 543458
+    }
+  ],
+  "metrics": {
+    "mode": "llama",
+    "started_ns": 110161192643583,
+    "elapsed_ns": 264597375,
+    "accepted_tokens": 48,
+    "admitted": 16,
+    "active_requests": 0,
+    "peak_active_requests": 1,
+    "parked_requests": 0,
+    "pending_ranks": 0,
+    "max_lanes_on_miss": 0,
+    "max_decoders_on_miss": 0,
+    "completed": 16,
+    "failures": 0,
+    "cancelled": 0,
+    "rejected": 0,
+    "peak_rss_bytes": 15843328,
+    "device_read_bytes": 138498048,
+    "device_read_ops": 5395,
+    "process_disk_read_bytes": 540672,
+    "expert_bytes": 0,
+    "cache_bytes": 0,
+    "pread_calls": 0,
+    "read_ns": 0,
+    "fetches": 0,
+    "cache_bands": 0,
+    "io_segments": 0,
+    "contiguous_reads": 0,
+    "read_batches": 0,
+    "merged_fetches": 0,
+    "widest_read": 0,
+    "eviction_assists": 0,
+    "owner_turns": 0,
+    "max_dispatches_per_turn": 0,
+    "hits": 0,
+    "rank_outputs": 0,
+    "f32_neon": false,
+    "neon_vectors": 0,
+    "dispatches": 0,
+    "joined_during_read": 0,
+    "additional_lanes": 0,
+    "additional_lanes_on_miss": 0,
+    "decode_rank_outputs": 0,
+    "decode_misses": 0,
+    "decode_shared_reads": 0,
+    "decode_additional_lanes": 0,
+    "max_turn_gap": 0,
+    "turn_gap_limit": 1,
+    "sweep_turns": 0,
+    "urgent_turns": 0,
+    "max_first_dispatch_ns": 0,
+    "adaptive_reads": false,
+    "adaptive_span": 0,
+    "adaptive_peak_span": 0,
+    "adaptive_increases": 0,
+    "adaptive_decreases": 0,
+    "adaptive_wait_calls": 0,
+    "adaptive_wait_ns": 0,
+    "adaptive_grace_ns": 0,
+    "adaptive_slow_windows": 0,
+    "adaptive_fast_windows": 0,
+    "adaptive_overlapped_groups": 0,
+    "adaptive_grouped_reads": 0,
+    "adaptive_active_ns": 0,
+    "adaptive_stall_ns": 0,
+    "adaptive_stall_permille": 0,
+    "overlapped_read_ns": 0
+  },
+  "cmd": [
+    "build/convoy",
+    "engine",
+    "--model",
+    "<capacity.gguf>",
+    "--mode",
+    "llama",
+    "--lanes",
+    "1",
+    "--ctx",
+    "256",
+    "--batch",
+    "16",
+    "--timeout-ms",
+    "1800000",
+    "--audit"
+  ]
+}

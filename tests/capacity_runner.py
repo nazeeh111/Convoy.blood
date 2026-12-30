@@ -13,6 +13,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bench"))
 from capacity import command, LIMIT, private_ollama, receive, scratch_checkpoint
 from capacity_report import aggregate, read, outputs
+from fixtures import digest, F32
+from measure import guard
 
 
 class Events(list):
@@ -91,16 +93,18 @@ def hardlink():
     print("temporary Ollama import removed after a forced failure")
 
 
-def integration():
-    model=ROOT/"examples/cues.gguf"
+def integration(args):
+    guard(Path(tempfile.gettempdir()),args.reserve_gib,args.min_free_percent)
+    model=ROOT/F32.label
+    assert model.stat().st_size==1525408 and digest(model)==F32.sha
     start=model.stat()
     original=model.read_bytes()
     hardlink()
     with tempfile.TemporaryDirectory(prefix="convoy-trial-") as folder:
         dest=Path(folder)
         cmd=[sys.executable,"-B","bench/capacity.py","examples/cues.gguf","--cue-check","--out",folder,
-             "--agents","1","4","16","--reserve-gib","40"]
-        if sys.platform=="darwin":cmd.extend(["--min-free-percent","16"])
+             "--agents","1","4","16","--reserve-gib",str(args.reserve_gib),
+             "--min-free-percent",str(args.min_free_percent)]
         subprocess.run(cmd,check=True,timeout=1800)
         meta,rows=read(dest,False)
         assert len(rows)==21 and sum(r["matches"] for r in rows)==147
@@ -133,6 +137,11 @@ def integration():
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--live",action="store_true")
+    p.add_argument("--reserve-gib",type=int,default=40)
+    p.add_argument("--min-free-percent",type=int,choices=range(101),metavar="PERCENT",
+                   default=16 if sys.platform=="darwin" else 0)
     args=p.parse_args()
+    if args.reserve_gib<1:p.error("positive storage reserve required")
+    if args.min_free_percent and sys.platform!="darwin":p.error("memory guard requires Darwin")
     unit()
-    if args.live:integration()
+    if args.live:integration(args)

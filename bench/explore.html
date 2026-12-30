@@ -79,7 +79,7 @@ details table{min-width:620px}
 </header>
 <div class="intro">
 <h1>When does sharing a read pay off?</h1>
-<p>Compare policies and runtimes on Cues memorization and Swatch color recall. Both models fit in RAM.</p>
+<p>{{INTRO}}</p>
 </div>
 <noscript>Enable local JavaScript to use the chart or read the CSV files in the results directory.</noscript>
 <div class="filters">
@@ -211,13 +211,14 @@ function update(){
     const {a,b,value,lo,hi}=points[i], name=names[control];
     const win=points.filter(p=>p.value>0).length;
     set("agentCount",ns(i+1));
-    set("measure",rate?"Change in task rate":"Reduction in p95 latency");
+    const language=data[s.study].language;
+    set("measure",rate?(language?"Change in exact task rate":"Change in task rate"):"Reduction in p95 latency");
     const history=data[s.study].history;
     set("lead","Ahead at "+win+" of 16 levels");
     set("score",pct(value));
     el("score").style.color=value>0?"#006955":value<0?"#9d3932":"#4e6370";
     set("caption",(rate?"task rate change":"p95 reduction")+" at "+ns(i+1));
-    const selectedName=({swatch:"Single key",grouped:"Grouped",neon:"NEON"})[s.study]||"Convoy";
+    const selectedName=({swatch:"Single key",grouped:"Grouped",neon:"NEON",language:"Grouped","language-single":"Single key"})[s.study]||"Convoy";
     set("chosen",selectedName);
     set("allchosen",selectedName);
     set("other",name);
@@ -226,19 +227,22 @@ function update(){
     const stable=Math.min(lo,value)>0||Math.max(hi,value)<0;
     set("hint","Omitting one matched block gives "+pct(lo)+" to "+pct(hi)+". "+
         (stable?"The direction holds in every reduced sample.":"The comparison can reverse or tie.")+" This range is not a confidence interval.");
-    set("basis",s.study==="neon"?
+    set("basis",language?
+        "64 held-out passages and 2,048 accepted tokens. The rate counts reproductions of the independent greedy output. The source passage can continue differently.":s.study==="neon"?
         "128 histories and 768 tokens in the kernel comparison. Grouped GGML changes only the kernel flag. Interleaved and single-key controls use NEON too.":history?
         "128 histories and 768 accepted tokens across four different blocks. Offload settings are matched. Upstream settings were tuned on development data.":
         "96 replies and 400 accepted tokens from four runs of 24 prompts. Both settings were tuned separately. A dash marks an unavailable counter.");
     set("memory",(scope==="engine"?"Direct engines exclude the HTTP stack. ":"Streaming uses connected local sockets. ")+
         (control==="ollama"?"Ollama RSS samples include its runner and can miss brief peaks.":"Peak memory is the highest process RSS recorded in a trial."));
     set("insight",selectedName+" had a higher task rate in "+b.wins+" of 4 matched blocks. "+
-        number(a.shared)+" of "+number(a.decode)+" decode misses served multiple decoders.");
+        number(a.shared)+" of "+number(a.decode)+" decode misses served multiple decoders."+
+        (language&&a.diverged>0?" At least "+number(a.diverged)+" served requests whose generated tokens already differed.":""));
     set("configs","Convoy "+a.tuning+"  /  "+name+" "+b.tuning);
-    const fields=[["Tasks per hour","tasks_per_hour",0],["p95 completion · ms","p95_ms",1],
+    const fields=[[language?"Exact tasks per hour":"Tasks per hour","tasks_per_hour",0],["p95 completion · ms","p95_ms",1],
         [scope==="engine"?"p95 first decision · ms":"p95 first text · ms","p95_first_ms",1],["Peak RSS · MiB","peak_mib",1],
         ["SSD ops / token","device_read_ops_per_token",2],["Process KiB / token","process_disk_bytes_per_token",2,1024],
         ["Expert loads / token","loads",2]];
+    if(language)fields.splice(1,0,["Completed per hour","completed_per_hour",0],["Exact of 64","matches",0]);
     if(a.prompts!=null)fields.push(["Cached prompt tokens","cached",0]);
     if(a.tile_percent!=null)fields.push(["NEON projections · %","tile_percent",1]);
     el("insight").title=b.loads==null?"Upstream expert load counters are unavailable.":"";

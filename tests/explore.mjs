@@ -17,16 +17,19 @@ const functions = ['compare', 'scale'].map(name => {
 const {compare,scale} = vm.runInNewContext(functions.join('\n') + '\n;({compare,scale})', Object.create(null))
 let cells = 0
 for (const [key,record] of Object.entries(data)) {
-  if (record.history) {
-    assert.ok(['swatch','grouped','neon'].includes(key))
+  const language = ['language','language-single'].includes(key)
+  assert.equal(record.language,language)
+  if (record.history || language) {
+    assert.ok(['swatch','grouped','neon','language','language-single'].includes(key))
     const kernel = key === 'neon'
-    const folder = kernel ? 'results/runtime' : 'results/swatch/performance'
+    const folder = language ? process.argv[3] : kernel ? 'results/runtime' : 'results/swatch/performance'
     const files = kernel ? [1,2,3,4].map(i=>'block'+i+'.jsonl') : ['trials.jsonl']
     const runs = files.flatMap(file=>fs.readFileSync(path.join(folder,file),'utf8').trim().split('\n').map(l=>JSON.parse(l)))
-    const candidate = kernel ? 'grouped-neon' : key === 'grouped' ? 'span4' : 'convoy'
+    const candidate = language ? (key==='language'?'grouped':'single') :
+      kernel ? 'grouped-neon' : key === 'grouped' ? 'span4' : 'convoy'
     for (const scope of ['engine','server']) {
       for (const control of Object.keys(record[scope]).filter(c=>c!=='convoy')) {
-        const raw = kernel ?
+        const raw = language ? control : kernel ?
           ({ggml:'grouped',interleaved:'interleaved-neon',single:'single-neon'}[control] || control) :
           control === 'single' ? 'convoy' : control
         for (const rate of [true,false]) {
@@ -38,8 +41,9 @@ for (const [key,record] of Object.entries(data)) {
             const left=rows(candidate), right=rows(raw)
             const reduced=(values,drop)=>{
               const keep=values.filter(r=>r.repeat!==drop)
-              const t=keep.flatMap(r=>r.samples.map(s=>kernel?s.at(-1):s.elapsed_ns)).sort((a,b)=>a-b)
-              return rate ? 3.6e12*t.length/keep.reduce((s,r)=>s+r.stats.elapsed_ns,0) :
+              const t=keep.flatMap(r=>r.samples.map(s=>kernel||language?s.at(-1):s.elapsed_ns)).sort((a,b)=>a-b)
+              const success=language?keep.reduce((s,r)=>s+r.matches,0):t.length
+              return rate ? 3.6e12*success/keep.reduce((s,r)=>s+r.stats.elapsed_ns,0) :
                      t[Math.ceil(.95*t.length)-1]/1e6
             }
             const delta=(k)=>(reduced(left,k)/reduced(right,k)-1)*(rate?1:-1)
@@ -47,7 +51,8 @@ for (const [key,record] of Object.entries(data)) {
             assert.ok(Math.abs(value-delta(-1))<1e-10)
             assert.ok(Math.abs(lo-Math.min(...variations))<1e-10)
             assert.ok(Math.abs(hi-Math.max(...variations))<1e-10)
-            assert.equal(b.wins,left.filter((r,k)=>r.stats.elapsed_ns<right[k].stats.elapsed_ns).length)
+            const count=r=>language?r.matches:r.samples.length
+            assert.equal(b.wins,left.filter((r,k)=>r.stats.elapsed_ns*count(right[k])<right[k].stats.elapsed_ns*count(r)).length)
             assert.ok(a[metric]>0 && b[metric]>0)
             for (const v of [lo,hi,value]) assert.ok(axis.low*axis.step<=v+1e-9 && v<=axis.high*axis.step+1e-9)
             cells++
@@ -86,5 +91,5 @@ for (const [key,record] of Object.entries(data)) {
     }
   }
 }
-assert.equal(cells,1152)
+assert.equal(cells,process.argv[3]?1536:1152)
 console.log(cells,'plotted changes, signs, sensitivity ranges and axis extents checked')

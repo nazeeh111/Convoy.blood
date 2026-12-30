@@ -103,7 +103,8 @@ def searches():
         info, proof = bound.solve(rows, slots, 6, 1)
         if slots < 3:
             assert info["contributing_requests"] == 2
-        assert info["min_loads"] == 12-2*slots
+        assert info["key_floor"] == 12-2*slots
+        assert info["min_loads"] == {1: 12, 2: 8, 3: 6}[slots]
     for cuts in ([-1], [0], [1, 1], [2], [True]):
         try:
             bound.check([[(0,), (1,)]], 1, 2, 1, dict(chosen=1, cuts=[cuts]))
@@ -111,6 +112,65 @@ def searches():
             continue
         raise AssertionError("invalid segment accepted")
     print("Recomputed 90 partition and joint subset searches by enumeration.")
+
+
+def gap_counts(rows, points, slots):
+    charges = {}
+    credit = sum(slots if p%2 else slots-1 for p in points)
+    for key in set().union(*map(set, rows)):
+        visits = [j for j, row in enumerate(rows) if key in row]
+        charges[key] = 1 + sum(any(2*a < t < 2*b for t in points)
+                               for a, b in zip(visits, visits[1:]))
+    return charges, credit
+
+
+def gaps():
+    rng = random.Random(77018)
+    cases = stronger = 0
+    for _ in range(100):
+        n = rng.randint(1, 4)
+        sequences = [[rng.choices(range(6), k=rng.randint(1, 5)) for _ in range(rng.randint(1, 6))]
+                     for _ in range(n)]
+        slots = rng.randint(1, 4)
+        summary, proof = bound.solve(sequences, slots, 6, min(slots, 3))
+        tables = []
+        for rows, points in zip(sequences, proof["points"], strict=True):
+            options = []
+            locations = range(1, 2*len(rows)-2)
+            for used in range(len(locations)+1):
+                for subset in combinations(locations, used):
+                    table, cost = gap_counts(rows, subset, slots)
+                    options.append((sum(table.values())-cost, -used))
+                    cases += 1
+            tab, fee = gap_counts(rows, points, slots)
+            assert (tab, fee) == bound.gap_charges(rows, points, slots)
+            assert (sum(tab.values())-fee, -len(points)) == max(options)
+            tables.append((tab, fee))
+        keys = set().union(*(set(c) for c, _ in tables))
+        scores = []
+        for enabled in product([False, True], repeat=n):
+            chosen = [pair for choice, pair in zip(enabled, tables) if choice]
+            total = sum(max([1]+[tab.get(k, 0) for tab, _ in chosen]) for k in keys)
+            scores.append(total-sum(fee for _, fee in chosen))
+        assert summary["gap_floor"] == max(scores)
+        old = bound.check(sequences, slots, 6, min(slots, 3), {k: proof[k] for k in ("chosen", "cuts")})
+        assert all(old[k] <= summary[k] for k in ("min_loads", "min_batches", "min_slots_no_reload"))
+        stronger += old["min_loads"] < summary["min_loads"]
+    assert stronger > 0
+    # The one slot cannot retain key 0 during the required use of key 1.
+    rows = [[(0,), (1,), (0,)]]
+    info, proof = bound.solve(rows, 1, 2, 1)
+    assert info["key_floor"] == 2 and info["min_loads"] == 3
+    assert proof["points"] == [[2]]
+    for malformed in ({"points": [[0]]}, {"points": [[4]]}, {"points": [[True]]},
+                      {"points": [[2, 2]]}, {"points": [[2, 1]]}, {"points": []},
+                      {"point_subset": 2}, {"point_subset": True}):
+        try:
+            bound.check(rows, 1, 2, 1, dict(proof, **malformed))
+        except ValueError:
+            continue
+        raise AssertionError("invalid gap certificate accepted")
+    print(cases, "reuse-gap cut sets checked,", stronger, "strict load bound improvements on 100 problems.")
 
 
 def intervals():
@@ -181,7 +241,7 @@ def observed():
         assert (limits["min_slots_no_reload"], limits["sufficient_slots"]) == (
             (17, 24) if trial["model"] == "cues" else (18, 23))
         if trial["lanes"] == 1:
-            assert limits["min_loads"] == (414 if trial["model"] == "cues" else 706)
+            assert limits["min_loads"] == (421 if trial["model"] == "cues" else 721)
     print("Checked the storage bound against all 64 recorded adaptive sessions.")
 
 
@@ -207,6 +267,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Keep assertions enabled")
     searches()
+    gaps()
     intervals()
     exhaustive()
     observed()

@@ -1,0 +1,13 @@
+{
+  "engine": {
+    "convoy": "8-0-sync-span",
+    "interleaved": "8-0-sync",
+    "llama-batch": "1-unified"
+  },
+  "server": {
+    "convoy": "8-0-sync-planes",
+    "interleaved": "8-0-sync",
+    "llama-server": "2-unified",
+    "ollama": "1"
+  }
+}

@@ -39,7 +39,19 @@ Run this after building the [independent baselines](benchmark.md). The integrati
 python3 tests/capacity_runner.py --live
 ```
 
+Both Cues integration checks accept `--reserve-gib` and `--min-free-percent` for their temporary runs. They default to a 40 GiB storage reserve and, on macOS, a 16% memory reserve. The checks stop between trials if either reserve is unavailable.
+
 The check runs all seven engine and server paths at one, four and 16 simultaneous requests, checks 147 suffixes, forces a restart and verifies rejection of altered history. The direct llama.cpp runner previously inherited the 12-token cap of the main benchmark. The capacity harness now sets three tokens everywhere. The recorded two-request capacity audit used a separate three-token reference path and is unaffected.
+
+The [recorded calibration](../results/capacity/calibrated/REPORT.md) used one development repeat, one evaluation repeat and the pinned 1.5 MB Cues file. All 225 calibration replies and 952 evaluation replies matched, including one- and two-token continuations before EOS. The seven selected settings stayed fixed across 1–16 agents. Each cell has a single timing on a busy host. At 16 agents, grouped HTTP served 87,285 exact tasks/hour, ahead of interleaving at 45,605 and behind Ollama at 122,095. The direct engine lost to both controls at that concurrency. Use these records to check the procedure. A single timing cannot establish a stable ranking.
+
+[Streaming measurements](../results/capacity/calibrated/server.csv) · [Engine measurements](../results/capacity/calibrated/engine.csv) · [Development trials](../results/capacity/calibrated/sweep.calibration.trials.jsonl) · [Evaluation trials](../results/capacity/calibrated/sweep.jsonl)
+
+```sh
+python3 -B -E -S tests/capacity_calibration.py --stored results/capacity/calibrated
+```
+
+The offline check reconstructs all seven choices and compares the responses with the authored answers. For an identical local build, adding `--live` and the original `--reserve-gib 10 --min-free-percent 25` also checks restart and three deliberate data changes using disposable copies. The measurement files stay untouched.
 
 For an inspectable run, use the following after building Cues and the upstream binaries. On other systems omit the Darwin memory guard.
 
@@ -52,6 +64,43 @@ python3 bench/capacity_report.py build/runs/check-capacity --out build/runs/chec
 The [report generator](../bench/capacity_report.py) includes all planned cells, even when a run stops partway through. Only an exact suffix counts as a successful task. The latency and I/O denominators retain all work. Report generation validates each recorded command, checkpoint, reference, task order and number of matches before pooling repeats. Keep earlier reports and choose a new report directory when resuming a partial run. The trial input directory stays the same.
 
 Use `python3 tests/writer.py` to exercise the same writer without creating a capacity checkpoint. It copies all 39 Cues tensors through the guarded stream and runs a live greedy check. Separate cases verify a single Q4_K gate and Q6_K down projection. No case writes more than 3 MiB. The [unit tests](../tests/storage.py) cover a replaced staging file, a newly created hard link, a competing destination or receipt, and a write larger than the available budget.
+
+## Plan a comparison before loading weights
+
+For an existing trusted GGUF, the [capacity driver](../bench/capacity.py) accepts `--plan-only`. The planner reads the GGUF metadata, inspects the requested lane ceiling and prints the number of reference, calibration and evaluation requests. It does not hash the full checkpoint, allocate contexts, start an Ollama registry or create the output directory. The reported KV estimate excludes graph scratch, dense pages and unrelated processes.
+
+```sh
+python3 -B -E -S bench/capacity.py "$MODEL" --plan-only --calibrate \
+  --agents 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+```
+
+For all seven program and transport combinations this plan uses 16 evaluation reference prompts and eight disjoint calibration prompts. A second, independent one-lane llama.cpp process checks all 24 answers and prompt counts. Calibration adds 100 runs and 450 replies at the default two repeats. One evaluation repeat adds 112 runs and 952 replies. Real, oversized checkpoints can make even a single configuration expensive. The planner also gives a deliberately loose bound on logical expert payload for the two offload policies together. It charges a full 256 positions at every layer, every selected rank at every position and the largest expert payload on every rank, even on a hit. This bound relies on the absence of prefetches and undemanded gaps in a grouped read. It excludes the upstream and memory-mapped reference programs and gives no estimate of physical reads or runtime.
+
+### Optional calibration on the supplied model
+
+Use `--calibrate` for automatic selection or `--tuning PATH` for explicit choices. The [selection code](../bench/capacity_tuning.py) tests each requested backend and scope separately at one and eight agents, capping the latter at the maximum evaluation concurrency. Each block has one task per active client. All candidates in that block receive the same shuffled set of prompts. The default two repeats can be adjusted with `--calibration-repeats` from one to four.
+
+| Candidate | Settings |
+| --- | --- |
+| Interleaved | Eight slots, synchronous or pipelined, zero grace |
+| Convoy | Same two settings, 100 µs grace with pipelining, grouped synchronous with ordinary or planar slots |
+| llama.cpp server and engine | Unified KV with one, two or four threads and split KV with four threads |
+| Ollama | One, two or four runner threads |
+
+Each choice maximizes the product of the exact task rates over all blocks. The comparison uses integer ratios. Ties favor more correct replies, then the first candidate in the grid. A mismatched answer consumes time and earns no success credit. The report includes both completed and exact tasks per hour. This small workload asks for up to three tokens. A reference ending early must still return a nonempty answer. The pinned upstream servers count the terminal EOS decision in their evaluation count. The reader excludes it from accepted-token totals.
+
+On a suitable host, after checking the plan, run a fresh comparison and produce separate server and engine CSVs. The commands below set a 40 GiB reserve. On macOS add `--min-free-percent 16` to the comparison for a memory check between trials.
+
+```sh
+python3 -B -E -S bench/capacity.py "$MODEL" --calibrate --large-machine \
+  --agents 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 \
+  --reserve-gib 40 --out build/runs/evaluation
+python3 -B -E -S bench/capacity_report.py build/runs/evaluation --out build/runs/capacity-report
+```
+
+Keep the model unchanged. The runner locks the output directory, records the calibration grid, candidate runs, stock verification and choices separately, and pins their digests in the evaluation manifest. Rerun the same measurement command after an interruption to validate and resume the completed prefix. A truncated row, mismatched model, different configuration, changed trainer output or altered calibration record stops the comparison. The report reader independently recomputes the selection before accepting the evaluation rows.
+
+Use `python3 -B -E -S tests/capacity_calibration.py --live` for a bounded test on Cues, including two deliberately short answers in the calibration inputs. This test runs all 16 evaluation counts and uses one calibration repeat. The report directory, temporary imports and test copies are disposable. The test has no capacity interpretation.
 
 ## Optional reproduction on a dedicated host
 

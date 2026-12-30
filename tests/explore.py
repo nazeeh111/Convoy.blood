@@ -40,7 +40,7 @@ class Page(HTMLParser):
         if self.capture:self.data+=data
 
 
-def check(page):
+def check(page,language_folder=None):
     parser=Page()
     parser.feed(page)
     parser.close()
@@ -48,12 +48,18 @@ def check(page):
     assert "default-src 'none'" in parser.policy
     assert not any(s in page for s in ("fetch(","XMLHttpRequest","localStorage","sessionStorage","WebSocket("))
     data=json.loads(parser.data)
-    assert set(data)==set(explore.PROFILES)
+    assert set(data)==set(explore.PROFILES) | (set(explore.CONTINUATIONS) if language_folder else set())
+    assert ("open-ended continuations" in page) == bool(language_folder)
     total=0
     for name,group in data.items():
         is_swatch=name in ("swatch","grouped","neon")
-        assert group["history"]==is_swatch
+        language=name in ("language","language-single")
+        assert group["history"]==is_swatch and group["language"]==language
         folder="runtime" if name=="neon" else "swatch/performance" if is_swatch else name
+        if language:
+            folder=language_folder.resolve()
+            with (ROOT/"results"/folder/"consumers.csv").open() as f:
+                bounds=list(csv.DictReader(f))
         for scope in ("engine","server"):
             seen=set()
             with (ROOT/"results"/folder/(scope+".csv")).open() as f:
@@ -61,6 +67,10 @@ def check(page):
                     if name=="swatch" and row["mode"]=="span4":continue
                     key=row["mode"]
                     if name=="grouped":key={"span4":"convoy","convoy":"single"}.get(key,key)
+                    if name=="language" and key=="grouped":key="convoy"
+                    if name=="language-single":
+                        if key=="grouped":continue
+                        if key=="single":key="convoy"
                     if name=="neon":
                         if key in ("interleaved","single"):continue
                         key={"grouped-neon":"convoy","grouped":"ggml","single-neon":"single",
@@ -69,7 +79,15 @@ def check(page):
                     m=group[scope][key][int(row["agents"])-1]
                     for k in ("peak_mib","p95_ms","p95_first_ms","tasks_per_hour",
                               "device_read_ops_per_token","process_disk_bytes_per_token"):
-                        assert m[k]==float(row[k])
+                        field="successful_per_hour" if language and k=="tasks_per_hour" else k
+                        assert m[k]==float(row[field])
+                    if language:
+                        assert m["matches"]==int(row["matches"])
+                        assert m["completed_per_hour"]==float(row["tasks_per_hour"])
+                        if key in ("convoy","single","interleaved"):
+                            expected,=[int(q["diverged_loads_min"]) for q in bounds
+                                       if q["scope"]==scope and q["arm"]==row["mode"] and q["agents"]==row["agents"]]
+                            assert m["diverged"]==expected
                     assert m["tuning"]==row["tuning"]
                     if key in ("convoy","interleaved","single","ggml"):
                         assert m["shared"]==int(row["shared_decode_reads"])
@@ -83,11 +101,12 @@ def check(page):
                         assert m["prompts"]==int(row["prompt_tokens"])
                     total+=1
             assert seen=={(m,n) for m in group[scope] for n in range(1,17)}
-    assert total==768
+    assert total==(1024 if language_folder else 768)
     print(total,"offline comparison cells verified from measurement and sensitivity CSVs")
 
 
 if __name__=="__main__":
-    page=explore.render()
-    check(page)
+    language_folder=Path(sys.argv[2]) if len(sys.argv)>2 else None
+    page=explore.render(language_folder=language_folder)
+    check(page,language_folder)
     if len(sys.argv)>1:assert Path(sys.argv[1]).read_text()==page
