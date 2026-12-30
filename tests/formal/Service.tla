@@ -1,7 +1,8 @@
 ------------------------------ MODULE Service -------------------------------
 EXTENDS Integers, FiniteSets
-CONSTANTS N, D, Budget
-ASSUME /\ N \in 1..16 /\ D \in 0..4096 /\ Budget \in 1..10000
+CONSTANTS N, D, Budget, Guarded
+ASSUME /\ Guarded \in BOOLEAN /\ (Guarded => D = 0)
+       /\ N \in 1..16 /\ D \in 0..4096 /\ Budget \in 1..10000
 
 Lanes == 1..N
 Idle == -1
@@ -13,8 +14,15 @@ Distance(i) == (i + N - cursor) % N
 
 \* With a layer sweep, any ready row may be nearest until urgency
 \* takes over. Permit every tie, including adversarial tie breaking.
+Due(h) == {i \in Ready : N - age[i] <= h}
+Tight == {h \in 1..N : Cardinality(Due(h)) = h}
+Fits == Guarded => \A h \in 1..N : Cardinality(Due(h)) <= h
+
+\* Allow any warm/cold transition, any layer order and any tie.
+\* The owner has to belong to every prefix with no spare turn.
 Eligible ==
-    IF D = 0
+    IF Guarded THEN {i \in Ready : \A h \in Tight : i \in Due(h)}
+    ELSE IF D = 0
     THEN {i \in Ready : \A j \in Ready : Distance(i) <= Distance(j)}
     ELSE IF \E j \in Ready : age[j] >= D
          THEN {i \in Ready : \A j \in Ready : age[i] >= age[j]}

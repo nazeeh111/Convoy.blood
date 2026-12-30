@@ -114,13 +114,15 @@ def compare_events(expected,actual):
         raise ValueError(f"controller event {j//6} differs, expected and actual {values}")
 
 
-def run(runtime,group,layers,experts,cost,*,slots=8,width=4,slack=0,share=True,fault=0,planar=False):
+def run(runtime,group,layers,experts,cost,*,slots=8,width=4,slack=0,share=True,fault=0,planar=False,
+        deadline=False):
     exe,env=runtime
     raw=payload(group,layers,experts,cost,fault)
     mode="convoy" if share else "interleaved"
     args=[exe,"engine","--model","trace","--lanes",len(group),"--ctx",256,"--slots",slots,
           "--mode",mode,"--window-us",0,"--sync","--timeout-ms",3600000]
     if share:args+=["--drain-victims","--read-span",width,"--sweep-turns",slack]
+    if deadline:args.append("--deadline-order")
     if planar:args+=["--cache-layout","planes"]
     p=subprocess.run(list(map(str,args)),input=raw,env=env,cwd=exe.parent,capture_output=True,timeout=600)
     lines=p.stderr.decode().splitlines()
@@ -140,9 +142,13 @@ def run(runtime,group,layers,experts,cost,*,slots=8,width=4,slack=0,share=True,f
         return None
     events=Events()
     expected=simulate(group,layers,cost,slots=slots,width=width,slack=slack,share=share,
-                      audit=events,observer=events)
+                      audit=events,observer=events,deadline=deadline)
+    if deadline:
+        need(m["deadline_order"] and m["layer_turns"]==m["owner_turns"] and not m["urgent_turns"]
+             and not slack and share, "deadline order disabled or relaxed")
     compare_events(events.data,p.stdout)
     for a,b in METRICS.items():
+        if a=="forced" and deadline:b="tight_turns"
         need(expected[a]==m[b],f"Blood {b} {m[b]} differs from replay {a} {expected[a]}")
     for k in FIELDS[:4]:need(expected[k]==h[k],"host disagrees on "+k)
     need(m["completed"]==len(group) and not m["failures"] and m["decode_rank_outputs"]==m["rank_outputs"]

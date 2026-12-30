@@ -27,6 +27,9 @@ def status(ctrl,limit,condition):
     while True:
         data=ctrl.json("/metrics")
         values={k:data[k] for k in FIELDS}
+        if data.get("adaptive_reads"):
+            values.update({k:data[k] for k in ("adaptive_reads","deadline_order","tight_turns","layer_turns",
+                                              "adaptive_peak_span","adaptive_wait_calls")})
         invariant(values)
         if condition(values):return values
         if time.monotonic()>until:raise TimeoutError(values)
@@ -81,11 +84,11 @@ def close(conns):
         c.close()
 
 
-def run(policy):
-    args=convoy_cmd(lanes=16)
+def run(policy, flags=None, model="examples/cues.gguf"):
+    args=convoy_cmd(lanes=16,model=model)
     args[args.index("--ctx")+1]="4096"
     args[args.index("--slots")+1]="4"
-    args+=["--batch","1","--timeout-ms","300000",*POLICIES[policy]]
+    args+=["--batch","1","--timeout-ms","300000",*(POLICIES[policy] if flags is None else flags)]
     marks={}
     with server(args,33,startup=360) as (clients,ctrl,_):
         initial=clients[:16]
@@ -96,7 +99,9 @@ def run(policy):
             # Long, distinct, single-token-chunk prefills keep all lanes
             # occupied without any retry, model copy or timer injection.
             submit(c,dict(model="convoy",raw=True,stream=True,prompt=chr(65+i)*3072))
-        marks["full"]=status(ctrl,120,lambda m:m["active_requests"]==16 and m["max_lanes_on_miss"]>=2)
+        wide = "--uncached" in args
+        marks["full"]=status(ctrl,120,lambda m:m["active_requests"]==16 and m["max_lanes_on_miss"]>=2
+                             and (not wide or m["widest_read"]>1 or m["owner_turns"]>=64))
         assert "busy" in clients[-1].json("/api/generate",dict(model="convoy",prompt="busy"),503)["error"]
         close(initial[::2])
         marks["half"]=status(ctrl,120,lambda m:m["cancelled"]==8)
@@ -114,11 +119,12 @@ def run(policy):
     return dict(policy=policy,marks=marks,answers=answers)
 
 
-def check(doc):
-    assert doc["transport"]=="inherited" and len(doc["runs"])==2
+def check(doc, *, adaptive=False):
+    rules = ("adaptive",) if adaptive else POLICIES
+    assert doc["transport"]=="inherited" and len(doc["runs"])==len(rules)
     assert doc["model"]==F32.sha and len(bytes.fromhex(doc["engine"]))==32
     expected=[a for q,a in CASES]
-    for name,record in zip(POLICIES,doc["runs"],strict=True):
+    for name,record in zip(rules,doc["runs"],strict=True):
         assert record["policy"]==name
         assert record["answers"]==[expected,expected[7:]+expected[:7]]
         marks=record["marks"]
@@ -128,7 +134,7 @@ def check(doc):
             m=marks[phase]
             invariant(m)
             assert m["failures"]==0 and m["sweep_turns"]==(32 if name=="grouped" else 0)
-            assert m["max_dispatches_per_turn"]<=(8 if name=="grouped" else 1)
+            assert m["max_dispatches_per_turn"]<=(8 if name!="cyclic" else 1)
         for k in set(FIELDS)-{"active_requests","parked_requests","pending_ranks"}:
             observed=[marks[phase][k] for phase in order]
             assert observed==sorted(observed)
@@ -144,7 +150,7 @@ def check(doc):
         assert m["admitted"]==48 and m["completed"]==32 and m["cancelled"]==16
         assert m["peak_active_requests"]==16 and m["active_requests"]==0 and m["rejected"]==1
         assert m["accepted_tokens"]==2*sum(len(a.encode()) for a in expected)
-        assert m["max_decoders_on_miss"]>=2 and m["widest_read"]<=(4 if name=="grouped" else 1)
+        assert m["max_decoders_on_miss"]>=2 and m["widest_read"]<=(4 if name!="cyclic" else 1)
         print(name,"16 active, 16 cancellations, 32 exact replies, peak decoder consumers",
               m["max_decoders_on_miss"],"maximum gap",m["max_turn_gap"],"of",m["turn_gap_limit"],flush=True)
 

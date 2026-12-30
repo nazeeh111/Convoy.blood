@@ -27,25 +27,29 @@ REPLACE=tuple(range(16,24))
 ROUNDS=(SURVIVE+REPLACE,tuple(range(24,40)),tuple(range(40,56)))
 
 
-def invariant(m,grouped):
-    assert all(type(v) is int and v>=0 for v in m.values()) and set(m)==set(FIELDS)
+ADAPTIVE=("adaptive_reads","deadline_order","tight_turns","layer_turns","adaptive_peak_span","adaptive_wait_calls")
+
+
+def invariant(m,grouped,adaptive=False):
+    assert all(type(m[k]) is int and m[k]>=0 for k in FIELDS)
+    assert set(m)==set(FIELDS+(ADAPTIVE if adaptive else ()))
     assert m["admitted"]==m["completed"]+m["active_requests"]+m["cancelled"]+m["failures"]
     assert m["parked_requests"]<=m["active_requests"]<=m["peak_active_requests"]<=16
     assert m["parked_requests"]<=m["pending_ranks"]<=128*m["parked_requests"]
     assert m["max_decoders_on_miss"]<=m["max_lanes_on_miss"]<=m["peak_active_requests"]
     assert m["max_turn_gap"]<=m["turn_gap_limit"]==16+m["sweep_turns"]
     assert m["sweep_turns"]==(32 if grouped else 0)
-    assert m["widest_read"]<=(4 if grouped else 1)
+    assert m["widest_read"]<=(4 if grouped or adaptive else 1)
     assert m["cache_bytes"]==196608
     assert m["failures"]==m["rejected"]==0
 
 
-def status(ctrl,grouped,condition):
+def status(ctrl,grouped,condition,adaptive=False):
     until=time.monotonic()+300
     while True:
         response=ctrl.json("/metrics")
-        m={k:response[k] for k in FIELDS}
-        invariant(m,grouped)
+        m={k:response[k] for k in FIELDS+(ADAPTIVE if adaptive else ())}
+        invariant(m,grouped,adaptive)
         if condition(m):return m
         if time.monotonic()>until:raise TimeoutError(m)
         time.sleep(.005)
@@ -81,17 +85,19 @@ def receive(channel,index,cancel=False):
     return dict(task=index,bytes=len(text.encode()),chunks=count,digest=sha(text.encode()),tokens=final["eval_count"])
 
 
-def exercise(model,windows,grouped,neon):
+def exercise(model,windows,grouped,neon,*,adaptive=False,uncached=False):
     cmd=convoy_cmd(lanes=16,model=model)
     cmd[cmd.index("--ctx")+1]="256"
     cmd[cmd.index("--slots")+1]="4"
     cmd+=["--batch","64","--timeout-ms","600000"]
     if grouped:cmd+=["--read-span","4","--cache-layout","planes","--sweep-turns","32"]
+    if adaptive:cmd+=["--adaptive-reads","--cache-layout","planes"]
+    if uncached:cmd.append("--uncached")
     if neon:cmd.append("--f32-neon")
     marks={}
     with server(cmd,24,startup=600) as (channels,ctrl,_):
         def observe(name,condition=lambda m:True):
-            marks[name]=status(ctrl,grouped,condition)
+            marks[name]=status(ctrl,grouped,condition,adaptive)
         observe("idle")
         for i,c in enumerate(channels[:16]):submit(c,windows[i],i in CANCEL)
         observe("admitted",lambda m:m["admitted"]==16)
@@ -110,11 +116,14 @@ def exercise(model,windows,grouped,neon):
     return dict(grouped=grouped,neon=neon,partial=partial,answers=answers,metrics=marks)
 
 
-def check(doc,ref):
-    assert doc["model"]==ref["model"] and doc["binaries"]==ref["binaries"]
-    assert doc["transport"]=="inherited" and len(doc["runs"])==2
+def check(doc,ref,*,adaptive_build=None):
+    adaptive=adaptive_build is not None
+    builds=adaptive_build if adaptive else ref["binaries"]
+    settings=(False,) if adaptive else (False,True)
+    assert doc["model"]==ref["model"] and doc["binaries"]==builds
+    assert doc["transport"]=="inherited" and len(doc["runs"])==len(settings)
     truth=[decode(q["token_ids"]).encode() for q in ref["test"]["routes"]]
-    for grouped,row in zip((False,True),doc["runs"],strict=True):
+    for grouped,row in zip(settings,doc["runs"],strict=True):
         assert row["grouped"]==grouped and row["neon"]==(grouped and doc["neon"])
         assert len(row["partial"])==8 and [x["task"] for x in row["partial"]]==list(CANCEL)
         for x in row["partial"]:
@@ -127,7 +136,7 @@ def check(doc,ref):
         marks=row["metrics"]
         order=["idle","admitted","reclaimed","replaced","round1","round2","round3"]
         assert set(marks)==set(order)
-        for k in order:invariant(marks[k],grouped)
+        for k in order:invariant(marks[k],grouped,adaptive)
         for k in set(FIELDS)-{"active_requests","parked_requests","pending_ranks"}:
             series=[marks[key][k] for key in order]
             assert series==sorted(series)
@@ -143,7 +152,7 @@ def check(doc,ref):
             assert bool(m["neon_vectors"])==row["neon"]
         assert m["decode_rank_outputs"]>=48*31*6+8*(CUT//2-1)*6
         assert m["max_decoders_on_miss"]>1 and m["decode_shared_reads"]>0
-        print("grouped" if grouped else "single","8 partial streams, 48 exact continuations,",
+        print("adaptive" if adaptive else ("grouped" if grouped else "single"),"8 partial streams, 48 exact continuations,",
               m["decode_shared_reads"],"shared decoder loads, gap",m["max_turn_gap"],"of",m["turn_gap_limit"])
 
 

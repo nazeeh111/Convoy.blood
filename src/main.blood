@@ -28,7 +28,8 @@ Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
   --cache-layout slots              slots or planes, for consecutive reads in RAM
   --read-span 1                     join 1 to 16 consecutive cold IDs, fixed spans above one drain
   --adaptive-reads                  online stall feedback, --read-span caps width (default cap 4)
-  --sweep-turns 0                   cyclic by default, 1 to 4096 sets the urgency threshold
+  --deadline-order                 fixed layer order within the original lane gap bound
+  --sweep-turns 0                   1 to 4096 relaxes the bound and overrides adaptive ordering
   --window-us 100                   maximum intentional wait per router visit
   --timeout-ms 120000               per-request deadline, checked between jobs
   --uncached                        request Darwin F_NOCACHE on expert reads
@@ -180,7 +181,8 @@ priv fn release_rows(mut b: Board) needs { Host } {
 priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio } {
     let sessions = Vec.filled(cfg.lanes, Session {})
     let decoding = Vec.filled(cfg.lanes, false)
-    let board = Board { rows: Vec.filled(cfg.lanes, Pending {}), sweep_turns: cfg.sweep_turns }
+    let board = Board { rows: Vec.filled(cfg.lanes, Pending {}), sweep_turns: cfg.sweep_turns,
+                        deadline_order: cfg.deadline_order, follow_stalls: cfg.adaptive_reads }
     if cfg.adaptive_reads {
         board.wait_cap_ns = cfg.window_us * 1000
         board.feedback.ceiling = span_limit(cfg.read_span, store.slots.len(), store.stride, store.experts)
@@ -226,11 +228,12 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
             if cfg.adaptive_reads {
                 let stall = store.read_ns - store.hidden_ns - before
                 let width = store.misses - loads
-                let signal = if width == 0 { 0u64 } else {
-                    corroborated(stall, store.first_ended - store.read_started,
-                                 store.second_ended - store.first_ended, store.read_ended - store.second_ended)
-                }
-                observe_read(mut board.feedback, Host.now() - began, stall, signal, std.num.max(width, 1u64))
+                let elapsed = Host.now() - began
+                let keys = std.num.max(width, 1u64)
+                // A hit has zero stall and clears any previous stripe.
+                let signal = stripe_vote(mut board.feedback, elapsed, stall, store.first_ended - store.read_started,
+                                         store.second_ended - store.first_ended, store.read_ended - store.second_ended, keys)
+                observe_read(mut board.feedback, elapsed, stall, signal, keys)
                 if width > 1 { board.feedback.grouped += 1 }
             }
         } else {

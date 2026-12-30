@@ -50,6 +50,43 @@ def clock():
     print("Reconstructed five transitions and rejected seven perturbed event streams.")
 
 
+def forecast():
+    """Use the historical fixed controls as independent, immutable predictions."""
+    folder = ROOT/"results/trace"
+    language = runner.language()
+    from policy_model import predict
+    data = json.loads((folder/"feedback.json").read_text())
+    count = 0
+    for row in data["trials"]:
+        if row["model"] != "language" or row["policy"] == "adaptive":
+            continue
+        arm = runner.ARMS[row["policy"]]
+        group = language[:row["lanes"]]
+        raw, m = predict(group, 3, row["profile"], arm)
+        assert runner.sha(raw) == row["events"] and m["elapsed_ns"] == row["ns"]
+        assert m["max_turn_gap"] == row["gap"]
+        trace = runner.timeline(raw, group, 3, row["profile"], arm)
+        assert all(row[k] == v for k, v in trace.items())
+        count += 1
+    assert count == 72
+    # Keep the current work identical and change future expert choices.
+    # Before the first differing callback, every event must be identical.
+    one = [language[0][:12]]
+    other = [one[0][:6]+[tuple(reversed(row)) for row in one[0][6:]]]
+    arm = runner.ORDERED["adaptive"]
+    original = predict(one, 3, "startup", arm)[0]
+    changed = predict(other, 3, "startup", arm)[0]
+    events = list(struct.iter_unpack("<BBHBB", original))
+    cut = 6*(events.index((4, 0, 6, 0, 0))+1)
+    assert original[:cut] == changed[:cut] and original[cut:] != changed[cut:]
+    for profile in ("one-stripe", "rotating"):
+        log, m = predict(language, 3, profile, arm)
+        trace = runner.timeline(log, language, 3, profile, arm)
+        assert not sum(trace["waits"]) and trace["filtered"] == m["adaptive_filtered_ns"]+m["adaptive_recovered_ns"]
+        assert (m["adaptive_peak_span"] > 1) == (profile == "one-stripe")
+    print("Predicted all 72 historical fixed language streams, checked future independence and stripe votes.")
+
+
 def recorded():
     folder = ROOT/"results/trace"
     doc = json.loads((folder/"feedback.json").read_text())
@@ -92,3 +129,4 @@ if __name__ == "__main__":
         raise SystemExit("enable assertions")
     clock()
     recorded()
+    forecast()

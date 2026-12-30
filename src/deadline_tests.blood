@@ -1,0 +1,100 @@
+namespace convoy
+
+test "tight prefixes protect ties before any single lane is overdue" {
+    let store = Loader { layers: [[], [], [], []], experts: 8, top: 1 }
+    let b = Board { rows: Vec.filled(4, Pending {}), pivot: 1, deadline_order: true, follow_stalls: true }
+    assert register(mut b, 2, 3, [1], store, 0)
+    assert register(mut b, 3, 2, [2], store, 0)
+    b.turn = 2
+    assert register(mut b, 0, 1, [3], store, 1)
+    assert register(mut b, 1, 0, [4], store, 1)
+    assert deadline_limit(b) == 2
+    b.feedback.width = 4
+    let .Some(first) = choose(b, store, 2, 0, 0, true) else { assert false
+        return }
+    assert first.tight && first.lane == 3
+    let _ = collect(mut b, first, store, Vec.filled(4, true), true, 2)
+    // Warm now. The cursor points at lane zero. Only lane two is safe.
+    b.feedback.width = 1
+    let .Some(last) = choose(b, store, 3, 0, 0, true) else { assert false
+        return }
+    assert b.cursor == 0 && deadline_limit(b) == 1 && last.lane == 2 && last.tight
+    let _ = collect(mut b, last, store, Vec.filled(4, true), true, 3)
+    assert b.max_gap == 4
+}
+
+test "a shared dispatch frees a reservation and a late arrival cannot steal it" {
+    let store = Loader { layers: [[], [], []], experts: 8, top: 1 }
+    let b = Board { rows: Vec.filled(4, Pending {}), pivot: 1, deadline_order: true }
+    assert register(mut b, 0, 1, [1, 3], store, 0)
+    assert register(mut b, 1, 1, [1, 2], store, 0)
+    assert register(mut b, 2, 2, [4], store, 0)
+    b.turn = 1
+    let .Some(c) = choose(b, store, 1, 0, 0, true) else { assert false
+        return }
+    assert c.tight && c.lane == 0
+    assert register(mut b, 3, 1, [5], store, 1)
+    let w = collect(mut b, c, store, Vec.filled(4, true), true, 1)
+    assert w.lanes == 2 && deadline_limit(b) == 4
+    assert deadline_owner(b, 3, 4) == 1
+    let _ = collect(mut b, Choice { lane: 1, key: 10 }, store, Vec.filled(4, true), true, 2)
+    assert deadline_limit(b) == 1 && deadline_owner(b, 3, 1) == 2
+}
+
+test "renewals, cancellations, shared keys and mode changes preserve lane deadlines" (seed: u64) {
+    let n = 1 + seed % 16
+    let store = Loader { layers: [[], [], [], []], experts: 8, top: 1 }
+    let b = Board { rows: Vec.filled(n, Pending {}), deadline_order: true, follow_stalls: true }
+    let decoding = Vec.filled(n, true)
+    for t in 0..(4 * n + 16) {
+        for i in 0..n {
+            if (i * 11 + t) % 23 == 0 { b.rows[i] = Pending {} }
+            if b.rows[i].left == 0 {
+                let key = ((i * 5 + t) % 7).to_u32()
+                assert register(mut b, i, (t + i * 3) % 4, [key, 7], store, t)
+            }
+        }
+        b.feedback.width = if t % 7 < 4 { 4u64 } else { 1u64 }
+        let .Some(c) = choose(b, store, t, 0, 0, true) else { assert false
+            return }
+        let w = collect(mut b, c, store, decoding, true, t)
+        assert w.lanes > 0 && b.max_gap <= n
+        for r in b.rows { assert r.left == 0 || b.turn - r.last_turn < n }
+    }
+}
+
+test "fixed deadline order and adaptive order keep the configured promise" {
+    let fixed = configure(["engine", "--model", "m", "--deadline-order"])?
+    let adaptive = configure(["engine", "--model", "m", "--adaptive-reads"])?
+    let sweep = configure(["engine", "--model", "m", "--adaptive-reads", "--sweep-turns", "12"])?
+    let plain = configure(["engine", "--model", "m"])?
+    assert !plain.deadline_order && !plain.adaptive_reads && plain.window_us == 100 && plain.read_span == 1
+    assert fixed.deadline_order && !fixed.adaptive_reads
+    assert adaptive.deadline_order && adaptive.sweep_turns == 0 && !sweep.deadline_order
+    let control = try configure(["engine", "--model", "m", "--deadline-order", "--mode", "interleaved"])
+    let clash = try configure(["engine", "--model", "m", "--deadline-order", "--sweep-turns", "1"])
+    let mixed = try configure(["engine", "--model", "m", "--deadline-order", "--adaptive-reads"])
+    assert control.is_err() && clash.is_err() && mixed.is_err()
+}
+
+test "recurring slow matrix earns width without grace, rotating delays stay narrow" {
+    let f = Feedback { ceiling: 4 }
+    for i in 0..24u64 {
+        let a = if i % 2 == 0 { 90000u64 } else { 0u64 }
+        let vote = stripe_vote(mut f, 100000, 90000, a, 90000 - a, 0, 1)
+        observe_read(mut f, 100000, 90000, vote, 1)
+        assert f.width == 1 && vote == 0 && allowance(f, 100000) == 0
+    }
+    for i in 0..8u64 {
+        let vote = stripe_vote(mut f, 100000, 90000, 0, 0, 90000, 1)
+        assert (vote > 0) == (i > 0)
+        observe_read(mut f, 100000, 90000, vote, 1)
+        assert allowance(f, 100000) == 0
+    }
+    assert f.width == 4 && f.recovered_ns == 7 * 90000 && f.suppressed_ns == 25 * 90000
+    assert stripe_vote(mut f, 90000000, 90000000, 0, 0, 90000000, 1) == 180000
+    assert stripe_vote(mut f, 1000, 0, 0, 0, 0, 1) == 0
+    assert stripe_vote(mut f, 100000, 90000, 0, 0, 90000, 1) == 0
+    assert stripe_vote(mut f, 500000, 90000, 0, 0, 90000, 1) == 0
+    assert stripe_vote(mut f, 100000, 90000, 0, 0, 90000, 1) == 0
+}

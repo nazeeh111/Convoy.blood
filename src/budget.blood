@@ -23,6 +23,7 @@ pub struct Budget {
     pub cache_bytes: u64
     pub cache_limit_bytes: u64
     pub adaptive_reads: bool
+    pub deadline_order: bool
     pub requested_span: u64
     pub effective_span: u64
     pub turn_gap_limit: u64
@@ -97,7 +98,7 @@ priv fn plan_budget(store: Loader, cfg: Config, file: u64, family: str, kv: u64)
         layers: store.layers.len(), experts: store.experts, top_k: store.top,
         slot_bytes: store.stride, slots: slots, cache_bytes: slots * store.stride,
         cache_limit_bytes: cfg.cache_mib * 1048576, requested_span: cfg.read_span,
-        adaptive_reads: cfg.adaptive_reads,
+        adaptive_reads: cfg.adaptive_reads, deadline_order: cfg.deadline_order,
         effective_span: span_limit(cfg.read_span, slots, store.stride, store.experts),
         turn_gap_limit: cfg.lanes + cfg.sweep_turns,
         lanes: cfg.lanes, context: cfg.context, padded_context: padded, kv_known: kv > 0,

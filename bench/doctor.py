@@ -51,6 +51,7 @@ READ_COUNTERS = (
 )
 FILTER_COUNTERS = ("adaptive_filtered_ns", "adaptive_late_wakes")
 COOLDOWN = "adaptive_wait_cooldown"
+ORDER_COUNTERS = ("tight_turns", "layer_turns", "adaptive_recovered_ns")
 DEVICE = ("device_read_bytes", "device_read_ops", "process_disk_read_bytes")
 GAUGES = ("peak_rss_bytes", "max_turn_gap", "turn_gap_limit", "adaptive_span",
           "adaptive_peak_span", "adaptive_grace_ns", "max_first_dispatch_ns")
@@ -119,7 +120,7 @@ def inputs(o):
     return [Task(q, bool(i % 2)) for i, q in enumerate(QUESTIONS[:count])]
 
 
-def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None):
+def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None, deadline=False):
     result = [o.binary, mode, "--model", model, "--lanes", lanes or o.lanes, "--ctx", o.ctx,
               "--slots", o.slots, "--batch", o.batch, "--cache-mib", o.cache_mib,
               "--payload-mib", o.payload_mib, "--cache-layout", o.cache_layout,
@@ -128,6 +129,9 @@ def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None
               "--window-us", o.window_us if window is None else window]
     if adaptive:
         result.append("--adaptive-reads")
+    if deadline:
+        require(not adaptive and not o.sweep_turns, "fixed deadline order conflicts with the selected mode")
+        result.append("--deadline-order")
     if o.sync:
         result.append("--sync")
     return list(map(str, result))
@@ -198,8 +202,20 @@ def check_filter(m, adaptive):
     require(adaptive or not any(m[k] for k in fields), "feedback active in a fixed control")
 
 
-def validate(m, o, *, adaptive=True, lanes=None):
+def check_order(m, adaptive, expected):
+    require(all(type(m.get(k)) is int and 0 <= m[k] for k in ORDER_COUNTERS) and
+            m.get("deadline_order") is expected and COOLDOWN in m, "missing or different owner rule")
+    turns = m["owner_turns"]
+    require(max(m["tight_turns"], m["layer_turns"]) <= (turns if expected else 0) and
+            (adaptive or m["layer_turns"] == (turns if expected else 0)), "impossible owner counts")
+    require(m["adaptive_recovered_ns"]+m["adaptive_filtered_ns"] <= m["adaptive_stall_ns"],
+            "recovered more than the measured stall")
+
+
+def validate(m, o, *, adaptive=True, lanes=None, deadline=False):
     check_filter(m, adaptive)
+    if deadline or "deadline_order" in m or any(k in m for k in ORDER_COUNTERS):
+        check_order(m, adaptive, deadline or (adaptive and not o.sweep_turns))
     require(m["turn_gap_limit"] == (lanes or o.lanes) + o.sweep_turns and
             0 <= m["max_turn_gap"] <= m["turn_gap_limit"], "owner service bound exceeded")
     require(all(m[k] == 0 for k in ("failures", "rejected", "cancelled", "active_requests",
@@ -222,6 +238,8 @@ def difference(before, after):
     counters = READ_COUNTERS
     if COOLDOWN in after:
         counters += FILTER_COUNTERS
+    if "deadline_order" in after:
+        counters += ORDER_COUNTERS
     d = {k: after[k] - (before[k] if before else 0) for k in counters}
     require(min(d.values()) >= 0, "metrics rolled back")
     for k in DEVICE:
@@ -231,6 +249,9 @@ def difference(before, after):
     if COOLDOWN in after:
         d[COOLDOWN] = after[COOLDOWN]
         check_filter(d, after["adaptive_reads"])
+    if "deadline_order" in after:
+        d["deadline_order"] = after["deadline_order"]
+        check_order(d, after["adaptive_reads"], after["deadline_order"])
     return d
 
 
@@ -643,6 +664,12 @@ def describe(doc):
         lines.append("The controller widened but found no usable adjacent misses. Keep the fixed setting.")
     else:
         lines.append("The server found adjacent work. Use --compare to measure speed and tail latency.")
+    if m.get("deadline_order"):
+        lines.append(f"Layer order was active on {m['layer_turns']:,} of {m['owner_turns']:,} turns. "
+                     f"Deadlines constrained {m['tight_turns']:,} of those owner choices.")
+        if m["adaptive_recovered_ns"]:
+            lines.append(f"Repeated delays on one matrix restored {m['adaptive_recovered_ns']/1e6:,.2f} ms "
+                         "of stall evidence for grouping.")
     lines.append("Serving defaults are unchanged.")
     return "\n".join(lines)
 
@@ -651,7 +678,7 @@ def workload(o, plan, count):
     arms = 0
     if o.compare:
         from readstudy import policies
-        arms = len(policies(plan["effective_span"], o.window_us))
+        arms = len(policies(plan["effective_span"], o.window_us, plan.get("deadline_order", False)))
     trials = 2*arms*o.repeats
     timed = trials*4*(count if o.prompts else o.lanes)
     # Each expert is served at most once per parked lane and layer, even

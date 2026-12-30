@@ -18,6 +18,10 @@ pub struct Board {
     pub cursor: u64 = 0
     pub pivot: u64 = 0
     pub sweep_turns: u64 = 0
+    pub deadline_order: bool = false
+    pub follow_stalls: bool = false
+    pub tight_turns: u64 = 0
+    pub layer_turns: u64 = 0
     pub urgent_turns: u64 = 0
     pub turn: u64 = 0
     pub max_gap: u64 = 0
@@ -44,6 +48,7 @@ pub struct Choice {
     pub lane: u64
     pub key: u64
     pub wait_ns: u64 = 0
+    pub tight: bool = false
 }
 
 // Sweep forward through ready layers, using cyclic lane order for ties.
@@ -74,8 +79,48 @@ priv fn sweep_owner(b: Board, layers: u64) -> u64 {
     if age >= b.sweep_turns { oldest } else { nearest }
 }
 
+// A row last served a turns ago needs one turn within n-a turns.
+// If h rows are due in h turns, one of them must lead. Satisfying
+// the smallest tight prefix also satisfies every larger tight prefix.
+// Late arrivals cannot consume an earlier deadline. Shared work can
+// only release reservations. At most 16 lanes, no heap allocation.
+priv fn deadline_limit(b: Board) -> u64 {
+    let n = b.rows.len()
+    let due: [u64; 17] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for row in b.rows {
+        if row.left > 0 { due[n - (b.turn - row.last_turn)] += 1 }
+    }
+    let count: u64 = 0
+    for h in 1..n {
+        count += due[h]
+        if count == h { return h }
+    }
+    n
+}
+
+// In a warm interval use cyclic order *inside* the feasible set.
+// A switch back to an unrestricted cursor can miss earlier promises.
+priv fn deadline_owner(b: Board, layers: u64, limit: u64) -> u64 {
+    let n = b.rows.len()
+    let best = b.cursor
+    let distance = layers
+    for delta in 0..n {
+        let i = (b.cursor + delta) % n
+        let row = b.rows[i]
+        if row.left == 0 || n - (b.turn - row.last_turn) > limit { continue }
+        if b.follow_stalls && b.feedback.width == 1 { return i }
+        let d = (row.layer + layers - b.pivot) % layers
+        if d == 0 { return i }
+        if d < distance {
+            best = i
+            distance = d
+        }
+    }
+    best
+}
+
 // The cyclic default gives each ready lane a turn within one pass over N
-// lanes. Grace is paid at most once per suspended graph in either policy.
+// lanes. Grace is paid at most once per suspended graph in every policy.
 priv fn choose(b: Board, store: Loader, now: u64, grace: u64, running: u64, share: bool) -> Option<Choice> {
     let n = b.rows.len()
     let wait: u64 = 0
@@ -90,7 +135,9 @@ priv fn choose(b: Board, store: Loader, now: u64, grace: u64, running: u64, shar
             wait = std.num.min(wait, grace - (now - row.since))
         }
     }
-    let head = if b.sweep_turns > 0 { sweep_owner(b, store.layers.len()) } else { b.cursor }
+    let limit = if b.deadline_order { deadline_limit(b) } else { n }
+    let head = if b.deadline_order { deadline_owner(b, store.layers.len(), limit) }
+        else if b.sweep_turns > 0 { sweep_owner(b, store.layers.len()) } else { b.cursor }
     for delta in 0..n {
         let i = (head + delta) % n
         let r = b.rows[i]
@@ -101,10 +148,10 @@ priv fn choose(b: Board, store: Loader, now: u64, grace: u64, running: u64, shar
             let key = r.layer * store.experts + id.to_u64()
             if first.is_none() { first = .Some(key) }
             if lookup(store, key).is_some() {
-                return .Some(Choice { lane: i, key: key })
+                return .Some(Choice { lane: i, key: key, tight: limit < n })
             }
         }
-        if first is .Some(key) { return .Some(Choice { lane: i, key: key, wait_ns: wait }) }
+        if first is .Some(key) { return .Some(Choice { lane: i, key: key, wait_ns: wait, tight: limit < n }) }
     }
     .None
 }
@@ -131,6 +178,7 @@ pub struct Work {
 }
 
 priv fn start_turn(mut b: Board, lane: u64) {
+    if b.deadline_order { b.pivot = b.rows[lane].layer }
     if b.sweep_turns > 0 {
         if b.turn - b.rows[lane].last_turn >= b.sweep_turns { b.urgent_turns += 1 }
         b.pivot = b.rows[lane].layer
@@ -204,6 +252,8 @@ priv fn join_arrivals(mut b: Board, span: Extent, store: Loader, mut sessions: V
 priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
     let share = cfg.mode == "convoy"
     let width = if cfg.adaptive_reads { b.feedback.width } else { cfg.read_span }
+    if choice.tight { b.tight_turns += 1 }
+    if b.deadline_order && (!b.follow_stalls || width > 1) { b.layer_turns += 1 }
     if (cfg.drain_victims || width > 1) && lookup(store, choice.key).is_none() {
         let part = extent(b, store, choice.key, width)
         // Preserve the overlapped single-key path if no neighbor is ready.

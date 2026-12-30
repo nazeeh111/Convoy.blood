@@ -81,6 +81,9 @@ pub struct Metrics {
     pub turn_gap_limit: u64 = 0
     pub sweep_turns: u64 = 0
     pub urgent_turns: u64 = 0
+    pub deadline_order: bool = false
+    pub tight_turns: u64 = 0
+    pub layer_turns: u64 = 0
     pub max_first_dispatch_ns: u64 = 0
     pub adaptive_reads: bool = false
     pub adaptive_span: u64 = 0
@@ -92,6 +95,7 @@ pub struct Metrics {
     pub adaptive_late_wakes: u64 = 0
     pub adaptive_wait_cooldown: u64 = 0
     pub adaptive_filtered_ns: u64 = 0
+    pub adaptive_recovered_ns: u64 = 0
     pub adaptive_grace_ns: u64 = 0
     pub adaptive_slow_windows: u64 = 0
     pub adaptive_fast_windows: u64 = 0
@@ -156,6 +160,7 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
         report.adaptive_late_wakes = b.feedback.late_wakes
         report.adaptive_wait_cooldown = b.feedback.skip_waits
         report.adaptive_filtered_ns = b.feedback.suppressed_ns
+        report.adaptive_recovered_ns = b.feedback.recovered_ns
         report.adaptive_grace_ns = allowance(b.feedback, b.wait_cap_ns)
         report.adaptive_slow_windows = b.feedback.slow_windows
         report.adaptive_fast_windows = b.feedback.fast_windows
@@ -180,6 +185,9 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
     report.max_turn_gap = b.max_gap
     report.sweep_turns = b.sweep_turns
     report.urgent_turns = b.urgent_turns
+    report.deadline_order = b.deadline_order
+    report.tight_turns = b.tight_turns
+    report.layer_turns = b.layer_turns
     report.turn_gap_limit = b.rows.len() + b.sweep_turns
     report.max_first_dispatch_ns = b.max_wait_ns
     std.json.encode(report)

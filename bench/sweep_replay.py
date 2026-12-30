@@ -66,6 +66,25 @@ def owner(rows, cursor, layer, layers, turn, slack):
     return (oldest,True) if oldest is not None else (best,False)
 
 
+def deadline_owner(rows, cursor, layer, layers, turn, *, near=True):
+    """Reserve unit slots by due time, breaking layer ties by cyclic order."""
+    n = len(rows)
+    deadlines = [(n - (turn-r.last), i) for i, r in enumerate(rows) if r.mask]
+    if not deadlines:
+        return None, False
+    deadlines.sort()
+    limit = n
+    # The sorted deadlines must dominate slot numbers, including ties.
+    for slot, (due, _) in enumerate(deadlines, 1):
+        if not slot <= due <= n:
+            raise ValueError("infeasible owner deadline")
+        if due == slot:
+            limit = min(limit, slot)
+    def priority(i):
+        return ((rows[i].layer-layer) % layers if near else 0, (i-cursor) % n)
+    return min((i for due, i in deadlines if due <= limit), key=priority), limit < n
+
+
 def pack(streams,experts,layers):
     """Validate once, flatten in original order and discard four early steps."""
     steps = min(32,min(map(len,streams.values()))-4)
@@ -85,11 +104,14 @@ def pack(streams,experts,layers):
     return sequences
 
 
-def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=None,replacement=None,observer=None):
+def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=None,replacement=None,observer=None,
+             deadline=False):
     """Synchronous issue, no grace. Discover the next route after graph work."""
     n = len(sequences)
     if not (1<=n<=16 and 1<=width<=min(16,slots) and slack>=0 and layers>0):
         raise ValueError("invalid scheduling dimensions")
+    if deadline and (slack or not share):
+        raise ValueError("deadlines use sharing and no extra turns")
     if not share and (width!=1 or slack):
         raise ValueError("interleaving issues single keys in cyclic order")
     if any(not seq or len(seq)%layers for seq in sequences):
@@ -149,7 +171,10 @@ def simulate(sequences,layers,cost,*,slots=8,width=4,slack=0,share=True,audit=No
 
     while remaining:
         collect()
-        pick,forced = owner(rows,cursor,layer,layers,turn,slack)
+        if deadline:
+            pick,forced = deadline_owner(rows,cursor,layer,layers,turn)
+        else:
+            pick,forced = owner(rows,cursor,layer,layers,turn,slack)
         if pick is None:
             now = min(r.due for i,r in enumerate(rows) if finished[i] is None)
             continue

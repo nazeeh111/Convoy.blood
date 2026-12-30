@@ -33,6 +33,7 @@ pub struct Config {
     pub adaptive_reads: bool = false
     pub drain_victims: bool = false
     pub sweep_turns: u64 = 0
+    pub deadline_order: bool = false
     pub window_us: u64 = 100
     pub timeout_ms: u64 = 120000
     pub uncached: bool = false
@@ -61,6 +62,8 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
         if opt == "--uncached" { c.uncached = true
             continue }
         if opt == "--adaptive-reads" { c.adaptive_reads = true
+            continue }
+        if opt == "--deadline-order" { c.deadline_order = true
             continue }
         if opt == "--drain-victims" { c.drain_victims = true
             continue }
@@ -113,7 +116,11 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     if c.mode != "convoy" && c.mode != "interleaved" && c.mode != "llama" {
         fail reject("--mode must be convoy, interleaved or llama")
     }
+    if c.deadline_order && (c.mode != "convoy" || c.sweep_turns != 0 || c.adaptive_reads) {
+        fail reject("--deadline-order is a fixed convoy policy, use alone without adaptive reads or sweep")
+    }
     if c.adaptive_reads {
+        c.deadline_order = c.sweep_turns == 0
         if c.mode != "convoy" { fail reject("adaptive reads require convoy mode") }
         if !span_set { c.read_span = 4 }
     } else if c.read_span > 1 { c.drain_victims = true }

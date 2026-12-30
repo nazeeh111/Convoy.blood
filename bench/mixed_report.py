@@ -28,8 +28,8 @@ def display(n, digits=1):
 def label(name):
     if name == "adaptive":
         return "Adaptive"
-    _, span, wait = name.split("-")
-    return f"{span} / {wait}"
+    rule, span, wait = name.split("-")
+    return ("Layer " if rule == "deadline" else "") + f"{span} / {wait}"
 
 
 def phases(receipt):
@@ -164,6 +164,9 @@ def outputs(receipts):
         traffic = f"The local workload has {chat} chat and {count-chat} raw tasks."
         pattern = ("Each block shuffles every task once. One server handles four identical passes, "
                    "including a shorter last wave when the lane count does not divide the task count.")
+    if first.get("deadline_grid"):
+        pattern += (" Fixed settings labeled Layer favor the nearest layer within the original lane deadline. "
+                    "Other fixed settings use cyclic order. Feedback can switch between preferences.")
     lines = ["# Mixed expert reads in one running server","",
              f"**Fixed scheduling remains the default.** {runs:,} timed trials completed {replies:,} replies. "
              f"{memory} This comparison alone cannot establish a gain on an out-of-core pretrained model.","",

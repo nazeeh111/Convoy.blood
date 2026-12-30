@@ -17,7 +17,8 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
-from blood_trace import FIELDS, ROOT, INPUTS, pack, payload, selections, sha, test_engine
+from blood_trace import FIELDS, ROOT, INPUTS, compare_events, pack, payload, selections, sha, test_engine
+from policy_model import predict
 import checkpoint
 from doctor import validate
 from fixtures import digest
@@ -30,10 +31,14 @@ PROFILES = {"startup": (300, 8), "payload": (8, 300), "one-stripe": (300, 8)}
 MODELS = {"olmoe": (64, 16, 8, 32, 16), "granite": (32, 24, 8, 12, 12),
           "language": (8, 3, 2, 31, 16)}
 ARMS = policies(4, 100)
+ORDERED = policies(4, 100, True)
+PRICES = dict(PROFILES, rotating=(300, 8))
 REFERENCE = ROOT/"results/language/reference.json"
 FIXED = ROOT/"results/trace/controller.json"
 GRAPH = 300
 COMPUTE = 5000
+DEPENDENCIES = ("policy_model.py", "readstudy.py", "doctor.py", "sweep_replay.py", "blood_trace.py",
+                "replay.py", "extents.py", "checkpoint.py")
 
 
 def start(lane, layers, top):
@@ -49,7 +54,7 @@ def after_row(lane, position):
 
 def price(profile, band, width):
     if band%2:
-        setup, marginal = PROFILES[profile]
+        setup, marginal = PRICES[profile]
         return (setup+marginal*width)*1000
     return 400*(1+width)
 
@@ -108,7 +113,7 @@ def timeline(data, group, layers, profile, arm):
             now += cost
             reads += cost
             if arm["adaptive"]:
-                filtered += cost if profile == "one-stripe" else cost%3
+                filtered += cost if profile in ("one-stripe", "rotating") else cost%3
         elif kind == 2:
             i = count
             require(i < n and not finish[i] and row == cursor[i] and due[i] <= now, "unready destination")
@@ -146,14 +151,18 @@ def replay(runtime, group, model, profile, name):
     exe, env = runtime
     experts, layers, top, steps, _ = MODELS[model]
     n = len(group)
-    arm = ARMS[name]
-    packet = payload(group, layers, experts, (*PROFILES[profile], GRAPH, 1), 0)
-    magic = b"BRT5" if profile == "one-stripe" else b"BRT4"
+    arm = ORDERED[name]
+    packet = payload(group, layers, experts, (*PRICES[profile], GRAPH, 1), 0)
+    magic = {"one-stripe": b"BRT5", "rotating": b"BRT6"}.get(profile, b"BRT4")
     args = [exe, "engine", "--model", "trace", "--lanes", n, "--ctx", 256, "--sync", "--slots", 8,
             "--read-span", arm["width"], "--window-us", arm["window"], "--cache-layout", "planes",
             "--timeout-ms", 3600000]
     if arm["adaptive"]:
         args.append("--adaptive-reads")
+    if arm.get("deadline"):
+        args.append("--deadline-order")
+    # Produce the entire expected byte stream before starting the executable.
+    expected, counters = predict(group, layers, profile, arm)
     p = subprocess.run(list(map(str, args)), input=magic+packet[4:], capture_output=True, timeout=600,
                        env=env, cwd=exe.parent)
     lines = p.stderr.decode().splitlines()
@@ -161,7 +170,10 @@ def replay(runtime, group, model, profile, name):
     m = json.loads(lines[-2])
     h = dict(zip(FIELDS, map(int, lines[-1].split()[1:]), strict=True))
     options = SimpleNamespace(read_span=arm["width"], window_us=arm["window"], sweep_turns=0, lanes=n)
-    validate(m, options, adaptive=arm["adaptive"])
+    validate(m, options, adaptive=arm["adaptive"], deadline=arm.get("deadline", False))
+    compare_events(expected, p.stdout)
+    for k, predicted in counters.items():
+        require(m[k] == predicted, f"predicted {k} {predicted}, observed {m[k]}")
     t = timeline(p.stdout, group, layers, profile, arm)
     require(m["rank_outputs"] == n*top*steps*layers and m["completed"] == n and
             m["accepted_tokens"] == n*steps, "missing work")
@@ -174,9 +186,12 @@ def replay(runtime, group, model, profile, name):
             "different transfer totals")
     if arm["adaptive"]:
         require(sum(t["groups"]) == m["adaptive_grouped_reads"] and sum(t["waits"]) == m["adaptive_wait_calls"]
-                and t["filtered"] == m["adaptive_filtered_ns"] and t["wait_ns"] == m["adaptive_wait_ns"]
+                and t["filtered"] == m["adaptive_filtered_ns"]+m["adaptive_recovered_ns"]
+                and t["wait_ns"] == m["adaptive_wait_ns"]
                 and not m["adaptive_late_wakes"],
                 "controller wait or group totals")
+    t.update(filtered=m["adaptive_filtered_ns"], recovered=m["adaptive_recovered_ns"],
+             turns=m["owner_turns"], tight=m["tight_turns"], near=m["layer_turns"], records=len(p.stdout)//6)
     return dict(model=model, lanes=n, profile=profile, policy=name, events=sha(p.stdout), routes=sha(packet[24:]),
                 gap=m["max_turn_gap"], final=m["adaptive_span"], peak=m["adaptive_peak_span"],
                 increases=m["adaptive_increases"],
@@ -188,11 +203,11 @@ def language():
     return [[tuple(x) for x in item["routes"][5:]] for item in rows[:16]]
 
 
-def grid():
+def grid(ordered=False):
     for model, (_, _, _, _, maximum) in MODELS.items():
         for n in (1, 4, maximum):
-            for profile in PROFILES:
-                for arm in ARMS:
+            for profile in (PRICES if ordered else PROFILES):
+                for arm in (ORDERED if ordered else ARMS):
                     yield model, n, profile, arm
 
 
@@ -208,9 +223,10 @@ def sources(folder):
 def smoke(runtime):
     group = language()
     for n in (1, 4, 16):
-        for arm in ("fixed-1-100", "fixed-4-0", "adaptive"):
-            row = replay(runtime, group[:n], "language", "startup", arm)
-            print(n, arm, row["ns"], row["batches"], row["groups"], row["waits"], flush=True)
+        for arm in ("fixed-1-100", "fixed-4-0", "deadline-2-100", "adaptive"):
+            for profile in (PRICES if arm == "adaptive" else ("startup",)):
+                row = replay(runtime, group[:n], "language", profile, arm)
+                print(n, arm, profile, row["ns"], row["batches"], row["groups"], row["waits"], flush=True)
 
 
 def fingerprints():
@@ -221,11 +237,11 @@ def fingerprints():
     return out
 
 
-def check_row(row, case, inputs):
+def check_row(row, case, inputs, ordered=False):
     model, n, profile, arm = case
     require([row[k] for k in ("model", "lanes", "profile", "policy")] == list(case), "wrong cohort order")
     require(row["routes"] == inputs[model, n] and len(bytes.fromhex(row["events"])) == 32, "unmatched ranks")
-    width = ARMS[arm]["width"]
+    width = ORDERED[arm]["width"]
     _, layers, top, steps, _ = MODELS[model]
     ranks = n*layers*top*steps
     fields = ("loads", "batches", "groups", "last_width", "waits")
@@ -245,35 +261,54 @@ def check_row(row, case, inputs):
                 (1 <= last <= width if batches else last == 0), "impossible range count")
         time += batches*price(profile, i, 1) + (loads-batches)*(price(profile,i,2)-price(profile,i,1))
     require(time == row["read_ns"] and time + COMPUTE*ranks + row["idle_ns"] + row["wait_ns"] == row["ns"]
-            and row["wait_ns"] <= 1000*ARMS[arm]["window"]*sum(row["waits"]), "unbalanced clock")
+            and row["wait_ns"] <= 1000*ORDERED[arm]["window"]*sum(row["waits"]), "unbalanced clock")
+    if ordered:
+        require(all(type(row[k]) is int and row[k] >= 0 for k in
+                    ("recovered", "near", "tight", "turns", "records")), "invalid owner data")
+        require(0 < row["turns"] <= row["hits"]+sum(row["batches"]) and
+                row["records"] >= ranks+n*layers*steps+row["hits"]+sum(row["loads"])+sum(row["batches"]),
+                "lost turn or event")
+        require(max(row["near"], row["tight"]) <= row["turns"] and
+                (arm == "adaptive" or (row["near"] == row["turns"] if arm.startswith("deadline-") else
+                 not (row["near"] or row["tight"]))), "incorrect ordering")
+        require(row["recovered"] == 0 or (arm == "adaptive" and profile == "one-stripe"),
+                "spurious recovery")
     if arm == "adaptive":
         require(row["final"] in (1, 2, 4) and max(row["last_width"]) <= row["peak"]
                 and 1 <= row["final"] <= row["peak"] <= width
                 and row["increases"] >= 0 and row["decreases"] >= 0
                 and row["increases"]-row["decreases"] == {1:0, 2:1, 4:2}[row["final"]], "bad width history")
         # Integer division may leave one or two nanoseconds in the last matrix.
-        require(row["filtered"] == time if profile == "one-stripe" else
-                row["filtered"] <= 2*sum(row["batches"]), "unexplained filter time")
-        if profile == "one-stripe":
-            require(row["peak"] == 1 and not sum(row["waits"]), "unconfirmed delay enabled grouping")
+        if profile in ("one-stripe", "rotating"):
+            require(row["filtered"]+row.get("recovered", 0) == time and not sum(row["waits"]),
+                    "wrong stripe accounting")
+            if profile == "rotating" or not ordered:
+                require(row["peak"] == 1 and not row.get("near"), "unconfirmed delay enabled grouping")
+        else:
+            require(row["filtered"] <= 2*sum(row["batches"]), "unexplained filter time")
     else:
         require(not any(row[k] for k in ("peak", "final", "increases", "decreases", "filtered")),
                 "fixed mode used feedback")
 
 
 def check(data):
-    require(data["schema"] == 1 and data["inputs"] == {k:v[1] for k,v in INPUTS.items()}
-            and data["language"] == digest(REFERENCE) and data["profiles"] == {k:list(v) for k,v in PROFILES.items()}
+    ordered = data["schema"] == 2
+    prices = PRICES if ordered else PROFILES
+    require(data["schema"] in (1, 2) and data["inputs"] == {k:v[1] for k,v in INPUTS.items()}
+            and data["language"] == digest(REFERENCE) and data["profiles"] == {k:list(v) for k,v in prices.items()}
             and data["graph_us"] == GRAPH and data["rank_ns"] == COMPUTE, "changed workload or prices")
     require(all(len(bytes.fromhex(data[k])) == 32 for k in ("controller", "host", "runner")), "missing identity")
     inputs = fingerprints()
-    for row, case in zip(data["trials"], grid(), strict=True):
-        check_row(row, case, inputs)
+    if ordered:
+        require(set(data["dependencies"]) == set(DEPENDENCIES) and
+                all(len(bytes.fromhex(k)) == 32 for k in data["dependencies"].values()), "missing simulator")
+    for row, case in zip(data["trials"], grid(ordered), strict=True):
+        check_row(row, case, inputs, ordered)
 
 
-def cells(rows):
-    for j in range(0, len(rows), len(ARMS)):
-        block = rows[j:j+len(ARMS)]
+def cells(rows, arms=ARMS):
+    for j in range(0, len(rows), len(arms)):
+        block = rows[j:j+len(arms)]
         feedback = block[-1]
         fixed = block[:-1]
         fast = min(fixed, key=lambda x: x["ns"])
@@ -286,6 +321,8 @@ def cells(rows):
 def report(data):
     check(data)
     trials = data["trials"]
+    if data["schema"] == 2:
+        return ordered_report(trials)
     blocks = list(cells(trials))
     wins = sum(rate > 0 and gain >= 0 for *_, rate, gain in blocks)
     changes = sum(x["peak"] > 1 and x["final"] == 1 for x, *_ in blocks if x["profile"] != "one-stripe")
@@ -317,6 +354,46 @@ def report(data):
                       "[Protocol and limitations](../../docs/controller-replay.md#changes-at-equal-progress)", ""])
 
 
+def ordered_report(trials):
+    blocks = list(cells(trials, ORDERED))
+    active = [x for x, *_ in blocks if x["profile"] != "rotating"]
+    recurring = [x for x in active if x["profile"] == "one-stripe"]
+    def resolved(row):
+        return row["peak"] > 1 and row["final"] == 1
+    def label(row):
+        rule, width, grace = row["policy"].split("-")
+        return f"{'layer' if rule == 'deadline' else 'cyclic'} {width} / {grace}"
+    dest = sum(r["hits"]+r["shared_destinations"]+sum(r["loads"]) for r in trials)
+    events = sum(r["records"] for r in trials)
+    wins = sum(rate > 0 and tail >= 0 for *_, rate, tail in blocks)
+    lines = ["# What did online feedback add beyond fixed ordering?", "",
+             "**Recorded routes, simulated prices.** Before each launch, a separate Python model "
+             "predicted the full sequence of waits, reads, original ranks, dispatches and releases. "
+             f"All {events:,} events matched the compiled Blood executable byte for byte, across "
+             f"{len(trials)} runs and {dest:,} rank destinations. This replay uses no weights or real I/O.", "",
+             f"Feedback finished sooner than the fastest fixed policy and matched or improved the best "
+             f"fixed maximum in **{wins} of {len(blocks)}** comparisons. Each comparison now includes "
+             "eight cyclic and eight deadline-constrained fixed settings. The two winners are chosen "
+             "independently. Each label gives order, width and grace in microseconds.", "",
+             f"Width increased and returned to one in {sum(map(resolved, active))} of {len(active)} cases "
+             f"with corroborated delays, including {sum(map(resolved, recurring))} of {len(recurring)} "
+             "when the same matrix incurred the entire delay. Rotating the cost to a different matrix "
+             "on every read never earned a wider read or a deliberate wait. This is a failure mode "
+             "when the rotating delays represent real bottlenecks.", "",
+             "Positive changes favor feedback. Cold groups count multi-key loads in each expensive band. "
+             "Final waits count deliberate wait calls in the last inexpensive band. Gap is the largest "
+             "observed number of owner turns between services for one parked request.", "",
+             "| Model | Lanes | Price | Best rate | Best maximum | Rate change | Slowest change | Cold groups | Final width | Final waits | Gap |",
+             "| --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for row, fast, tail, rate, change in blocks:
+        lines.append(f"| {row['model']} | {row['lanes']} | {row['profile']} | {label(fast)} | {label(tail)} | "
+                     f"{rate:+.2f}% | {change:+.2f}% | {row['groups'][1]} / {row['groups'][3]} | "
+                     f"{row['final']} | {row['waits'][-1]} | {row['gap']} |")
+    return "\n".join([*lines, "", "[All runs](feedback.json) · "
+                      "[Controller and clocks](../../../docs/controller-replay.md#changes-at-equal-progress) · "
+                      "[Original filtered controller](../FEEDBACK.md)", ""])
+
+
 def run(o):
     output = o.out
     require(not output.is_symlink(), "choose a fresh private folder")
@@ -325,13 +402,14 @@ def run(o):
     require(all(not p.exists() and not p.is_symlink() for p in (path, table)), "existing result, use --check")
     guard(output, o.reserve_gib, o.min_free_percent)
     groups = sources(o.routes)
-    cases, inputs = list(grid()), fingerprints()
+    cases, inputs = list(grid(True)), fingerprints()
     def validate_one(i, row):
         require(i < len(cases), "extra trial")
-        check_row(row, cases[i], inputs)
+        check_row(row, cases[i], inputs, True)
     with test_engine(o) as runtime:
-        header = dict(schema=1, inputs={k:v[1] for k,v in INPUTS.items()}, language=digest(REFERENCE),
-                      profiles={k:list(v) for k,v in PROFILES.items()}, graph_us=GRAPH, rank_ns=COMPUTE,
+        header = dict(schema=2, dependencies={k:digest(ROOT/"bench"/k) for k in DEPENDENCIES},
+                      inputs={k:v[1] for k,v in INPUTS.items()}, language=digest(REFERENCE),
+                      profiles={k:list(v) for k,v in PRICES.items()}, graph_us=GRAPH, rank_ns=COMPUTE,
                       controller=digest(runtime[0]), host=digest(ROOT/"bench/trace_host.cpp"), runner=digest(__file__))
         with checkpoint.resume(path, header, validate_one) as (rows, append):
             for index in range(len(rows), len(cases)):
@@ -341,7 +419,7 @@ def run(o):
                 validate_one(index, row)
                 append(row)
                 rows.append(row)
-                if len(rows)%len(ARMS) == 0:
+                if len(rows)%len(ORDERED) == 0:
                     print("Checked", len(rows), "of", len(cases), model, n, profile, flush=True)
     data = dict(header, trials=rows)
     text = report(data)

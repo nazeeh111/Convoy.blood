@@ -64,7 +64,7 @@ u64 levels,experts,top,rows,startup,per_key,graph,stagger,fault;
 u64 now,first_wait,loops,issued,completed,cancelled,calls,interrupted,short_reads,planar;
 bool failed=false,variable=false,isolated_delay=false;
 u64 batches=0,rank_progress=0;
-bool by_progress=false;
+bool by_progress=false,rotating=false;
 constexpr u64 period=16;
 // In BRT2 the time of each completed transfer changes, outside the
 // scheduler. No hint or clock profile is exposed through cv_info.
@@ -140,12 +140,14 @@ i64 transfer(const u64 * dest,size_t count,u64 dst,u64 start,u64 part_size,u64 d
         tx.done=tx.tries=0;
         if (variable) {
             // BRT2 spreads a single transfer cost over the three stripes.
-            // BRT3 puts that same cost on the last one only.
+            // BRT3/5 put that same cost on the last one only.
+            // BRT6 rotates the delay to a different matrix on every batch.
             const u64 total=by_progress
                 ? (phase()%2 ? (startup+count*per_key)*1000 : 400+400*count)
                 : (phase()%2 ? per_key*1000 : startup);
             const u64 per=isolated_delay ? 0 : total/3;
-            now+=tx.part==2 ? total-2*per : per;
+            if (rotating) now+=tx.part==batches%3 ? total : 0;
+            else now+=tx.part==2 ? total-2*per : per;
         }
         if (++tx.part==3) {
             for (u64 id:tx.slots) cache[id].fresh=true;
@@ -166,7 +168,8 @@ int cv_probe(const byte * name,size_t len) {
     char magic[4];
     VERIFY(std::fread(magic,1,4,stdin)==4);
     isolated_delay=std::memcmp(magic,"BRT3",4)==0 || std::memcmp(magic,"BRT5",4)==0;
-    by_progress=std::memcmp(magic,"BRT4",4)==0 || std::memcmp(magic,"BRT5",4)==0;
+    rotating=std::memcmp(magic,"BRT6",4)==0;
+    by_progress=rotating || std::memcmp(magic,"BRT4",4)==0 || std::memcmp(magic,"BRT5",4)==0;
     variable=by_progress || isolated_delay || std::memcmp(magic,"BRT2",4)==0;
     VERIFY(variable || std::memcmp(magic,"BRT1",4)==0);
     const u64 n=word();

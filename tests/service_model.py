@@ -12,7 +12,16 @@ HERE = Path(__file__).resolve().parent/"formal"
 IDLE = (-1, 0, 0)
 
 
-def transitions(state, delay, grace, fault=None):
+def feasible(rows, ready):
+    """Try reserving the first slot for each owner, then fill by due time."""
+    n = len(rows)
+    for owner in ready:
+        remaining = sorted(n-rows[i][0] for i in ready if i != owner)
+        if all(slot <= due for slot, due in enumerate(remaining, 2)):
+            yield owner
+
+
+def transitions(state, delay, grace, fault=None, guarded=False):
     # Store a tuple per lane instead of three functions over the lane set.
     rows, cursor, slow, waiting = state
     n = len(rows)
@@ -30,7 +39,13 @@ def transitions(state, delay, grace, fault=None):
         updated = tuple((a, c-1, p+1) if a >= 0 else IDLE for a, c, p in rows)
         yield updated, cursor, slow, True
     oldest = max(rows[i][0] for i in ready)
-    if delay == 0:
+    if guarded:
+        possible = list(feasible(rows, ready))
+        if fault == "last-slot":
+            possible = [i for i in ready if rows[i][0] == n-1] or ready
+        if fault == "unguarded-warm" and not slow:
+            possible = [min(ready, key=lambda i: (i-cursor)%n)]
+    elif delay == 0:
         possible = [min(ready, key=lambda i: (i-cursor)%n)]
     elif oldest >= delay and fault != "ignore-urgency":
         possible = [i for i in ready if rows[i][0] == oldest]
@@ -54,7 +69,7 @@ def transitions(state, delay, grace, fault=None):
                 yield after, (owner+1)%n, next_slow, False
 
 
-def explore(n, delay, grace, fault=None):
+def explore(n, delay, grace, fault=None, *, guarded=False):
     initial = ((IDLE,)*n, 0, False, False)
     todo, seen = deque([(initial, 1)]), {initial}
     generated, worst, longest = 1, 0, 0
@@ -68,8 +83,11 @@ def explore(n, delay, grace, fault=None):
             assert age >= 0 or (age, credit, paid) == IDLE, "IdleIsClean"
             worst = max(worst, age+1)
             longest = max(longest, paid)
+        if guarded:
+            deadlines = sorted(n-age for age, _, _ in rows if age >= 0)
+            assert all(k <= due for k, due in enumerate(deadlines, 1)), "Fits"
         served = False
-        for after in transitions(state, delay, grace, fault):
+        for after in transitions(state, delay, grace, fault, guarded):
             generated += 1
             served |= not after[3] and after[2] != slow
             if after not in seen:
@@ -88,22 +106,26 @@ def explore(n, delay, grace, fault=None):
 def main():
     report = json.loads((HERE/"checked.json").read_text())
     assert report["files"] == {name:sha256((HERE/name).read_bytes()).hexdigest() for name in
-                               ("Service.tla", "Cyclic.cfg", "Sweep.cfg")}
-    assert report["checks"] == ["ServiceBound", "NoRestart", "WarmSkipsWait", "CanServe", "IdleIsClean", "NoDeadlock"]
-    for name in ("Cyclic", "Sweep"):
+                               ("Service.tla", "Cyclic.cfg", "Sweep.cfg", "Deadline.cfg")}
+    assert report["checks"] == ["ServiceBound", "NoRestart", "WarmSkipsWait", "CanServe", "IdleIsClean", "Fits", "NoDeadlock"]
+    for name in ("Cyclic", "Sweep", "Deadline"):
         settings = (HERE/(name+".cfg")).read_text()
         n, d, grace = map(int, re.findall(r"= (\d+)", settings))
-        result = explore(n, d, grace)
+        guarded = name == "Deadline"
+        assert ("Guarded = TRUE" in settings) == guarded
+        result = explore(n, d, grace, guarded=guarded)
         assert result == report["runs"][name], (name, result)
         print(name, result, "depth includes initial state")
-    for fault, rule in (("ignore-urgency", "ServiceBound"), ("renew", "NoRestart")):
+    for fault, rule in (("ignore-urgency", "ServiceBound"), ("renew", "NoRestart"),
+                        ("last-slot", "Fits"), ("unguarded-warm", "ServiceBound")):
         try:
-            explore(3, 2, 2, fault)
+            guarded = fault in {"last-slot", "unguarded-warm"}
+            explore(3, 0 if guarded else 2, 2, fault, guarded=guarded)
         except AssertionError as e:
             assert str(e) == rule, (fault, e)
         else:
             raise AssertionError("mutation survived: "+fault)
-    print("Detected both deliberately broken controls.")
+    print("Detected all four deliberately broken controls.")
 
 
 if __name__ == "__main__":

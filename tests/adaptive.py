@@ -85,10 +85,11 @@ def transitions(runtime):
     flat, warm, waits = feedback(runtime, group, 3, 8, cost=(800, 1, 300))
     assert all(set(v) == {1} for v in flat)
     assert warm["adaptive_increases"] == warm["adaptive_decreases"] == 0 and not waits
-    noise, spiky, waits = feedback(runtime, group, 3, 8, isolated=True)
-    assert all(set(v) == {1} for v in noise)
-    assert spiky["adaptive_filtered_ns"] == spiky["adaptive_stall_ns"] == spiky["read_ns"]
-    assert spiky["adaptive_peak_span"] == 1 and not waits
+    recurring, spiky, waits = feedback(runtime, group, 3, 8, isolated=True, window=100)
+    assert [v[-8:] for v in recurring] == [[w]*8 for w in (1, 4, 1, 4, 1)]
+    assert 0 < spiky["adaptive_recovered_ns"] < spiky["adaptive_stall_ns"] == spiky["read_ns"]
+    assert spiky["adaptive_recovered_ns"]+spiky["adaptive_filtered_ns"] == spiky["read_ns"]
+    assert spiky["adaptive_peak_span"] == 4 and not waits and not spiky["adaptive_grace_ns"]
     for width in (1, 2, 4):
         fixed, _, _ = feedback(runtime, group, 3, 8, adaptive=False, width=width)
         assert all(set(v) == {width} for v in fixed)

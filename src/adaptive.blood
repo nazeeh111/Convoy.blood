@@ -22,6 +22,10 @@ pub struct Feedback {
     pub waited_ns: u64 = 0
     pub slow_windows: u64 = 0
     pub suppressed_ns: u64 = 0
+    pub recovered_ns: u64 = 0
+    pub last_cost_ns: u64 = 0
+    pub last_stripe: u64 = 0
+    pub broad_slow: u64 = 0
     pub late_wakes: u64 = 0
     pub skip_waits: u64 = 0
     pub fast_windows: u64 = 0
@@ -47,6 +51,28 @@ priv fn corroborated(stalled: u64, a: u64, b: u64, c: u64) -> u64 {
     median * 3
 }
 
+// A slow device may charge most of the cost to one matrix on every
+// read. A second consecutive, substantial delay on the same matrix
+// earns a bounded width vote. It never earns grace by itself.
+priv fn stripe_vote(mut f: Feedback, elapsed: u64, stalled: u64, a: u64, b: u64, c: u64, width: u64) -> u64 {
+    let raw = std.num.min(elapsed, stalled)
+    let signal = corroborated(raw, a, b, c)
+    let previous = f.last_stripe
+    let prior = f.last_cost_ns
+    f.last_stripe = 0
+    f.last_cost_ns = 0
+    if raw / width < 16000 || raw < elapsed - raw || signal >= raw - signal { return signal }
+    let stripe = if a > b && a > c { 1u64 } else if b > c { 2u64 } else { 3u64 }
+    f.last_stripe = stripe
+    f.last_cost_ns = raw
+    if previous != stripe { return signal }
+    // Compute min(raw, 2 * prior) without overflowing.
+    let cap = if prior > raw / 2 { raw } else { 2 * prior }
+    let vote = std.num.max(signal, cap)
+    f.recovered_ns += vote - signal
+    vote
+}
+
 priv fn account_wait(mut f: Feedback, requested: u64, elapsed: u64) {
     f.waits += 1
     f.waited_ns += elapsed
@@ -66,7 +92,7 @@ priv fn observe_read(mut f: Feedback, elapsed: u64, stalled: u64, signal: u64, w
     f.samples += 1
     f.exposed_ns += raw
     f.active_ns += elapsed
-    f.latest_ns = read / width
+    f.latest_ns = if f.last_stripe == 0 { read / width } else { 0u64 }
     // Give tiny memory hits a floor and bound a single OS descheduling
     // outlier. The clipping preserves the stall fraction of long turns.
     let total = std.num.max(32000u64 * width, elapsed)
@@ -78,7 +104,10 @@ priv fn observe_read(mut f: Feedback, elapsed: u64, stalled: u64, signal: u64, w
     f.service += total
     // A single long interruption must neither enable grouping nor keep
     // it enabled across three fast turns.
-    if 2 * read >= total { f.slow += 1 }
+    if 2 * read >= total {
+        f.slow += 1
+        if f.last_stripe == 0 { f.broad_slow += 1 }
+    }
     if 4 * read <= total { f.fast += 1 }
     if f.samples % 4 != 0 { return }
     f.stall_permille = 1000 * f.blocked / f.service
@@ -92,7 +121,7 @@ priv fn observe_read(mut f: Feedback, elapsed: u64, stalled: u64, signal: u64, w
             f.peak = std.num.max(f.width, f.peak)
             f.increases += 1
         }
-        f.grant_ns = f.blocked / 32
+        if f.broad_slow >= 3 { f.grant_ns = f.blocked / 32 }
     } else if f.fast >= 3 || 4 * f.blocked <= f.service {
         f.fast_windows += 1
         if f.width > 1 {
@@ -101,6 +130,7 @@ priv fn observe_read(mut f: Feedback, elapsed: u64, stalled: u64, signal: u64, w
         }
     }
     f.slow = 0
+    f.broad_slow = 0
     f.fast = 0
     f.blocked = 0
     f.service = 0

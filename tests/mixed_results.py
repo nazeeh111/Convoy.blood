@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"bench"))
 
 FIXED = [f"fixed-{width}-{pause}" for width in range(1, 5) for pause in (0, 100)]
-ARMS = FIXED + ["adaptive"]
+ORDERED = [f"deadline-{width}-{pause}" for width in range(1, 5) for pause in (0, 100)]
 
 
 def fingerprint(value):
@@ -47,11 +47,11 @@ def score(blocks):
     return summary, latencies
 
 
-def effects(groups, omitted=None):
+def effects(groups, controls, omitted=None):
     summaries = {arm:score([v for i, v in enumerate(group) if i!=omitted])[0] for arm, group in groups.items()}
     changes = {}
     for key, actual in summaries["adaptive"].items():
-        best = min(FIXED, key=lambda arm: summaries[arm][key])
+        best = min(controls, key=lambda arm: summaries[arm][key])
         other = summaries[best][key]
         improvement = Fraction(100*(other-actual), actual if key=="elapsed_ns" else other)
         changes[key] = best, float(improvement)
@@ -79,6 +79,10 @@ def check_file(path, oracle):
     assert cfg["repeats"] == 4 and cfg["tokens"] == 6
     assert doc["audit"]["checked_ranks"] == sum(ranks) and doc["audit"]["token_ids"] == 96
     assert not summary["passes_numeric_checks"] and summary["default"] == "fixed"
+    ordered = oracle["schema"] == 2
+    assert cfg.get("deadline_grid", False) is doc["plan"].get("deadline_order", False) is ordered
+    controls = FIXED+ORDERED if ordered else FIXED
+    arms = controls+["adaptive"]
     n = cfg["lanes"]
     assert n in (8, 16)
     by = {s:defaultdict(list) for s in ("engine", "http")}
@@ -89,7 +93,7 @@ def check_file(path, oracle):
         random.Random(82107+block).shuffle(tasks)
         a, b = tasks[:n], tasks[n:] or tasks
         sequence = [a, b, a, b]
-        plan = [(s, k) for s in by for k in ARMS]
+        plan = [(s, k) for s in by for k in arms]
         random.Random(32191+block).shuffle(plan)
         for scope, policy in plan:
             row = next(trials)
@@ -108,6 +112,12 @@ def check_file(path, oracle):
                 assert m["fetches"]+m["hits"] == m["dispatches"] <= m["rank_outputs"]
                 assert m["read_batches"]+m["merged_fetches"] == m["fetches"]
                 assert m["overlapped_read_ns"] == 0
+                if ordered:
+                    assert m["deadline_order"] is (policy not in FIXED)
+                    assert m["adaptive_recovered_ns"]+m["adaptive_filtered_ns"] <= m["adaptive_stall_ns"]
+                    assert 0 <= m["tight_turns"] <= (m["owner_turns"] if policy not in FIXED else 0)
+                    if policy in controls:
+                        assert m["layer_turns"] == (m["owner_turns"] if policy in ORDERED else 0)
                 if policy=="adaptive":
                     assert 1 <= m["adaptive_span"] <= m["adaptive_peak_span"] <= 4
                     assert m["adaptive_stall_ns"] == m["read_ns"] <= m["adaptive_active_ns"]
@@ -126,12 +136,12 @@ def check_file(path, oracle):
                     responsive += (any(r["adaptive_slow_windows"] and r["adaptive_grouped_reads"] for r in met[:2])
                                    and met[-1]["adaptive_wait_calls"]==0 and met[-1]["adaptive_span"]==1 and
                                    met[-1]["adaptive_fast_windows"]>0)
-    assert next(trials, None) is None and count == 72*4*n
-    assert summary["servers"] == 36 and mixed == summary["observed_io_contrast"]
+    assert next(trials, None) is None and count == 8*len(arms)*4*n
+    assert summary["servers"] == 4*len(arms) and mixed == summary["observed_io_contrast"]
     assert summary["reversed_width"]==switches and summary["cold_groups_warm_no_wait"]==responsive
     for scope, groups in by.items():
         item = summary["results"][scope]
-        assert set(groups) == set(item["arms"]) == set(ARMS)
+        assert set(groups) == set(item["arms"]) == set(arms)
         for arm, blocks in groups.items():
             scores, _ = score(blocks)
             values = item["arms"][arm]
@@ -144,11 +154,11 @@ def check_file(path, oracle):
                                ("process_read_bytes_per_token", "process_disk_read_bytes"),
                                ("expert_loads_per_token", "fetches"), ("read_batches_per_token", "read_batches")):
                 assert values[field] == sum(m[key] for m in metrics)/(96*n)
-        for key, (winner, change) in effects(groups).items():
+        for key, (winner, change) in effects(groups, controls).items():
             assert item["best_fixed"][key] == winner and math.isclose(item["advantage_pct"][key], change)
         for drop, record in enumerate(item["omit_each_block_pct"]):
             assert drop < 4
-            for key, (_, change) in effects(groups, drop).items():
+            for key, (_, change) in effects(groups, controls, drop).items():
                 assert math.isclose(record[key], change)
         assert len(item["omit_each_block_pct"])==4
         latency = score(groups["adaptive"])[1]
@@ -185,10 +195,11 @@ def check(folder, receipts, oracle):
                 for row in matched_rows(doc, scope)]
     with (folder/"pairs.csv").open() as f:
         assert list(csv.reader(f))[1:] == expected
-    assert len(read(folder/"waves.csv")) == 144*len(docs)
+    arms = 17 if oracle["schema"] == 2 else 9
+    assert len(read(folder/"waves.csv")) == 16*arms*len(docs)
     assert len(read(folder/"effects.csv")) == 8*len(docs)
     for scope in ("engine", "server"):
-        assert len(read(folder/(scope+".csv"))) == 9*len(docs)
+        assert len(read(folder/(scope+".csv"))) == arms*len(docs)
     print("All mixed-workload reports and raw per-request counters agree.")
 
 
@@ -197,9 +208,10 @@ if __name__ == "__main__":
         raise SystemExit("Keep assertions enabled")
     root = ROOT/"results"
     audits = {name:json.loads((root/"graphs"/filename).read_text()) for name,filename in (
-        ("first", "live-feedback.json"), ("filtered", "filtered-feedback.json"))}
+        ("first", "live-feedback.json"), ("filtered", "filtered-feedback.json"),
+        ("deadline", "deadline-feedback.json"))}
     for k in ("models", "references", "native", "oracle", "prompts"):
-        assert audits["first"][k] == audits["filtered"][k]
+        assert audits["first"][k] == audits["filtered"][k] == audits["deadline"][k]
     assert len({a["binary"] for a in audits.values()}) == len(audits)
     if len(sys.argv)>1:
         inputs = [Path(p) for p in sys.argv[2:]]
@@ -207,7 +219,7 @@ if __name__ == "__main__":
         audit, = (d for d in audits.values() if d["binary"] == binary)
         check(Path(sys.argv[1]), inputs, audit)
     else:
-        common = None
+        common = next_harness = None
         for name, audit in audits.items():
             folder = root/"adaptive"/name
             paths = [folder/f"mixed-{n}.json" for n in (8,16)]
@@ -217,4 +229,9 @@ if __name__ == "__main__":
                 assert cfg.pop("lanes") == n and cfg.pop("controller") == audit["binary"]
                 if common is None:
                     common = cfg
-                assert cfg == common
+                if name == "deadline":
+                    if next_harness is None:
+                        next_harness = cfg["harness"]
+                    assert cfg == dict(common, deadline_grid=True, harness=next_harness)
+                else:
+                    assert cfg == common

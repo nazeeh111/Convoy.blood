@@ -15,7 +15,7 @@ import random
 import sys
 
 import checkpoint
-from doctor import (QUESTIONS, READ_COUNTERS, GAUGES, DEVICE, COOLDOWN, check_filter, common, difference, invoke, service,
+from doctor import (QUESTIONS, READ_COUNTERS, GAUGES, DEVICE, COOLDOWN, check_filter, check_order, common, difference, invoke, service,
                     validate, wave)
 from measure import guard
 from pressure import cache_mode, delta, identity, private_model, require
@@ -69,11 +69,14 @@ def model_handle(o):
             yield ("/dev/fd/0" if sys.platform == "darwin" else target), stream
 
 
-def policies(width, window):
+def policies(width, window, ordered=False):
     arms = {}
     for w in range(1, width+1):
         for g in sorted({0, window}):
             arms[f"fixed-{w}-{g}"] = dict(adaptive=False, width=w, window=g)
+    if ordered:
+        arms.update({name.replace("fixed-", "deadline-"): dict(arm, deadline=True)
+                     for name, arm in arms.items()})
     arms["adaptive"] = dict(adaptive=True, width=width, window=window)
     return arms
 
@@ -97,7 +100,7 @@ def order_for(config, repeat):
 
 
 def schedule(settings):
-    arms = policies(settings["width"], settings["window_us"])
+    arms = policies(settings["width"], settings["window_us"], settings.get("deadline_grid", False))
     for repeat in range(settings["repeats"]):
         cases = [(s, a) for s in SCOPES for a in arms]
         random.Random(32191+repeat).shuffle(cases)
@@ -119,7 +122,7 @@ def engine(o, tasks, rows, plan, cap, arm, order):
     lines = [json.dumps(tasks[i].body(o.tokens, False)) for i in ids]
     before = cap.sample()
     observed, m = invoke(cmd, lines, cap=cap)
-    validate(m, o, adaptive=arm["adaptive"])
+    validate(m, o, adaptive=arm["adaptive"], deadline=arm.get("deadline", False))
     samples = []
     for task, item in zip(ids, observed, strict=True):
         require(all(item[k] == rows[task][k] for k in ("response", "eval_count", "prompt_eval_count", "done_reason")),
@@ -142,7 +145,7 @@ def http(o, tasks, rows, plan, cap, arm, order):
                 counters = cap.sample(child.pid)
                 samples = wave(pool, channels, tasks, rows, ids, o.tokens)
                 after = control.json("/metrics")
-                validate(after, o, adaptive=arm["adaptive"])
+                validate(after, o, adaptive=arm["adaptive"], deadline=arm.get("deadline", False))
                 require(after["started_ns"] == before["started_ns"], "service restarted")
                 m = difference(before, after)
                 phases.append(phase(m, samples, max(x["elapsed_ns"] for x in samples),
@@ -153,6 +156,8 @@ def http(o, tasks, rows, plan, cap, arm, order):
 
 def settings(o, rows, plan, tasks):
     extra = {}
+    if "deadline_order" in plan:
+        extra["deadline_grid"] = plan["deadline_order"]
     digest = fingerprint(QUESTIONS)
     if o.prompts:
         extra["local_chats"] = [t.chat for t in tasks]
@@ -173,6 +178,11 @@ def settings(o, rows, plan, tasks):
 def check_phase(p, config, ids, arm, scope, before, cap):
     m, samples = p["metrics"], p["samples"]
     check_filter(m, arm["adaptive"])
+    if "deadline_grid" in config:
+        expected = arm.get("deadline", False) or (arm["adaptive"] and config["deadline_grid"])
+        check_order(m, arm["adaptive"], expected)
+    else:
+        require("deadline_order" not in m, "unexpected order in an older grid")
     if before is not None:
         require((COOLDOWN in m) == (COOLDOWN in before), "feedback instrumentation changed")
     require([x["task"] for x in samples] == ids, "wrong task order")
@@ -214,6 +224,8 @@ def check_phase(p, config, ids, arm, scope, before, cap):
 
 def verify_trials(config, trials, cap):
     count = len(config["accepted"])
+    if "deadline_grid" in config:
+        require(config["deadline_grid"] is (config["sweep_turns"] == 0), "incomplete deadline comparison")
     if "local_chats" in config:
         chats = config["local_chats"]
         key = config["tasks_digest"]
@@ -353,7 +365,7 @@ def following(phases):
 
 def analyze(config, trials, cap):
     verify_trials(config, trials, cap)
-    names = policies(config["width"], config["window_us"])
+    names = policies(config["width"], config["window_us"], config.get("deadline_grid", False))
     result = {}
     for scope in SCOPES:
         data = [r for r in trials if r["scope"] == scope]
@@ -459,6 +471,7 @@ def check(doc):
             a["observed_ranks"] == a["checked_ranks"] == doc["http"]["metrics"]["rank_outputs"],
             "incomplete live check")
     c = doc["comparison"]
+    require(config.get("deadline_grid") is doc["plan"].get("deadline_order"), "policy grid changed")
     require(config["model_bytes"] == doc["plan"]["file_bytes"] and config["lanes"] == doc["plan"]["lanes"]
             and config["width"] == doc["plan"]["effective_span"] and config["slots"] == doc["plan"]["slots"]
             and sum(config["accepted"]) == doc["audit"]["token_ids"]

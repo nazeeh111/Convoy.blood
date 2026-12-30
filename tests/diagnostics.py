@@ -267,8 +267,11 @@ def live(o):
         plan = json.loads(run("--plan", "--payload-mib", 1).stdout)["plan"]
         assert plan["lanes"] == 3 and plan["slots"] == 2
         detailed = json.loads(run("--plan", "--compare", "--lanes", 8, "--repeats", 4).stdout)
-        assert detailed["work"]["trials"] == 72 and detailed["work"]["comparison_tasks"] == 2304
+        assert detailed["work"]["trials"] == 136 and detailed["work"]["comparison_tasks"] == 4352
         assert "audit" not in detailed and "http" not in detailed
+        sweep = json.loads(run("--plan", "--compare", "--lanes", 8, "--repeats", 4, "--sweep-turns", 7).stdout)
+        assert sweep["work"]["trials"] == 72 and not sweep["plan"]["deadline_order"]
+        assert sweep["plan"]["turn_gap_limit"] == 15 and detailed["plan"]["deadline_order"]
         oversized = json.loads(run("--plan", "--max-audit-ranks", 20, status=3).stdout)
         assert not oversized["work"]["fits_audit"]
         rejected = json.loads(run("--plan", "--lanes", 4, "--payload-mib", 1, status=3).stdout)
@@ -310,8 +313,19 @@ def live(o):
         assert p.stdout == target.read_text() and not target.stat().st_mode & 0o077
         assert not list(d.glob("*.parts")) and str(d) not in p.stdout
         data = json.loads(p.stdout)
-        assert len(data["comparison"]["trials"]) == 6
+        assert len(data["comparison"]["trials"]) == 10
+        assert {r["policy"] for r in data["comparison"]["trials"]} == {
+            "fixed-1-0", "fixed-2-0", "deadline-1-0", "deadline-2-0", "adaptive"}
         assert not data["comparison"]["summary"]["passes_numeric_checks"]
+        for field, value in (("deadline_order", False), ("tight_turns", 10**9), ("layer_turns", 0),
+                             ("adaptive_recovered_ns", 10**9)):
+            wrong = deepcopy(data)
+            arm = next(row for row in wrong["comparison"]["trials"] if row["policy"] == "deadline-1-0")
+            arm["phases"][0]["metrics"][field] = value
+            reject(lambda:study.check(wrong))
+        wrong = deepcopy(data)
+        wrong["comparison"]["settings"]["deadline_grid"] = False
+        reject(lambda:study.check(wrong))
         receipt(data)
         run("--out", target, status=2)
         assert target.read_text() == p.stdout
@@ -325,7 +339,7 @@ def live(o):
                  "--window-us", 0, "--reserve-gib", o.reserve_gib, "--min-free-percent", o.min_free_percent,
                  "--tokens", 3, "--lanes", 2, "--slots", 4)
         plan = json.loads(run(*flags, "--plan").stdout)["work"]
-        assert plan["comparison_tasks"] == 120 and plan["reference_tasks"] == 5
+        assert plan["comparison_tasks"] == 200 and plan["reference_tasks"] == 5
         local = d/"local.json"
         result = run(*flags, "--out", local)
         assert marker not in result.stdout+result.stderr and str(d) not in result.stdout
@@ -345,7 +359,7 @@ def live(o):
             pairs = list(csv.DictReader(f))
         assert len(pairs) == 40 and sum(p["source"]=="chat" for p in pairs) == 16
         assert all(int(p["extra_ns"])==int(p["adaptive_ns"])-int(p["fixed_ns"]) for p in pairs)
-        assert len((report/"waves.csv").read_text().splitlines()) == 37
+        assert len((report/"waves.csv").read_text().splitlines()) == 61
         wrong = deepcopy(private_doc)
         wrong["comparison"]["settings"]["local_chats"][0] = True
         reject(lambda: study.check(wrong), "planned work")

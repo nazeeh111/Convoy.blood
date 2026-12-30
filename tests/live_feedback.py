@@ -30,13 +30,16 @@ KEEP = ("completed", "accepted_tokens", "rank_outputs", "max_turn_gap", "turn_ga
         "adaptive_decreases", "adaptive_peak_span", "adaptive_span")
 EXTRA = ("pread_calls", "decode_misses", "dispatches", "hits", "additional_lanes",
          "decode_additional_lanes", "max_decoders_on_miss")
+ORDER = ("owner_turns", "deadline_order", "tight_turns", "layer_turns", "adaptive_filtered_ns",
+         "adaptive_recovered_ns", "adaptive_stall_ns", "adaptive_late_wakes")
 FIELDS = ("prompt_eval_count", "layers", "routes", "token_ids")
 
 
 def trial(o, model, ref, n):
-    # Alternate layouts, urgency and pipeline mode to exercise both paths.
+    # Keep the original lane bound for every lane count. Vary layout
+    # and overlap. Older receipts alternated sweep and cyclic control.
     args = ["--model", model, "--binary", o.binary, "--batch", 32, "--tokens", 8,
-            "--ctx", 256, "--slots", 4, "--lanes", n, "--sweep-turns", 32 if n%2 else 0,
+            "--ctx", 256, "--slots", 4, "--lanes", n, "--sweep-turns", 0,
             "--cache-layout", "planes" if n%4 < 2 else "slots"]
     if n%3 == 0:
         args.append("--sync")
@@ -54,14 +57,14 @@ def trial(o, model, ref, n):
                    batch=32, span=4, slack=x.sweep_turns)
     http = live(x, TASKS, rows, cap)
     assert http["streams"] == 16 and http["chat"] == 8
-    return dict(lanes=n, engine={k: metrics[k] for k in KEEP+EXTRA},
-                http={k: http["metrics"][k] for k in KEEP}, proof=proof, events=events,
+    return dict(lanes=n, engine={k: metrics[k] for k in KEEP+EXTRA+ORDER},
+                http={k: http["metrics"][k] for k in KEEP+ORDER}, proof=proof, events=events,
                 actual=fingerprint([{k: row[k] for k in FIELDS} for row in rows]))
 
 
-def check_case(item, ref, n):
+def check_case(item, ref, n, schema):
     assert item["lanes"] == n and item["actual"] == fingerprint(ref)
-    turns = 32 if n%2 else 0
+    turns = 32 if schema == 1 and n%2 else 0
     for key in ("engine", "http"):
         s = item[key]
         assert s["completed"] == 16 and s["accepted_tokens"] == sum(len(r["token_ids"]) for r in ref)
@@ -71,6 +74,11 @@ def check_case(item, ref, n):
         assert 0 <= s["adaptive_overlapped_groups"] <= s["adaptive_grouped_reads"] <= s["merged_fetches"]
         assert s["read_batches"]+s["merged_fetches"] == s["fetches"] <= s["read_batches"]*4
         assert 0 <= s["decode_shared_reads"] <= s["fetches"]
+        if schema == 2:
+            assert s["deadline_order"] is True and s["turn_gap_limit"] == n
+            assert 0 <= s["tight_turns"] <= s["owner_turns"] and 0 <= s["layer_turns"] <= s["owner_turns"]
+            assert 0 <= s["adaptive_recovered_ns"] <= s["adaptive_stall_ns"]-s["adaptive_filtered_ns"]
+            assert 0 <= s["adaptive_late_wakes"] <= s["adaptive_wait_calls"]
         if n == 1:
             assert s["decode_shared_reads"] == 0 and s["adaptive_wait_calls"] == 0
         if n%3 == 0:
@@ -81,7 +89,7 @@ def check_case(item, ref, n):
 
 
 def check(doc):
-    assert doc["schema"] == 1 and doc["models"] == MODELS and doc["prompts"] == fingerprint(QUESTIONS)
+    assert doc["schema"] in (1, 2) and doc["models"] == MODELS and doc["prompts"] == fingerprint(QUESTIONS)
     assert all(len(bytes.fromhex(doc[k])) == 32 for k in ("binary", "native", "oracle"))
     for name in MODELS:
         ref = doc["references"][name]
@@ -94,7 +102,7 @@ def check(doc):
             required_routes(row, 32, 8, dict(context=256, layers=3, experts=8, top_k=2), stock=False)
     for row, (model, n) in zip(doc["runs"], [(m, n) for m in MODELS for n in range(1, 17)], strict=True):
         assert row["model"] == model
-        check_case(row, doc["references"][model], n)
+        check_case(row, doc["references"][model], n, doc["schema"])
 
 
 def produce(o):
@@ -103,7 +111,7 @@ def produce(o):
     suffix = "dylib" if sys.platform == "darwin" else "so"
     lib = o.binary.resolve().parent/"lib"/("libconvoy_native."+suffix)
     assert all(p.stat().st_size == F32.size and digest(p) == MODELS[k] for k, p in paths.items())
-    doc = dict(schema=1, models=MODELS, prompts=fingerprint(QUESTIONS), binary=digest(o.binary),
+    doc = dict(schema=2, models=MODELS, prompts=fingerprint(QUESTIONS), binary=digest(o.binary),
                native=digest(lib), oracle=digest(oracle), references={})
     for model, path in paths.items():
         guard(ROOT, 0, o.min_free_percent)
@@ -116,7 +124,7 @@ def produce(o):
     def prior(i, row):
         name, n = cases[i]
         assert row["model"] == name
-        check_case(row, doc["references"][name], n)
+        check_case(row, doc["references"][name], n, doc["schema"])
     header = dict(inputs=doc.copy(), harness={name:digest(ROOT/"bench"/name) for name in
                   ("doctor.py", "readstudy.py", "pressure.py", "checkpoint.py", "read_audit.py")},
                   test=digest(Path(__file__)))

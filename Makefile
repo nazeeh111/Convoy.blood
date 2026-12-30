@@ -51,6 +51,7 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/diagnostics.py
 	"$(PYTHON)" -B -E -S tests/feedback_replay.py
 	"$(PYTHON)" -B -E -S tests/controller.py
+	"$(PYTHON)" -B -E -S tests/deadline.py
 	"$(PYTHON)" -B -E -S tests/cache_bound.py
 	"$(PYTHON)" -B -E -S tests/wave_optimum.py
 	"$(PYTHON)" -B -E -S bench/wave_oracle.py --check results/trace
@@ -58,6 +59,9 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/mixed_results.py
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/filtered-feedback.json
+	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/deadline-feedback.json
+	"$(PYTHON)" -B -E -S tests/adaptive_churn.py --check results/graphs/adaptive-churn.json
+	"$(PYTHON)" -B -E -S tests/adaptive_churn.py --check results/graphs/uncached-churn.json
 
 check:
 	cd src && "$(BLOOD)" check && "$(BLOOD)" lint
@@ -71,6 +75,7 @@ explore:
 	node tests/explore.mjs results/explore.html
 	node tests/mixed_view.mjs results/adaptive/first
 	node tests/mixed_view.mjs results/adaptive/filtered
+	node tests/mixed_view.mjs results/adaptive/deadline
 
 test: check example evidence
 	cd src && "$(BLOOD)" test --engine vm
