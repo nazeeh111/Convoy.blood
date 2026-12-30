@@ -1,0 +1,191 @@
+"""Regenerate tables from audited mixed-load receipts. Works without weights."""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+from pathlib import Path
+
+from pressure import MIB, require
+from readstudy import SCOPES, SCORE, check, statistics
+
+
+def table(rows):
+    buf = io.StringIO()
+    out = csv.DictWriter(buf, fieldnames=list(rows[0]), lineterminator="\n")
+    out.writeheader()
+    out.writerows(rows)
+    return buf.getvalue()
+
+
+def display(n, digits=1):
+    return "—" if n is None else f"{n:,.{digits}f}"
+
+
+def label(name):
+    if name == "adaptive":
+        return "Adaptive"
+    _, span, wait = name.split("-")
+    return f"{span} / {wait}"
+
+
+def phases(receipt):
+    c = receipt["comparison"]
+    n = c["settings"]["lanes"]
+    for row in c["trials"]:
+        if row["scope"] != "http":
+            continue
+        for i, item in enumerate(row["phases"], 1):
+            m = item["metrics"]
+            yield dict(lanes=n, repeat=row["repeat"]+1, policy=row["policy"], wave=i,
+                       request_group="A" if i%2 else "B", reduced_cache_requested=(
+                           i <= 2 and c["settings"]["cache_method"] != "natural"),
+                       slowest_ms=item["elapsed_ns"]/1e6, process_read_bytes=m["process_disk_read_bytes"],
+                       whole_device_reads=m["device_read_ops"], keys=m["fetches"], batches=m["read_batches"],
+                       groups=m["adaptive_grouped_reads"] if row["policy"]=="adaptive" else None,
+                       width=m["adaptive_span"] or None, increases=m["adaptive_increases"],
+                       decreases=m["adaptive_decreases"], waits=m["adaptive_wait_calls"] if row["policy"]=="adaptive" else None,
+                       waited_ms=m["adaptive_wait_ns"]/1e6 if row["policy"]=="adaptive" else None,
+                       stall_share=m["adaptive_stall_ns"]/m["adaptive_active_ns"] if m["adaptive_active_ns"] else None,
+                       max_gap_so_far=m["max_turn_gap"], limit=m["turn_gap_limit"])
+
+
+def format_arm(n, arm, stats):
+    return dict(lanes=n, policy=arm, completed=stats["tasks"], accepted_tokens=stats["accepted_tokens"],
+                tasks_per_hour=stats["tasks_per_hour"], p95_first_ms=stats["p95_first_ns"]/1e6,
+                p95_ms=stats["p95_ns"]/1e6, p99_ms=stats["p99_ns"]/1e6,
+                max_ms=stats["slowest_ns"]/1e6, peak_mib=stats["peak_rss_bytes"]/MIB,
+                device_reads_per_token=stats["drive_reads_per_token"],
+                process_bytes_per_token=stats["process_read_bytes_per_token"],
+                logical_loads_per_token=stats["expert_loads_per_token"],
+                batches_per_token=stats["read_batches_per_token"], max_gap=stats["max_gap"])
+
+
+def outputs(receipts):
+    require(bool(receipts), "supply at least one complete result")
+    rows = {s: [] for s in SCOPES}
+    waves = []
+    effects = []
+    sections = []
+    replies = runs = 0
+    same = first = None
+    seen = set()
+    for doc in sorted(receipts, key=lambda d:d["plan"]["lanes"]):
+        check(doc)
+        c = doc["comparison"]
+        config, summary = c["settings"], c["summary"]
+        n = config["lanes"]
+        require(n not in seen, "one receipt per lane count")
+        seen.add(n)
+        common = {k:v for k,v in config.items() if k!="lanes"}
+        common["cap"] = doc["cap"]
+        if first is None:
+            same, first = common, config
+        require(common==same, "different workloads, model, runtime, cap or policy grid")
+        waves.extend(phases(doc))
+        for scope in ("http","engine"):
+            r = summary["results"][scope]
+            controls, delta = r["best_fixed"], r["advantage_pct"]
+            paired = r["matched_to_rate_winner"]
+            trials = [t for t in c["trials"] if t["scope"]==scope]
+            title = "Streaming HTTP" if scope=="http" else "Direct engine"
+            lines = [f"## {title} at {n} lanes","",
+                     "| Width / grace in μs | Tasks/h | p95 ms | p99 ms | Slowest ms | Peak RSS MiB | Device reads/token | Expert loads/token | Batches/token |",
+                     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+            for arm, values in r["arms"].items():
+                block = [t for t in trials if t["policy"]==arm]
+                require(statistics(block)==values, "aggregate drift")
+                a = format_arm(n,arm,values)
+                rows[scope].append(a)
+                runs += len(block)
+                replies += a["completed"]
+                name = label(arm)
+                if arm == "adaptive":
+                    name = "**Adaptive**"
+                lines.append(f"| {name} | {display(a['tasks_per_hour'],0)} | {display(a['p95_ms'])} | "
+                             f"{display(a['p99_ms'])} | {display(a['max_ms'])} | {display(a['peak_mib'])} | "
+                             f"{display(a['device_reads_per_token'],2)} | {display(a['logical_loads_per_token'],2)} | "
+                             f"{display(a['batches_per_token'],2)} |")
+            lines.extend(["","### Compared with the best fixed value for each measure","",
+                          "Positive numbers favor feedback. Each omission removes the same block for every arm, "
+                          "then selects the best fixed setting again.","",
+                          "| Measure | Winning fixed width / grace | Adaptive advantage | Range after dropping one block |",
+                          "| --- | --- | ---: | ---: |"])
+            for key, name in zip(SCORE, ("Throughput","p95","p99","Slowest"), strict=True):
+                omissions = [x[key] for x in r["omit_each_block_pct"]]
+                interval = f"{min(omissions):+.1f}% to {max(omissions):+.1f}%" if omissions else "—"
+                lines.append(f"| {name} | {label(controls[key])} | {delta[key]:+.1f}% | {interval} |")
+                effects.append(dict(scope=scope,lanes=n,metric=name,winning_fixed=controls[key],
+                                    advantage_pct=delta[key],omit_min_pct=min(omissions,default=None),
+                                    omit_max_pct=max(omissions,default=None)))
+            lines.extend(["",f"Against the throughput winner, {paired['slower']} of {paired['pairs']} matched requests "
+                          f"were slower. The p95 of individual latency ratios was {paired['p95_ratio']:.2f}× "
+                          f"and the largest ratio was {paired['worst_ratio']:.2f}×. A small denominator can "
+                          "make an individual ratio large. The slowest absolute completion appears in the table.",""])
+            if scope=="http":
+                lines.extend(["### Did the server react to the change?","",
+                              f"Process read bytes in the first two waves were at least twice those in the final two "
+                              f"in {summary['observed_io_contrast']} of {summary['servers']} trials. The adaptive width "
+                              f"moved in both directions in {summary['reversed_width']} of {config['repeats']} blocks. "
+                              f"Only {summary['cold_groups_warm_no_wait']} blocks passed the full transition check. "
+                              "That requires grouped reads during early stalls, a later fast window, a final width of one "
+                              "and no wait calls in the final wave.","",
+                              "| Block | Wave | Process read MiB | Read batches | Groups | Final width | Wait calls | Wait ms | Slowest ms |",
+                              "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+                for w in waves:
+                    if w["lanes"] != n or w["policy"] != "adaptive":
+                        continue
+                    v = w["process_read_bytes"]
+                    lines.append(f"| {w['repeat']} | {w['wave']} {w['request_group']} | "
+                                 f"{display(v/MIB if v is not None else None,2)} | {w['batches']} | {w['groups']} | "
+                                 f"{w['width']} | {w['waits']} | {w['waited_ms']:.2f} | {w['slowest_ms']:.1f} |")
+                lines.append("")
+            sections.extend(lines)
+    cap = same["cap"]
+    memory = (f"Linux cgroup memory.max of {cap['memory_max']/MIB:,.1f} MiB with swap off."
+              if cap["enforced"] else "No swap-free hard RAM limit was verified.")
+    compute = "synchronous compute" if same["sync"] else "pipelined compute"
+    lines = ["# Mixed expert reads in one running server","",
+             f"**Fixed scheduling remains the default.** {runs:,} timed trials completed {replies:,} replies. "
+             f"{memory} This comparison alone cannot establish a gain on an out-of-core pretrained model.","",
+             f"Checkpoint SHA-256 `{first['model']}` ({first['model_bytes']:,} bytes). "
+             f"Each trial used {first['slots']} slots, {first['layout']} layout, {compute}, "
+             f"batch {first['batch']}, context {first['ctx']}, up to {first['tokens']} generated tokens "
+             f"and the same {first['repeats']} matched blocks. Cache method `{first['cache_method']}`. "
+             "The workload includes both raw prompts and rendered chat. Each timing row has to match the separately "
+             "audited output text, token counts, prompt lengths, end reasons and total selected rank count.","",
+             "The HTTP test keeps the same process alive for A, B, A, B. When one group fills all 16 lanes, "
+             "A and B contain the same ordered tasks. The first pair requests reduced "
+             "caching when supported. The second pair uses ordinary caching. Each wave ends at the last "
+             "completed client response. The direct engine processes the same ordered task list as one inbox "
+             "under ordinary caching. Its request clock starts at admission. The two scopes have different clocks.","",
+             "Device operations include all concurrent traffic on the measured drive. A process read byte is "
+             "an OS accounting unit. An expert load is a logical weight transfer. None measures the others. "
+             "No result here attributes the drive's physical reads to one process. A dash indicates missing data.","",
+             "[Server CSV](server.csv) · [Engine CSV](engine.csv) · [Fixed winners](effects.csv) · "
+             "[All HTTP waves](waves.csv)","",*sections]
+    return {"REPORT.md":"\n".join(lines),"server.csv":table(rows["http"]),"engine.csv":table(rows["engine"]),
+            "waves.csv":table(waves),"effects.csv":table(effects)}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("receipts", type=Path, nargs="+")
+    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--check", action="store_true")
+    opts = p.parse_args()
+    result = outputs([json.loads(path.read_text()) for path in opts.receipts])
+    if not opts.check:
+        opts.out.mkdir(parents=True, exist_ok=False)
+    for name, contents in result.items():
+        path = opts.out/name
+        if not opts.check:
+            with path.open("x") as f:
+                f.write(contents)
+        require(path.read_bytes()==contents.encode(), f"changed report {name}")
+    print("Verified", len(result), "mixed-load report files")
+
+
+if __name__=="__main__":
+    main()

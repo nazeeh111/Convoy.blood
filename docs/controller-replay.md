@@ -2,6 +2,8 @@
 
 The [layer order comparison](sweep.md) predicts what a particular scheduler should do given recorded expert IDs and a clock. A plausible simulator can still miss how a real read joins late arrivals, when a cache slot becomes reusable or which rank gets an expert's output. This test runs the production Blood controller and checks each event against that independent prediction.
 
+The [fixed-policy regression](../results/trace/fixed-regression.json) compares the original controller with the first adaptive build used in the [live audit](adaptive.md). Every recorded rank, transfer and dispatch matched under fixed settings. The replay resumed at cohorts 291, 330 and 364 after resource pauses. The input and per-cohort records are identical after allowing the binary digest to change. Earlier resume checkpoints sorted JSON fields on disk, so the verifier uses a canonical digest with sorted fields and excludes only the controller identity. It still compares the rendered reports byte for byte. Fresh runs sort fields in the exported file too.
+
 ## Test boundary
 
 Build the ordinary `build/convoy` executable. A [test driver](../bench/blood_trace.py) copies just this executable to private scratch and checks that it has the same bytes. Its copy loads a [test implementation](../bench/trace_host.cpp) of the [Host service](../src/host.blood). The executable in the project and its native library stay in place. The driver removes its scratch directory on exit.
@@ -51,7 +53,7 @@ Use Python 3.11+, a C++17 compiler and the ordinary Convoy CPU build. The first 
 ```sh
 python3 -B -E -S bench/blood_trace.py
 python3 -B bench/blood_trace.py --out build/runs/controller
-python3 -B -E -S bench/blood_trace.py --check build/runs/controller
+python3 -B -E -S bench/blood_trace.py --check build/runs/controller --compare results/trace
 ```
 
 A guarded pause leaves a private checkpoint beside the output directory. Rerun the same command to validate and resume the prefix. It pins the executable, trace sources and test implementation. A changed configuration, corrupted record or incomplete line stops the run. A complete output directory is never overwritten.

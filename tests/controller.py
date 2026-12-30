@@ -27,6 +27,14 @@ def check():
     assert sha256(raw).hexdigest() == "3c186685c726b65f9f77379a5e2420413391b9e348a601736a759c41d41a1506"
     doc = json.loads(raw)
     trace.verify(folder)
+    receipt=json.loads((folder/"fixed-regression.json").read_text())
+    live=json.loads((ROOT/"results/graphs/live-feedback.json").read_text())
+    assert receipt["controller"]==live["binary"]!=doc["controller"]
+    assert receipt["original"]==sha256(raw).hexdigest() and receipt["common"]==trace.common_digest(doc)
+    assert (receipt["groups"], receipt["ranks"], receipt["records"]) == (486, 8855808, 22197855)
+    assert len(bytes.fromhex(receipt["replayed"]))==32
+    assert trace.common_digest(dict(doc,controller="different"))==receipt["common"]
+    assert trace.common_digest(dict(doc,runs=doc["runs"][::-1]))!=receipt["common"]
     groups = defaultdict(list)
     expected = 0
     for row in doc["runs"]:

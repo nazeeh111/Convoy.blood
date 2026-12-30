@@ -378,10 +378,29 @@ def verify(folder):
     print("verified",len(doc["runs"]),"controller records and 45 cross-study aggregates")
 
 
+def common_digest(doc):
+    """Exclude only build identity, normalizing JSON field order across resumptions."""
+    values={k:v for k,v in doc.items() if k!="controller"}
+    return sha(json.dumps(values,sort_keys=True,separators=(",",":"),allow_nan=False).encode())
+
+
+def regression(before,after):
+    files=[p/"controller.json" for p in (before,after)]
+    a,b=[json.loads(path.read_text()) for path in files]
+    for d in (a,b):records(d)
+    need(common_digest(a)==common_digest(b),"fixed-policy replay differed")
+    need((before/"CONTROLLER.md").read_bytes()==(after/"CONTROLLER.md").read_bytes(),
+         "replay report changed")
+    return dict(original=digest(files[0]),replayed=digest(files[1]),controller=b["controller"],
+                common=common_digest(b),groups=len(b["runs"]),ranks=sum(r["ranks"] for r in b["runs"]),
+                records=sum(r["records"] for r in b["runs"]))
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check",type=Path,help="read published results without a build or traces")
     p.add_argument("--out",type=Path,help="also run the real traces and write a new receipt")
+    p.add_argument("--compare",type=Path,help="compare --check or --out with an earlier replay directory")
     p.add_argument("--routes",type=Path,default=ROOT/".local/traces")
     p.add_argument("--download",action="store_true",help="allow fetching missing pinned trace files")
     p.add_argument("--cxx",default=os.environ.get("CXX","c++"))
@@ -392,7 +411,9 @@ def main():
     if o.check:
         if o.out or o.download:p.error("use --check alone")
         verify(o.check)
+        if o.compare:print(json.dumps(regression(o.compare,o.check),indent=2))
         return
+    if o.compare and not o.out:p.error("use --compare with --check or --out")
     if o.reserve_gib<1 or not 0<=o.min_free_percent<=100 or (sys.platform!="darwin" and o.min_free_percent):
         p.error("invalid resource limits")
     if o.out:
@@ -420,12 +441,13 @@ def main():
     text=report(doc)
     o.out.mkdir(mode=0o700,parents=True)
     with (o.out/"controller.json").open("x") as f:
-        json.dump(doc,f,separators=(",",":"),allow_nan=False)
+        json.dump(doc,f,sort_keys=True,separators=(",",":"),allow_nan=False)
         f.write("\n")
     with (o.out/"CONTROLLER.md").open("x") as f:f.write(text)
     verify(o.out)
     need(json.loads((o.out/"controller.json").read_text())==doc,"changed result on readback")
     checkpoint.finish(o.out,header,doc["runs"])
+    if o.compare:print(json.dumps(regression(o.compare,o.out),indent=2))
 
 
 if __name__=="__main__":main()

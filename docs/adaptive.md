@@ -82,6 +82,29 @@ The controller reads no prompts, predicted experts, phase labels, OS memory leve
 | `adaptive_grouped_reads`, `adaptive_overlapped_groups`, `merged_fetches` | Wide transfers, those with measured overlap and the number of extra keys they carried. |
 | `max_turn_gap`, `turn_gap_limit`, `max_first_dispatch_ns` | Observed service gap, permitted turn gap and observed maximum first-service delay. |
 
+## Eight-lane result on a small language model
+
+[All 72 trials](../results/adaptive/first/mixed-8.json) used the [Shakespeare checkpoint](language.md), four planar slots and synchronous compute on the 32 GiB M4. The model fits in memory. The 15 GiB free-storage guard paused after trial 30. The harness checked the prefix before resuming. All 2,304 timed replies matched. On the HTTP side, every one of 36 trials had at least twice as many process read bytes in the first two waves as in the final two.
+
+| Scope | Adaptive tasks/h | Best fixed tasks/h | p95 change | Slowest change |
+| --- | ---: | ---: | ---: | ---: |
+| HTTP | 20,969 | 26,571 | 35.8% longer | 54.2% longer |
+| Engine | 53,094 | 48,841 | 5.2% shorter | 11.6% longer |
+
+Each latency comparison uses the strongest tested fixed value for that statistic. Removing one block could reverse the engine rate improvement. HTTP throughput lost under every omission. The [phase table](../results/adaptive/first/REPORT.md) shows a failure that rate alone would miss. Width moved both ways in all four adaptive HTTP trials, but no trial passed the complete warm-transition check. Process read bytes fell to zero in the last wave. One final wave still paid two wait calls. The observed time in those calls exceeded their requested budgets. A late wake can include OS descheduling.
+
+Use the [original source revision](https://github.com/nazeeh111/Convoy.blood/tree/18da8da7c43e3864025c5b3dbb7c9adcaef92793) and the following flags for that grid. The model and [independent reference](../results/graphs/live-feedback.json) are pinned by the receipt. The offline checker reconstructs the six-token targets from the eight-token reference and recomputes all timing summaries, omissions and matched tails.
+
+```sh
+./convoy doctor --model "$MODEL" --compare --lanes 8 --tokens 6 --batch 32 \
+  --slots 4 --sync --cache-layout planes --cache-control private --read-span 4 \
+  --window-us 100 --repeats 4 --out trial.json
+python3 -B -E -S bench/mixed_report.py trial.json --out new-report
+python3 -B -E -S tests/mixed_results.py
+```
+
+The report command is available in the current checkout. It accepts multiple receipts from the same model, harness and settings at different concurrency levels. It separates [HTTP](../results/adaptive/first/server.csv), [direct engine](../results/adaptive/first/engine.csv), [all request waves](../results/adaptive/first/waves.csv) and [the strongest fixed controls](../results/adaptive/first/effects.csv). Timing on a busy Mac with descriptor cache hints cannot establish a gain under a hard RAM limit.
+
 ## Compare the same requests under changing conditions
 
 ```sh
