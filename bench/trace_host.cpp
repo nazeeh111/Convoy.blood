@@ -2,7 +2,8 @@
 // The controller still does all scheduling, LRU selection, grouping, short-read
 // repair and rank placement. No GGUF, network, tensor computation or real timer.
 // Stdin consists of a bounded header and selected expert IDs. Stdout is a
-// stream of six-byte records compared byte-for-byte with the Python replay.
+// stream compared byte-for-byte with Python. BRT records have six bytes.
+// BPM records have 16 bytes for up to 1,024 jobs on one prompt dispatch.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -34,7 +35,20 @@ u64 word() {
     return unsigned(lo) + 256*unsigned(hi);
 }
 
+bool prompts=false;
+
 void event(u64 kind,u64 count,u64 row,u64 a,u64 b) {
+    if (prompts) {
+        VERIFY(kind<=4 && count<=65535 && row<=UINT32_MAX && a<=UINT32_MAX && b<=UINT32_MAX);
+        std::array<byte,16> data{};
+        size_t index=0;
+        for (u64 part:{kind,count,row,a,b}) {
+            const int bytes=index<4 ? 2 : 4;
+            for (int i=0;i<bytes;++i) data[index++]=byte(part>>(8*i));
+        }
+        VERIFY(std::fwrite(data.data(),1,data.size(),stdout)==data.size());
+        return;
+    }
     VERIFY(kind<=4 && count<256 && row<65536 && a<256 && b<256);
     const byte data[]={byte(kind),byte(count),byte(row),byte(row>>8),byte(a),byte(b)};
     VERIFY(std::fwrite(data,1,sizeof(data),stdout)==sizeof(data));
@@ -42,8 +56,15 @@ void event(u64 kind,u64 count,u64 row,u64 a,u64 b) {
 
 struct Lane {
     std::vector<byte> route;
-    u64 start=0, due=0, pos=0, mask=0, finish=0, length=0;
+    std::vector<u32> offsets{0};
+    std::vector<byte> levels;
+    std::array<bool,1024> used{};
+    u64 start=0, due=0, pos=0, served=0, finish=0, length=0, prefill=0;
     bool active=false, sample=true, captured=false;
+
+    u64 layer() const { return levels.at(pos); }
+    u64 size() const { return offsets.at(pos+1)-offsets.at(pos); }
+    u64 key(u64 index) const { return route.at(offsets.at(pos)+index); }
 };
 constexpr std::array<u64,4> stripe{0,16,48,112};
 struct Slot {
@@ -79,9 +100,9 @@ u64 phase() {
 // is requested. A consumer arriving during this transfer cannot justify it.
 bool selected(u64 layer,u64 key) {
     for (const auto & lane:lanes) {
-        if (!lane.captured || lane.pos%levels!=layer) continue;
-        for (u64 rank=0;rank<top;++rank) {
-            if (!(lane.mask&(1ull<<rank)) && lane.route.at(lane.pos*top+rank)==key) return true;
+        if (!lane.captured || lane.layer()!=layer) continue;
+        for (u64 rank=0;rank<lane.size();++rank) {
+            if (!lane.used.at(rank) && lane.key(rank)==key) return true;
         }
     }
     return false;
@@ -173,7 +194,12 @@ int cv_probe(const byte * name,size_t len) {
     isolated_delay=std::memcmp(magic,"BRT3",4)==0 || std::memcmp(magic,"BRT5",4)==0 ||
                    std::memcmp(magic,"BRT8",4)==0;
     rotating=std::memcmp(magic,"BRT6",4)==0 || std::memcmp(magic,"BRT9",4)==0;
-    by_progress=ragged || rotating || std::memcmp(magic,"BRT4",4)==0 || std::memcmp(magic,"BRT5",4)==0;
+    // BPM1/2/3 add prompt callbacks. Each includes the real layer and
+    // flattened token/rank count, independent of the decode length.
+    prompts=std::memcmp(magic,"BPM",3)==0 && magic[3]>='1' && magic[3]<='3';
+    isolated_delay|=prompts && magic[3]=='2';
+    rotating|=prompts && magic[3]=='3';
+    by_progress=prompts || ragged || rotating || std::memcmp(magic,"BRT4",4)==0 || std::memcmp(magic,"BRT5",4)==0;
     variable=by_progress || isolated_delay || std::memcmp(magic,"BRT2",4)==0;
     VERIFY(variable || std::memcmp(magic,"BRT1",4)==0);
     const u64 n=word();
@@ -181,7 +207,7 @@ int cv_probe(const byte * name,size_t len) {
     const u64 steps=word();
     startup=word(); per_key=word(); graph=word(); stagger=word(); fault=word();
     VERIFY(1<=n && n<=16 && 1<=levels && levels<=64 && 1<=experts && experts<=256);
-    VERIFY(1<=top && top<=std::min<u64>(16,experts) && 1<=steps && steps<=64);
+    VERIFY(1<=top && top<=std::min<u64>(16,experts) && 1<=steps && steps<=(prompts ? 192u : 64u));
     VERIFY(graph>=1 && graph<=4096 && startup<=1024 && per_key<=1024 && stagger<=1 && fault<=5);
     rows=levels*steps;
     if (variable) graph*=1000;
@@ -189,11 +215,34 @@ int cv_probe(const byte * name,size_t len) {
     lanes.resize(n);
     for (u64 i=0;i<n;++i) {
         auto & r=lanes[i];
-        r.length=ragged ? word()*levels : rows;
-        VERIFY(r.length<=rows);
-        rank_total+=r.length*top;
-        r.route.resize(r.length*top);
-        if (r.length) VERIFY(std::fread(r.route.data(),1,r.route.size(),stdin)==r.route.size());
+        r.length=prompts ? word() : (ragged ? word()*levels : rows);
+        r.prefill=prompts ? word() : 0;
+        VERIFY(r.length<=rows && r.prefill<=r.length && (r.length-r.prefill)%levels==0);
+        if (prompts) {
+            VERIFY(!r.length || r.prefill);
+            r.sample=!r.length;
+        }
+        for (u64 j=0;j<r.length;++j) {
+            const u64 layer=prompts ? word() : j%levels;
+            const u64 width=prompts ? word() : top;
+            VERIFY(layer<levels && width && width%top==0 && width<=64*top);
+            VERIFY(j<r.prefill || (width==top && layer==(j-r.prefill)%levels));
+            // External collectors can retain final-layer routes for
+            // every prompt token, even when only one logit is requested.
+            VERIFY(j+1!=r.prefill || layer+1==levels);
+            r.levels.push_back(byte(layer));
+            r.offsets.push_back(u32(r.offsets.back()+width));
+            rank_total+=width;
+            VERIFY(rank_total<=(1ull<<22));
+            if (prompts) {
+                r.route.resize(r.offsets.back());
+                VERIFY(std::fread(r.route.data()+r.offsets[j],1,width,stdin)==width);
+            }
+        }
+        if (!prompts) {
+            r.route.resize(r.offsets.back());
+            if (r.length) VERIFY(std::fread(r.route.data(),1,r.route.size(),stdin)==r.route.size());
+        }
         r.start=r.due=stagger ? i*5%levels*solo : 0;
     }
     VERIFY(rank_total>0 && std::getchar()==EOF);
@@ -236,7 +285,7 @@ i64 cv_preadv(const u64 * ids,size_t n,u64 dst,u64 start,u64 part,u64 done) {
 }
 void cv_join() { pin=none; }
 int cv_apply(u64 id,u64 layer,u64 expert,const u64 * jobs,size_t n) {
-    VERIFY(pin==none && tx.slots.empty() && n && n<=lanes.size());
+    VERIFY(pin==none && tx.slots.empty() && n && n<=lanes.size()*(prompts ? 64 : 1));
     VERIFY(layer<levels && expert<experts && id<cache.size());
     auto & slot=cache[id];
     for (u64 p=0;p<3;++p) {
@@ -246,15 +295,16 @@ int cv_apply(u64 id,u64 layer,u64 expert,const u64 * jobs,size_t n) {
     u64 previous=0;
     for (size_t j=0;j<n;++j) {
         u64 i=jobs[j]>>16, pos=(jobs[j]>>8)&255, rank=jobs[j]&255;
-        VERIFY((!j || i>previous) && i<lanes.size() && !pos && rank<top);
-        previous=i;
+        VERIFY((!j || jobs[j]>previous) && i<lanes.size() && pos<64 && rank<top);
+        previous=jobs[j];
         auto & r=lanes[i];
         VERIFY(r.active && r.captured && !r.sample && r.pos<r.length && r.due<=now);
-        VERIFY(r.pos%levels==layer && r.route[r.pos*top+rank]==expert);
-        VERIFY(!(r.mask&(1ull<<rank)));
-        if (!r.mask) first_wait=std::max(first_wait,now-r.due);
-        r.mask|=1ull<<rank;
-        event(2,i,r.pos,rank,expert);
+        const u64 flat=pos*top+rank;
+        VERIFY(r.layer()==layer && flat<r.size() && r.key(flat)==expert && !r.used.at(flat));
+        if (!r.served) first_wait=std::max(first_wait,now-r.due);
+        r.used.at(flat)=true;
+        ++r.served;
+        event(2,i,r.pos,flat,expert);
     }
     event(3,n,layer,expert,slot.fresh);
     rank_progress+=n;
@@ -264,8 +314,9 @@ int cv_apply(u64 id,u64 layer,u64 expert,const u64 * jobs,size_t n) {
     return 0;
 }
 
-// The initial dummy sample places every request in decode. Each wrap of
-// the trace advances another opaque marker. No vocabulary is evaluated.
+// BRT starts with an artificial sample for decoder-only input. BPM
+// delivers actual prompt rows first. A marker stands for a decode graph,
+// not the text of a real token. No vocabulary is evaluated.
 int cv_start(u64 i,const byte *,size_t,u64) {
     auto & r=lanes.at(i);
     VERIFY(!r.active && !r.pos);
@@ -277,23 +328,24 @@ int cv_state(u64 i) {
     const auto & r=lanes.at(i);
     VERIFY(r.active);
     if (r.sample) return -2;
-    return r.due<=now ? int(r.pos%levels+1) : 0;
+    return r.due<=now ? int(r.layer()+1) : 0;
 }
 u64 cv_ids(u64 i,u32 * dst,size_t cap) {
     auto & r=lanes.at(i);
-    VERIFY(r.active && !r.captured && !r.sample && r.due<=now && r.pos<r.length && cap>=top);
+    VERIFY(r.active && !r.captured && !r.sample && r.due<=now && r.pos<r.length && cap>=r.size());
     r.captured=true;
-    for (u64 k=0;k<top;++k) dst[k]=r.route[r.pos*top+k];
-    return top;
+    for (u64 k=0;k<r.size();++k) dst[k]=u32(r.key(k));
+    return r.size();
 }
 void cv_resume(u64 i) {
     auto & r=lanes.at(i);
-    VERIFY(pin==none && r.captured && r.mask==(1ull<<top)-1);
-    r.mask=0;
+    VERIFY(pin==none && r.captured && r.served==r.size());
+    std::fill_n(r.used.begin(),r.size(),false);
+    r.served=0;
     r.captured=false;
     ++r.pos;
     if (by_progress) event(4,i,r.pos,0,0);
-    r.sample=(r.pos%levels==0);
+    r.sample=r.pos>=r.prefill && (r.pos-r.prefill)%levels==0;
     if (r.pos==r.length) {
         r.finish=now-r.start;
         return;
@@ -328,10 +380,11 @@ void cv_abort(u64 i) {
 int cv_listen(u64,const byte *,size_t,u64 engine) { VERIFY(engine==1); return 0; }
 i64 cv_take(byte * dst,size_t cap,u64 * meta,size_t nmeta) {
     if (issued==lanes.size()) return -1;
-    constexpr char body[]=R"({"model":"convoy","prompt":"x","stream":false,"raw":true,"options":{"num_predict":80}})";
-    VERIFY(nmeta==3 && cap>=sizeof(body));
-    std::memcpy(dst,body,sizeof(body)-1);
-    meta[0]=1; meta[1]=sizeof(body)-1; meta[2]=now+1;
+    const std::string body=R"({"model":"convoy","prompt":"x","stream":false,"raw":true,"options":{"num_predict":)" +
+                           std::to_string(prompts ? 192 : 80) + "}}";
+    VERIFY(nmeta==3 && cap>=body.size());
+    std::memcpy(dst,body.data(),body.size());
+    meta[0]=1; meta[1]=body.size(); meta[2]=now+1;
     return i64(++issued);
 }
 u64 cv_connected(u64 id) { return id && id<=issued; }
@@ -342,7 +395,7 @@ int cv_emit(u64 id,u64 status,u64 stream,u64 final,const byte * raw,size_t size)
     VERIFY(r.active && r.pos==r.length && (r.finish>0 || !r.length) && status==200);
     const std::string doc(reinterpret_cast<const char *>(raw),size);
     VERIFY(doc.find("\"done_reason\":\"stop\"")!=std::string::npos);
-    const std::string marker(r.length/levels,char(64+id));
+    const std::string marker((r.length-r.prefill)/levels,char(64+id));
     VERIFY(doc.find("\"response\":\""+marker+"\"")!=std::string::npos);
     r.active=false;
     ++completed;
@@ -374,7 +427,7 @@ void cv_wait(u64,u64 micros) {
     for (const auto & r:lanes) {
         if (!r.active) continue;
         if (r.captured) {
-            VERIFY(variable && !r.mask);
+            VERIFY(variable && !r.served);
             parked=true;
         } else next=std::min(next,r.sample ? now : r.due);
     }

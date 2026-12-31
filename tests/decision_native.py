@@ -104,6 +104,12 @@ def driver(o):
         yield production, (target, env)
 
 
+def switch_flags(probe):
+    fixed = probe.fixed
+    return ["--cut", probe.cut, "--single", int(probe.once), "--near", int(fixed.get("deadline",False)),
+            "--fixed-span", fixed["width"], "--fixed-window", fixed["window"]]
+
+
 def invoke(runtime, group, plan, price, arm, sweep, probe=None):
     exe, env = runtime
     n = len(group)
@@ -120,9 +126,7 @@ def invoke(runtime, group, plan, price, arm, sweep, probe=None):
     if arm.get("ready"):
         args.append("--ready-groups")
     if probe is not None:
-        fixed = probe.fixed
-        args.extend(["--cut", probe.cut, "--single", int(probe.once), "--near", int(fixed.get("deadline",False)),
-                     "--fixed-span", fixed["width"], "--fixed-window", fixed["window"]])
+        args.extend(switch_flags(probe))
     run = subprocess.run(list(map(str, args)), input=data, env=env, cwd=exe.parent,
                          capture_output=True, timeout=180)
     err = run.stderr.decode().splitlines()
@@ -169,6 +173,44 @@ def compare(o, production, instrumented, plan, wave, price, adaptive, fixed, swe
     return report
 
 
+def exercise_prompts(o, production, instrumented):
+    """Check all four loss explanations up to first output and completion."""
+    from prompt_replay import check
+    data = json.loads((ROOT/"results/graphs/deadline-feedback.json").read_text())
+    plan = dict(layers=3,top_k=2,experts=8,slots=4,effective_span=4,lanes=8,ready_groups=True)
+    rules = lab.settings(plan,100,0)
+    requests = data["references"]["language"]
+    waves = lab.decode_waves(requests,plan,32,include_prefill=True)
+    result = lab.analyze(requests,plan,32,100,explain=True,include_prefill=True)
+    primary = rules["adaptive"]
+    events = ranks = runs = 0
+    for metric, item in result["explanation"].items():
+        require(item["status"] == "loss", "missing example")
+        wave, price = waves[item["wave"]-1], item["profile"]
+        fixed = rules[item["control"]]
+        k = item["decision"]-1
+        args = (wave,3,8,4,price)
+        for name, rule in (("fixed",fixed), ("adaptive",primary)):
+            e,r,_ = check(*args,rule,runtime=production)
+            events += e
+            ranks += r
+            runs += 1
+        for field, cut, once in (("fixed",0,False), ("adaptive",item["steps"],False),
+                                 ("switch_here",k,False), ("switch_next",k+1,False),
+                                 ("single_change",k,True)):
+            probe = decision.Intervention(fixed,cut,watch=k,once=once)
+            e,r,_ = check(*args,primary,runtime=instrumented,probe=probe)
+            events += e
+            ranks += r
+            runs += 1
+            index = (item["task"]-1)%8 if item["task"] else None
+            timing = decision.ledger(probe,index,metric == "slowest_prefill_ns")
+            elapsed = timing["clock_ns"] - (timing["arrival_ns"] if index is not None else 0)
+            require(elapsed == item[field]["target_ns"], "selected task clock is inconsistent")
+        guard(production[0].parent,o.reserve_gib,o.min_free_percent)
+    print(f"Prompt decisions · {runs} compiled runs, {events:,} events and {ranks:,} rank destinations.",flush=True)
+
+
 def exercise(o):
     from decision_examples import example_cases
     rng = random.Random(70291)
@@ -179,6 +221,7 @@ def exercise(o):
         events += sum(r["count"] for r in data)
         ranks += sum(r["ranks"] for r in data)
     with driver(o) as (production, instrumented):
+        exercise_prompts(o, production, instrumented)
         for model, plan, arms, sweep, price, wave, lane, item, metric in example_cases():
             k = item["decision"]-1
             branches = [(cut,False) for cut,_ in item["tested_boundaries"]] + [(k,True)]

@@ -44,15 +44,17 @@ A log alone cannot establish the identity of the model, independent greedy parit
 ./convoy doctor --model "$MODEL" --prompts examples/workload.json --lanes 2 --explain
 ```
 
-The diagnostic runs its [ordinary audit](adaptive.md#start-with-a-file-you-already-have). Explanation adds CPU replays using the same selected decoder rows. Build the stock reference for the independent rank check. The analysis uses the intended wave layout and synthetic arrivals. It does not reproduce process clocks from the original run, prefill time, network delays, or operating system interference.
+The diagnostic runs its [ordinary audit](adaptive.md#start-with-a-file-you-already-have). Explanation adds CPU replays using the same selected decoder rows. Build the stock reference for the independent rank check. The analysis uses the intended wave layout and synthetic arrivals. Add [`--include-prefill`](route-lab.md#include-the-prompt) to include prompt selections and the longest time to complete a prompt. The default skips prompt rows. Neither mode reproduces the original process clocks, network delays or operating system interference.
 
 **Keep logs private.** Raw audit output contains generated text, token IDs and selections. The diagnostic output excludes these values and local paths. It does include request positions, layer and lane numbers, group sizes, queue ages, work counts and timing differences. A distinctive workload might still be recognizable. Do not publish a private receipt.
 
-## What the three comparisons mean
+## What the comparisons mean
 
 * **Total** uses the price profile with the largest positive relative increase in total wave time over the fastest fixed policy at that price. Within that profile it examines the wave with the largest absolute increase.
 * **Slowest** uses the price profile with the largest relative increase in maximum request latency over its best fixed maximum. It follows the same slow adaptive request under both schedules, even when another request becomes the slowest one.
 * **Largest added delay** compares every task against one [fixed candidate](route-lab.md#how-to-read-the-result) selected across all five prices. It takes the largest absolute increase in a matched request. A better aggregate result can hide an individual loss.
+
+With `--include-prefill`, **Last prefill** follows the task whose prompt ranks finish last relative to its arrival. It compares against the fixed rule minimizing that maximum. The separate `impact.prefill` object includes every task's contribution to the counts of earlier and later prompt completions. Finishing the last prompt rank precedes token sampling and HTTP delivery.
 
 Each comparison can report no loss. When several comparisons identify the same decision and policy, the text groups their findings. Use `--json` for full precision. A positive `isolated_saving_ns` means the single edit helped its target. The `impact` object recomputes the total, the new slowest task and the largest individual delay across all waves. `isolated_delta` gives the signed time and work saved up to the target completion. A negative entry means extra work or time. The read, compute, wait and idle terms include all lanes. The same arrival time cancels when comparing one task.
 

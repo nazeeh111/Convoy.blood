@@ -57,6 +57,7 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/decision_graphs.py
 	"$(PYTHON)" -B -E -S tests/audit_input.py
 	"$(PYTHON)" -B -E -S tests/ragged.py
+	"$(PYTHON)" -B -E -S tests/prompt_replay.py --compiled
 	"$(PYTHON)" -B -E -S tests/controller.py
 	"$(PYTHON)" -B -E -S tests/deadline.py
 	"$(PYTHON)" -B -E -S tests/cache_bound.py
@@ -64,6 +65,7 @@ check-feedback:
 	"$(PYTHON)" -B -E -S bench/wave_oracle.py --check results/trace
 	"$(PYTHON)" -B -E -S tests/service_model.py
 	"$(PYTHON)" -B -E -S tests/mixed_results.py
+	"$(PYTHON)" -B -E -S tests/task_delays.py
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/filtered-feedback.json
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/deadline-feedback.json

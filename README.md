@@ -20,7 +20,9 @@ With Python 3.11 or newer, this runs [85 scheduling and cost combinations](docs/
 
 The [decision analysis](docs/decision.md) isolates one costly choice, reruns just that change, and shows which other requests got slower. On the sample, taking one expert instead of three at the first choice in wave two saves **0.294 simulated ms** overall. Five requests finish later. The largest delay is **1.827 ms**.
 
-Try `--example capacity` to replay decoder selections from the [36.23 GB stress test](docs/capacity.md) without the file. Use `--audit-log FILE --experts N` with a saved Convoy engine audit. Both work offline.
+Add [`--include-prefill`](docs/route-lab.md#include-the-prompt) to keep prompt work, including repeated selections across tokens. On the language sample, including the prompt changes the fixed candidate from cyclic order at width four to deadline order at width three. Try `--example capacity` to replay selections from the [36.23 GB stress test](docs/capacity.md) without the file. Use `--audit-log FILE --experts N` with a saved Convoy engine audit. Both work offline.
+
+To find the real requests a faster average can hide, run [`./convoy report --explain`](docs/task-delays.md). It checks paired measurements from the same service runs. In the 16-lane HTTP sample, just three task IDs expose a delay of at least **405.64 ms** for every fixed policy against some fixed rival. The adaptive policy's worst delay was **596.45 ms**. Keep the whole workload together when repeating the test.
 
 ## Check a model in one command
 

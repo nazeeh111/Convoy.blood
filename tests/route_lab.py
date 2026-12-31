@@ -141,6 +141,13 @@ def cli(live):
             assert set(r["explanation"]) == {"elapsed_ns", "slowest_ns", "paired_ns"}
             assert r["ranks"] == run["audit"]["aligned"]["decode_ranks"]
             assert r["tasks"] == run["http"]["streams"] == 5 and r["lanes"] == 2
+            full = read("replay", *args, "--include-prefill", "--ready-groups", "--explain")
+            all_rows = full["replay"]
+            assert full["work"]["replay"]["include_prefill"]
+            assert all_rows["decode_ranks"] == r["ranks"]
+            assert all_rows["ranks"] == full["audit"]["observed_ranks"]
+            assert all_rows["active"] == full["http"]["streams"] == 5
+            assert all_rows["prefill_ranks"] > 0 and "slowest_prefill_ns" in all_rows["explanation"]
             assert run["work"] == plan["work"]
             assert not ({"routes", "token_ids", "prompt", "response"} & set(r))
             assert not list(Path(tmp).iterdir())

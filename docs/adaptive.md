@@ -25,6 +25,8 @@ Without `--plan`, the [diagnostic](../bench/doctor.py) runs these checks in orde
 3. Reconcile fresh reads with the exact consuming requests and their original ranks. Two generated prefixes qualify as divergent only if a token differs at a position both have reached. Reaching a different length alone cannot qualify. A result of zero is valid. See [the verifier](../bench/read_audit.py).
 4. Exercise streaming chat and raw generation through one server over preconnected HTTP sockets. Render the same ChatML input for the oracle. Check text, accepted counts, prompt counts and the terminal record. The ordinary HTTP API exposes no private token IDs. The exact ID and route comparison belongs to the separate engine audit.
 
+For prompts with several chunks, add [`--include-prefill`](route-lab.md#include-the-prompt) to replay the entire selection history, with no extra inference runs. The diagnostic checks the number of prompt and decoder ranks against the live audit. This also includes requests with no decoder work.
+
 The [cache bound](cache-bound.md) uses the observed order of layers and the configured capacity. It limits how many logical loads a better schedule could remove. A separate [exact calculation](wave-optimum.md) aligns each cohort by graph row, permits any within-row order and replays the actual slot choices of a future-aware optimum. Use `--fit` to check the full working set or the largest partial fit in fresh processes under the same byte limits. This optional confirmation is separate from the matched comparison.
 
 The aligned count in the output is a what-if calculation on the actual selected decoder rows. Within each client wave, put the same decode step and layer together. Count one load per distinct expert, then split each consecutive run at the configured width. Assume a cold cache at each layer. This deliberately ignores real arrival skew and cross-step reuse. The engine witnesses and live HTTP counters describe what actually happened.
@@ -205,6 +207,8 @@ Against the strongest fixed controls, 16-lane HTTP p95 and maximum latency were 
 Device reads include all traffic on this busy Mac, divided by accepted tokens. There was no enforced RAM limit. The experiment supplies no estimate of physical reads attributable to Convoy and no basis for changing the default.
 
 [Inspect individual requests](../results/adaptive/ready/index.html) · [HTTP](../results/adaptive/ready/server.csv) · [Engine](../results/adaptive/ready/engine.csv) · [Fixed winners and omissions](../results/adaptive/ready/effects.csv) · [HTTP waves](../results/adaptive/ready/waves.csv) · [Raw eight-lane trials](../results/adaptive/ready/mixed-8.json) · [Raw sixteen-lane trials](../results/adaptive/ready/mixed-16.json)
+
+To see which requests set the limit for every fixed policy, run [`./convoy report --explain`](task-delays.md). It pairs individual completions by task, condition and block, and finds a smallest set of task IDs that establishes the worst delays. The [16-lane HTTP results](../results/adaptive/ready/cases/CASES.md) need only three IDs in the pooled comparison and seven when including all single-block omissions.
 
 To repeat, add `--ready-groups` to the preceding eight- and 16-lane runs. The receipt labels the candidate `adaptive` and the separate feedback control `stall-only`. Neither can enter the fixed winners. Select **Feedback only** in the interactive report to compare matched requests across those two policies.
 
