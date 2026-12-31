@@ -63,8 +63,11 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/filtered-feedback.json
 	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/deadline-feedback.json
+	"$(PYTHON)" -B -E -S tests/live_feedback.py --check results/graphs/ready-feedback.json
 	"$(PYTHON)" -B -E -S tests/adaptive_churn.py --check results/graphs/adaptive-churn.json
 	"$(PYTHON)" -B -E -S tests/adaptive_churn.py --check results/graphs/uncached-churn.json
+	"$(PYTHON)" -B -E -S tests/adaptive_churn.py --check results/graphs/ready-adaptive-churn.json
+	"$(PYTHON)" -B -E -S tests/adaptive_churn.py --check results/graphs/ready-uncached-churn.json
 
 check:
 	cd src && "$(BLOOD)" check && "$(BLOOD)" lint
@@ -79,6 +82,7 @@ explore:
 	node tests/mixed_view.mjs results/adaptive/first
 	node tests/mixed_view.mjs results/adaptive/filtered
 	node tests/mixed_view.mjs results/adaptive/deadline
+	node tests/mixed_view.mjs results/adaptive/ready
 
 test: check example evidence
 	cd src && "$(BLOOD)" test --engine vm

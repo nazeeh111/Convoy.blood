@@ -1,0 +1,49 @@
+namespace convoy
+
+test "ready groups require two unfinished lanes in the selected layer" {
+    let store = Loader { layers: [[], []], experts: 8, top: 2, slots: Vec.filled(4, Slot {}), stride: 128 }
+    let b = Board { rows: Vec.filled(4, Pending {}), feedback: Feedback { ceiling: 4 } }
+    assert register(mut b, 0, 0, [1, 0, 2, 3], store, 0)
+    // Two prompt tokens in one lane do not count as a second client.
+    assert ready_width(b, 0, 1) == 1
+    assert register(mut b, 1, 1, [3, 2], store, 0)
+    assert ready_width(b, 0, 2) == 2
+    assert register(mut b, 2, 0, [3, 1], store, 0)
+    assert ready_width(b, 0, 1) == 4
+    assert extent(b, store, 1, ready_width(b, 0, 1)) == Extent { first: 0, count: 4 }
+    assert allowance(b.feedback, 100000) == 0 && b.feedback.width == 1
+    let decoding = Vec.filled(4, true)
+    let _ = gather(mut b, 3, store, decoding, .None, 1)
+    let _ = gather(mut b, 1, store, decoding, .None, 1)
+    assert b.rows[2].started && b.rows[2].left == 0
+    assert ready_width(b, 0, 1) == 1
+}
+
+test "opportunistic width never crosses a hole, a hit or a layer" {
+    let s = Loader { layers: [[], []], experts: 8, top: 2, slots: Vec.filled(4, Slot {}), stride: 128 }
+    let b = Board { rows: Vec.filled(3, Pending {}), feedback: Feedback { ceiling: 4 } }
+    assert register(mut b, 0, 0, [5, 7], s, 0)
+    assert register(mut b, 1, 0, [4, 2], s, 0)
+    assert register(mut b, 2, 1, [6, 3], s, 0)
+    let width = ready_width(b, 0, 1)
+    assert width == 4
+    assert extent(b, s, 5, width) == Extent { first: 4, count: 2 }
+    s.resident = Vec.filled(16, 0)
+    s.resident[4] = 1
+    assert extent(b, s, 5, width) == Extent { first: 5, count: 1 }
+    assert extent(b, s, 7, width) == Extent { first: 7, count: 1 }
+}
+
+test "ready groups are opt in and respect explicit ceilings" {
+    let plain = configure(["serve", "--model", "m"])?
+    let original = configure(["engine", "--model", "m", "--adaptive-reads"])?
+    let ready = configure(["serve", "--model", "m", "--ready-groups"])?
+    let single = configure(["engine", "--model", "m", "--read-span", "1", "--ready-groups"])?
+    assert !plain.ready_groups && !plain.adaptive_reads && plain.read_span == 1
+    assert !original.ready_groups && original.adaptive_reads
+    assert ready.ready_groups && ready.adaptive_reads && ready.deadline_order && ready.read_span == 4
+    assert single.ready_groups && single.read_span == 1
+    let bad = try configure(["serve", "--model", "m", "--ready-groups", "--mode", "interleaved"])
+    let conflict = try configure(["engine", "--model", "m", "--ready-groups", "--deadline-order"])
+    assert conflict.is_err() && bad.is_err()
+}

@@ -41,6 +41,9 @@ def section(comparison, scope):
                 counters.append([m["process_disk_read_bytes"], m["read_batches"], m["merged_fetches"],
                                  m["max_turn_gap"], m["turn_gap_limit"], m["adaptive_span"],
                                  m["adaptive_wait_calls"], m["adaptive_wait_ns"], m["fetches"]])
+                if config.get("ready_groups"):
+                    counters[-1].extend(m[k] for k in ("layer_turns", "tight_turns", "adaptive_ready_groups",
+                                                       "adaptive_ready_keys"))
         require(len(entries) == len(samples) == stats["tasks"] and len(counters) == index, "missing plot records")
         arms[name] = dict(times=samples, counters=counters, rate=stats["tasks_per_hour"],
                           p95=stats["p95_ns"], p99=stats["p99_ns"], slowest=stats["slowest_ns"],

@@ -52,6 +52,7 @@ READ_COUNTERS = (
 FILTER_COUNTERS = ("adaptive_filtered_ns", "adaptive_late_wakes")
 COOLDOWN = "adaptive_wait_cooldown"
 ORDER_COUNTERS = ("tight_turns", "layer_turns", "adaptive_recovered_ns")
+READY_COUNTERS = ("adaptive_ready_groups", "adaptive_ready_keys")
 DEVICE = ("device_read_bytes", "device_read_ops", "process_disk_read_bytes")
 GAUGES = ("peak_rss_bytes", "max_turn_gap", "turn_gap_limit", "adaptive_span",
           "adaptive_peak_span", "adaptive_grace_ns", "max_first_dispatch_ns")
@@ -120,7 +121,7 @@ def inputs(o):
     return [Task(q, bool(i % 2)) for i, q in enumerate(QUESTIONS[:count])]
 
 
-def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None, deadline=False):
+def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None, deadline=False, ready=None):
     result = [o.binary, mode, "--model", model, "--lanes", lanes or o.lanes, "--ctx", o.ctx,
               "--slots", o.slots, "--batch", o.batch, "--cache-mib", o.cache_mib,
               "--payload-mib", o.payload_mib, "--cache-layout", o.cache_layout,
@@ -129,6 +130,10 @@ def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None
               "--window-us", o.window_us if window is None else window]
     if adaptive:
         result.append("--adaptive-reads")
+        if ready is None:
+            ready = getattr(o, "ready_groups", False)
+        if ready:
+            result.append("--ready-groups")
     if deadline:
         require(not adaptive and not o.sweep_turns, "fixed deadline order conflicts with the selected mode")
         result.append("--deadline-order")
@@ -149,6 +154,7 @@ def inspect(o, cap):
         data = json.loads(p.stdout)
         require(data["within_limits"] == (p.returncode == 0) and data["adaptive_reads"],
                 "inspection disagrees with runtime, rebuild Convoy")
+        require(data.get("ready_groups", False) is o.ready_groups, "wrong immediate grouping setting")
         return data
     plan = probe()
     if not plan["within_limits"] and o.automatic_lanes and 0 < plan["max_lanes_at_context"] < o.lanes:
@@ -212,10 +218,27 @@ def check_order(m, adaptive, expected):
             "recovered more than the measured stall")
 
 
-def validate(m, o, *, adaptive=True, lanes=None, deadline=False):
+def check_ready(m, expected):
+    require(m.get("ready_groups") is expected and all(type(m.get(k)) is int and m[k] >= 0
+            for k in READY_COUNTERS), "missing immediate read counters")
+    batches, keys = (m[k] for k in READY_COUNTERS)
+    require(batches <= m["adaptive_grouped_reads"] and batches <= keys <= m["merged_fetches"] and
+            bool(batches) == bool(keys), "invalid immediate groups")
+    if expected:
+        require(not m["deadline_order"] or m["layer_turns"] == m["owner_turns"],
+                "unexpected layer order")
+    else:
+        require(not batches, "unexpected immediate groups")
+
+
+def validate(m, o, *, adaptive=True, lanes=None, deadline=False, ready=None):
     check_filter(m, adaptive)
     if deadline or "deadline_order" in m or any(k in m for k in ORDER_COUNTERS):
         check_order(m, adaptive, deadline or (adaptive and not o.sweep_turns))
+    if ready is None:
+        ready = adaptive and getattr(o, "ready_groups", False)
+    if ready or "ready_groups" in m or any(k in m for k in READY_COUNTERS):
+        check_ready(m, ready)
     require(m["turn_gap_limit"] == (lanes or o.lanes) + o.sweep_turns and
             0 <= m["max_turn_gap"] <= m["turn_gap_limit"], "owner service bound exceeded")
     require(all(m[k] == 0 for k in ("failures", "rejected", "cancelled", "active_requests",
@@ -240,6 +263,8 @@ def difference(before, after):
         counters += FILTER_COUNTERS
     if "deadline_order" in after:
         counters += ORDER_COUNTERS
+    if "ready_groups" in after:
+        counters += READY_COUNTERS
     d = {k: after[k] - (before[k] if before else 0) for k in counters}
     require(min(d.values()) >= 0, "metrics rolled back")
     for k in DEVICE:
@@ -252,6 +277,9 @@ def difference(before, after):
     if "deadline_order" in after:
         d["deadline_order"] = after["deadline_order"]
         check_order(d, after["adaptive_reads"], after["deadline_order"])
+    if "ready_groups" in after:
+        d["ready_groups"] = after["ready_groups"]
+        check_ready(d, after["ready_groups"])
     return d
 
 
@@ -523,6 +551,8 @@ def options(argv):
     p.add_argument("--model", required=True, type=Path, help="local single-file GGUF")
     p.add_argument("--plan", action="store_true", help="only inspect metadata, never load contexts")
     p.add_argument("--json", action="store_true", help="print sanitized machine-readable results")
+    p.add_argument("--ready-groups", action="store_true",
+                   help="allow immediate groups across ready lanes, add the original feedback control in --compare")
     p.add_argument("--replay", action="store_true",
                    help="compare schedules on this probe's decoder routes with no additional weight reads")
     p.add_argument("--fit", action="store_true",
@@ -667,7 +697,7 @@ def describe(doc):
         lines.extend(describe_comparison(doc["comparison"]))
     elif p["effective_span"] <= 1:
         lines.append("This configuration permits only single reads. Check the span, slot and payload limits.")
-    elif not m["adaptive_increases"]:
+    elif not m["adaptive_increases"] and not m.get("adaptive_ready_groups"):
         lines.append("No sustained read stalls in this sample. Keep the fixed setting.")
     elif not m["merged_fetches"]:
         lines.append("The controller widened but found no usable adjacent misses. Keep the fixed setting.")
@@ -679,6 +709,9 @@ def describe(doc):
         if m["adaptive_recovered_ns"]:
             lines.append(f"Repeated delays on one matrix restored {m['adaptive_recovered_ns']/1e6:,.2f} ms "
                          "of stall evidence for grouping.")
+    if m.get("ready_groups"):
+        lines.append(f"{m['adaptive_ready_groups']:,} transfers exceeded the stall-based width "
+                     f"by {m['adaptive_ready_keys']:,} keys with work already waiting on that layer.")
     lines.append("Serving defaults are unchanged.")
     return "\n".join(lines)
 
@@ -687,7 +720,8 @@ def workload(o, plan, count):
     arms = 0
     if o.compare:
         from readstudy import policies
-        arms = len(policies(plan["effective_span"], o.window_us, plan.get("deadline_order", False)))
+        arms = len(policies(plan["effective_span"], o.window_us, plan.get("deadline_order", False),
+                            plan.get("ready_groups", False)))
     trials = 2*arms*o.repeats
     timed = trials*4*(count if o.prompts else o.lanes)
     # Each expert is served at most once per parked lane and layer, even

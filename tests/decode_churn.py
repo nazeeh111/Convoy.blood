@@ -30,9 +30,12 @@ ROUNDS=(SURVIVE+REPLACE,tuple(range(24,40)),tuple(range(40,56)))
 ADAPTIVE=("adaptive_reads","deadline_order","tight_turns","layer_turns","adaptive_peak_span","adaptive_wait_calls")
 
 
+READY=("ready_groups","adaptive_ready_groups","adaptive_ready_keys")
+
+
 def invariant(m,grouped,adaptive=False):
     assert all(type(m[k]) is int and m[k]>=0 for k in FIELDS)
-    assert set(m)==set(FIELDS+(ADAPTIVE if adaptive else ()))
+    assert set(m)==set(FIELDS+(ADAPTIVE if adaptive else ())+(READY if adaptive and m.get("ready_groups") else ()))
     assert m["admitted"]==m["completed"]+m["active_requests"]+m["cancelled"]+m["failures"]
     assert m["parked_requests"]<=m["active_requests"]<=m["peak_active_requests"]<=16
     assert m["parked_requests"]<=m["pending_ranks"]<=128*m["parked_requests"]
@@ -49,6 +52,8 @@ def status(ctrl,grouped,condition,adaptive=False):
     while True:
         response=ctrl.json("/metrics")
         m={k:response[k] for k in FIELDS+(ADAPTIVE if adaptive else ())}
+        if response.get("ready_groups"):
+            m.update({k:response[k] for k in READY})
         invariant(m,grouped,adaptive)
         if condition(m):return m
         if time.monotonic()>until:raise TimeoutError(m)
@@ -85,13 +90,14 @@ def receive(channel,index,cancel=False):
     return dict(task=index,bytes=len(text.encode()),chunks=count,digest=sha(text.encode()),tokens=final["eval_count"])
 
 
-def exercise(model,windows,grouped,neon,*,adaptive=False,uncached=False):
+def exercise(model,windows,grouped,neon,*,adaptive=False,uncached=False,ready=False):
     cmd=convoy_cmd(lanes=16,model=model)
     cmd[cmd.index("--ctx")+1]="256"
     cmd[cmd.index("--slots")+1]="4"
     cmd+=["--batch","64","--timeout-ms","600000"]
     if grouped:cmd+=["--read-span","4","--cache-layout","planes","--sweep-turns","32"]
     if adaptive:cmd+=["--adaptive-reads","--cache-layout","planes"]
+    if ready:cmd.append("--ready-groups")
     if uncached:cmd.append("--uncached")
     if neon:cmd.append("--f32-neon")
     marks={}

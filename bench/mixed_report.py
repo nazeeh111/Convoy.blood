@@ -28,6 +28,8 @@ def display(n, digits=1):
 def label(name):
     if name == "adaptive":
         return "Adaptive"
+    if name == "stall-only":
+        return "Feedback only"
     rule, span, wait = name.split("-")
     return ("Layer " if rule == "deadline" else "") + f"{span} / {wait}"
 
@@ -44,17 +46,21 @@ def phases(receipt):
             group = "A" if i%2 else "B"
             if "local_chats" in c["settings"]:
                 group = str(1+(i-1)%(half//2))
+            moving = row["policy"] in ("adaptive", "stall-only")
+            extra = {}
+            if c["settings"].get("ready_groups"):
+                extra = {k:m[k] for k in ("layer_turns", "tight_turns", "adaptive_ready_groups", "adaptive_ready_keys")}
             yield dict(lanes=n, repeat=row["repeat"]+1, policy=row["policy"], wave=i,
                        request_group=group, reduced_cache_requested=(
                            i <= half and c["settings"]["cache_method"] != "natural"),
                        slowest_ms=item["elapsed_ns"]/1e6, process_read_bytes=m["process_disk_read_bytes"],
                        whole_device_reads=m["device_read_ops"], keys=m["fetches"], batches=m["read_batches"],
-                       groups=m["adaptive_grouped_reads"] if row["policy"]=="adaptive" else None,
+                       groups=m["adaptive_grouped_reads"] if moving else None,
                        width=m["adaptive_span"] or None, increases=m["adaptive_increases"],
-                       decreases=m["adaptive_decreases"], waits=m["adaptive_wait_calls"] if row["policy"]=="adaptive" else None,
-                       waited_ms=m["adaptive_wait_ns"]/1e6 if row["policy"]=="adaptive" else None,
+                       decreases=m["adaptive_decreases"], waits=m["adaptive_wait_calls"] if moving else None,
+                       waited_ms=m["adaptive_wait_ns"]/1e6 if moving else None,
                        stall_share=m["adaptive_stall_ns"]/m["adaptive_active_ns"] if m["adaptive_active_ns"] else None,
-                       max_gap_so_far=m["max_turn_gap"], limit=m["turn_gap_limit"])
+                       max_gap_so_far=m["max_turn_gap"], limit=m["turn_gap_limit"], **extra)
 
 
 def format_arm(n, arm, stats):
@@ -66,6 +72,49 @@ def format_arm(n, arm, stats):
                 process_bytes_per_token=stats["process_read_bytes_per_token"],
                 logical_loads_per_token=stats["expert_loads_per_token"],
                 batches_per_token=stats["read_batches_per_token"], max_gap=stats["max_gap"])
+
+
+def ready_detail(trials, arms, scope):
+    a, b = arms["adaptive"], arms["stall-only"]
+    lines = ["", "### Compared with feedback alone", "",
+             f"Throughput {100*(b['elapsed_ns']/a['elapsed_ns']-1):+.1f}%, "
+             f"p95 improvement {100*(1-a['p95_ns']/b['p95_ns']):+.1f}%, "
+             f"slowest improvement {100*(1-a['slowest_ns']/b['slowest_ns']):+.1f}%. "
+             "The comparison changes layer preference, victim handling and immediate grouping together. "
+             "It cannot isolate the contribution of one of these changes.", "",
+             "Immediate groups contain more keys than the stall-based width at issue time. "
+             "An extra key is one key above that width. Only observed, contiguous demand can qualify. "
+             "Times sum all matching wave durations, or whole inboxes in the engine.", "",
+             "| Part | Policy | Time ms | Loads | Batches | Layer turns | Immediate groups | Extra keys | Wait calls |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    blocks = sorted({t["repeat"] for t in trials})
+    if len(blocks) > 1:
+        omitted = []
+        for block in blocks:
+            target, base = [statistics([t for t in trials if t["policy"] == name and t["repeat"] != block])
+                            for name in ("adaptive", "stall-only")]
+            omitted.append([100*(base[k]/target[k]-1 if k == "elapsed_ns" else 1-target[k]/base[k])
+                            for k in SCORE])
+        ranges = [f"{min(samples):+.1f}% to {max(samples):+.1f}%" for samples in zip(*omitted, strict=True)]
+        lines[5:5] = [f"Dropping each matched block in turn put throughput change at {ranges[0]}, "
+                      f"p95 improvement at {ranges[1]}, p99 improvement at {ranges[2]} "
+                      f"and slowest improvement at {ranges[3]}.", ""]
+    parts = ["First half", "Second half"] if scope == "http" else ["Whole inbox"]
+    for index, part in enumerate(parts):
+        for name in ("stall-only", "adaptive"):
+            segment = []
+            for t in trials:
+                if t["policy"] != name:
+                    continue
+                phases = t["phases"]
+                size = len(phases)//len(parts)
+                segment.extend(phases[index*size:(index+1)*size])
+            elapsed = sum(q["elapsed_ns"] for q in segment)
+            fields = ("fetches", "read_batches", "layer_turns", "adaptive_ready_groups",
+                      "adaptive_ready_keys", "adaptive_wait_calls")
+            values = " | ".join(f"{sum(q['metrics'][k] for q in segment):,}" for k in fields)
+            lines.append(f"| {part} | {label(name)} | {elapsed/1e6:,.1f} | {values} |")
+    return lines
 
 
 def outputs(receipts):
@@ -115,6 +164,8 @@ def outputs(receipts):
                              f"{display(a['p99_ms'])} | {display(a['max_ms'])} | {display(a['peak_mib'])} | "
                              f"{display(a['device_reads_per_token'],2)} | {display(a['logical_loads_per_token'],2)} | "
                              f"{display(a['batches_per_token'],2)} |")
+            if config.get("ready_groups"):
+                lines.extend(ready_detail(trials, r["arms"], scope))
             lines.extend(["","### Compared with the best fixed value for each measure","",
                           "Positive numbers favor feedback. Each omission removes the same block for every arm, "
                           "then selects the best fixed setting again.","",
@@ -167,13 +218,22 @@ def outputs(receipts):
     if first.get("deadline_grid"):
         pattern += (" Fixed settings labeled Layer favor the nearest layer within the original lane deadline. "
                     "Other fixed settings use cyclic order. Feedback can switch between preferences.")
+    if first.get("ready_groups"):
+        preference = ("It keeps the chosen sweep." if first["sweep_turns"] else
+                      "It always favors nearby layers within the original turn limit.")
+        pattern += (" Adaptive also allows immediate groups when two lanes already have work on one layer. "
+                    f"{preference} It serves parked users of an eviction candidate before replacing it. "
+                    "The stall-based width controls deliberate waiting. Feedback only is a separate adaptive "
+                    "control. It is excluded from all fixed winners.")
+    repeats = first["repeats"]
+    matched = "one matched block" if repeats == 1 else f"the same {repeats} matched blocks"
     lines = ["# Mixed expert reads in one running server","",
              f"**Fixed scheduling remains the default.** {runs:,} timed trials completed {replies:,} replies. "
              f"{memory} This comparison alone cannot establish a gain on an out-of-core pretrained model.","",
              f"Checkpoint SHA-256 `{first['model']}` ({first['model_bytes']:,} bytes). "
              f"Each trial used {first['slots']} slots, {first['layout']} layout, {compute}, "
              f"batch {first['batch']}, context {first['ctx']}, up to {first['tokens']} generated tokens "
-             f"and the same {first['repeats']} matched blocks. Cache method `{first['cache_method']}`. "
+             f"and {matched}. Cache method `{first['cache_method']}`. "
              f"{traffic} Each timing row has to match the separately "
              "audited output text, token counts, prompt lengths, end reasons and total selected rank count.","",
              f"{pattern} The first half requests reduced "

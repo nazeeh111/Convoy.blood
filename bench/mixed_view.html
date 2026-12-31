@@ -99,12 +99,12 @@ footer{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding-top:16px}
 <path d="M2 4h6c8 0 6 12 14 12h12M2 28h6c8 0 6-12 14-12M2 16h14"/><path d="M29 11l5 5-5 5"/></svg>
 Convoy.blood</div><small id="hardware"></small></header>
 <h1>Which requests took longer?</h1>
-<p id="intro">Compare adaptive reads with a fixed policy on the same tasks, in the same order. Each mark represents one matched pair.</p>
+<p id="intro">Compare adaptive reads with another policy on the same tasks, in the same order. Each mark represents one matched pair.</p>
 <noscript>This report uses local JavaScript. The adjacent REPORT.md and CSVs contain the measurements.</noscript>
 <div class="controls">
 <label>Lanes<select id="lanes"></select></label>
 <label>Scope<select id="scope"><option value="http">Streaming HTTP</option><option value="engine">Direct engine</option></select></label>
-<label>Fixed control<select id="baseline"></select></label>
+<label>Compare with<select id="baseline"></select></label>
 <label>Measure<select id="measure"><option value="1">Completion</option><option value="0">First response</option></select></label>
 </div>
 <div class="layout">
@@ -125,14 +125,14 @@ Convoy.blood</div><small id="hardware"></small></header>
 <div id="change"></div>
 <p id="basis"></p>
 </div>
-<table id="metrics"><thead><tr><th>Request</th><th>Adaptive</th><th>Fixed</th></tr></thead><tbody></tbody></table>
+<table id="metrics"><thead><tr><th>Request</th><th>Adaptive</th><th id="versus">Control</th></tr></thead><tbody></tbody></table>
 <p id="waits"></p>
 <p id="explain"></p>
 </aside>
 </div>
 <section class="policies" aria-labelledby="policy-title">
 <div class="heading"><h2 id="policy-title">All policies</h2><small id="traffic"></small></div>
-<p>Select a fixed row to compare its requests. Each setting gives the maximum number of adjacent experts and the allowed wait. Rows labeled Layer favor nearby layers within each request’s turn limit.</p>
+<p>Select a row to compare its requests. Each fixed setting gives the maximum number of adjacent experts and the allowed wait. Rows labeled Layer favor nearby layers within each request’s turn limit.</p>
 <div class="scroller" tabindex="0" role="region" aria-label="Timing comparison, scroll horizontally for all metrics">
 <table id="grid"><thead><tr><th>Read policy</th><th>Tasks/h</th><th>p95 ms</th><th>p99 ms</th><th>Slowest ms</th><th>Peak MiB</th><th>Drive reads/token</th></tr></thead><tbody></tbody></table>
 </div>
@@ -152,6 +152,7 @@ const ms = v => number(v/1e6,2)
 const mib = v => number(v==null?null:v/1048576,2)
 function label(id){
   if(id==='adaptive') return 'Adaptive'
+  if(id==='stall-only') return 'Feedback only'
   const [order,span,wait]=id.split('-')
   return (order==='deadline'?'Layer · ':'')+span+' wide · '+wait+' μs'
 }
@@ -193,6 +194,9 @@ function choice(menu,id,text){
 function populate(keep=false){
   current=data[$('lanes').value]
   set=current[$('scope').value]
+  if(set.arms['stall-only']){
+    $('intro').textContent='Adaptive can group work that is already waiting. Compare it with Feedback only or a fixed setting. Each mark represents the same task at the same position.'
+  }
   const menu=$('baseline'),last=menu.value
   menu.replaceChildren()
   for(const [k,v] of Object.entries(special))choice(menu,k,v+' · '+label(set.best[k]))
@@ -252,6 +256,7 @@ function inspect(i){
   const interval=amount>=1000000?ms(amount)+' ms':amount>=1000?number(amount/1000,2)+' μs':number(amount)+' ns'
   $('change').textContent=change?interval+' '+(change>0?'slower':'faster'):'Same time'
   $('basis').textContent=(first?'First response':'Completion')+' against '+label(name)
+  $('versus').textContent=name==='stall-only'?'Feedback':'Fixed'
   const body=$('metrics').tBodies[0]
   body.replaceChildren()
   function row(title,left,right){
@@ -273,7 +278,13 @@ function inspect(i){
   row('Read batches',number(ca[1]),number(cb[1]))
   row('Extra keys merged',number(ca[2]),number(cb[2]))
   row('Gap / limit',ca[3]+' / '+ca[4],cb[3]+' / '+cb[4])
-  $('waits').textContent='Adaptive width ended at '+ca[5]+'. '+(ca[6]?number(ca[6])+' deliberate waits took '+ms(ca[7])+' ms.':'No deliberate waits.')
+  if(ca.length>9){
+    row('Layer turns',number(ca[9]),number(cb[9]))
+    row('Tight deadlines',number(ca[10]),number(cb[10]))
+    row('Immediate groups',number(ca[11]),number(cb[11]))
+  }
+  $('waits').textContent='Stall-based width ended at '+ca[5]+'. '+(ca[6]?number(ca[6])+' deliberate waits took '+ms(ca[7])+' ms.':'No deliberate waits.')
+  if(ca.length>9&&ca[11])$('waits').textContent+=' Work already on this layer allowed '+number(ca[12])+' extra keys beyond the width at dispatch.'
   $('explain').textContent=(isHTTP?'The gap covers the server through this wave. Other counters cover the whole wave.':
     'Wave marks the input order. All counters cover the full inbox.')+' They cannot explain an individual delay on their own.'
   for(const k of ['gain','loss','slow'])$(k).setAttribute('aria-pressed',String(!$(k).disabled&&i===plot[k]))

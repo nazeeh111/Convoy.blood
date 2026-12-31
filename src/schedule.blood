@@ -22,6 +22,8 @@ pub struct Board {
     pub follow_stalls: bool = false
     pub tight_turns: u64 = 0
     pub layer_turns: u64 = 0
+    pub ready_batches: u64 = 0
+    pub ready_keys: u64 = 0
     pub urgent_turns: u64 = 0
     pub turn: u64 = 0
     pub max_gap: u64 = 0
@@ -249,16 +251,37 @@ priv fn join_arrivals(mut b: Board, span: Extent, store: Loader, mut sessions: V
     true
 }
 
+// A warm lane should never wait for company. If another row is
+// already parked on the layer, allow a larger *immediate* transfer.
+// This can use only selected, cold, contiguous keys. It changes neither
+// the grace calculation nor the clock of an outstanding deadline.
+priv fn ready_width(b: Board, lane: u64, width: u64) -> u64 {
+    if width >= b.feedback.ceiling { return width }
+    let layer = b.rows[lane].layer
+    for i in 0..b.rows.len() {
+        if i != lane && b.rows[i].left > 0 && b.rows[i].layer == layer {
+            return b.feedback.ceiling
+        }
+    }
+    width
+}
+
 priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec<Session>, mut decoding: Vec<bool>, cfg: Config) -> bool needs { Host } {
     let share = cfg.mode == "convoy"
     let width = if cfg.adaptive_reads { b.feedback.width } else { cfg.read_span }
     if choice.tight { b.tight_turns += 1 }
     if b.deadline_order && (!b.follow_stalls || width > 1) { b.layer_turns += 1 }
-    if (cfg.drain_victims || width > 1) && lookup(store, choice.key).is_none() {
-        let part = extent(b, store, choice.key, width)
-        // Preserve the overlapped single-key path if no neighbor is ready.
-        if cfg.drain_victims || part.count > 1 {
-            return issue_span(mut b, choice, part, mut store, mut sessions, mut decoding, cfg)
+    let drain = cfg.drain_victims || (cfg.ready_groups && b.feedback.ceiling > 1)
+    if (drain || width > 1) && lookup(store, choice.key).is_none() {
+        let limit = if cfg.ready_groups { ready_width(b, choice.lane, width) } else { width }
+        let part = extent(b, store, choice.key, limit)
+        if drain || part.count > 1 {
+            let ok = issue_span(mut b, choice, part, mut store, mut sessions, mut decoding, cfg)
+            if ok && part.count > width {
+                b.ready_batches += 1
+                b.ready_keys += part.count - width
+            }
+            return ok
         }
     }
     let misses = store.misses

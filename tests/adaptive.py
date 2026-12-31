@@ -18,7 +18,7 @@ from doctor import validate
 
 
 def feedback(runtime, group, layers, experts, *, width=4, slots=4, adaptive=True, slack=0, window=0,
-             stagger=False, cost=(800, 300, 300), fault=0, isolated=False):
+             stagger=False, cost=(800, 300, 300), fault=0, isolated=False, ready=False):
     exe, env = runtime
     raw = (b"BRT3" if isolated else b"BRT2") + payload(group, layers, experts, (*cost, int(stagger)), fault)[4:]
     args = [exe, "engine", "--model", "trace", "--lanes", len(group), "--ctx", 256, "--sync",
@@ -26,11 +26,13 @@ def feedback(runtime, group, layers, experts, *, width=4, slots=4, adaptive=True
             "--read-span", width, "--slots", slots, "--cache-layout", "planes"]
     if adaptive:
         args.append("--adaptive-reads")
+    if ready:
+        args.append("--ready-groups")
     proc = subprocess.run(list(map(str, args)), input=raw, capture_output=True, cwd=exe.parent, env=env, timeout=180)
     assert not proc.returncode, proc.stderr[-400:]
     m = json.loads(proc.stderr.splitlines()[-2])
     o = SimpleNamespace(lanes=len(group), sweep_turns=slack, read_span=width, window_us=window)
-    validate(m, o, adaptive=adaptive)
+    validate(m, o, adaptive=adaptive, ready=ready)
     bands = [[] for _ in range(5)]
     observed = {}
     waits = []
@@ -90,6 +92,19 @@ def transitions(runtime):
     assert 0 < spiky["adaptive_recovered_ns"] < spiky["adaptive_stall_ns"] == spiky["read_ns"]
     assert spiky["adaptive_recovered_ns"]+spiky["adaptive_filtered_ns"] == spiky["read_ns"]
     assert spiky["adaptive_peak_span"] == 4 and not waits and not spiky["adaptive_grace_ns"]
+    # Same inexpensive reads, same four ranks. The second lane can
+    # justify using a wider ready group, but never a deliberate wait.
+    solo, one, waits = feedback(runtime, group, 3, 8, ready=True, window=100, cost=(800, 1, 300))
+    assert one["adaptive_peak_span"] == 1 and not one["adaptive_ready_groups"] and not waits
+    assert all(set(v) == {1} for v in solo)
+    pair, two, waits = feedback(runtime, [seq, seq], 3, 8, ready=True, window=100, cost=(800, 1, 300))
+    assert not waits and two["adaptive_span"] == two["adaptive_peak_span"] == 1
+    assert all(set(v) == {4} for v in pair)
+    assert two["adaptive_ready_groups"] == two["read_batches"] == len(seq)
+    assert two["adaptive_ready_keys"] == two["merged_fetches"] == 3*len(seq)
+    assert two["decode_shared_reads"] == two["fetches"] == one["fetches"]
+    assert two["rank_outputs"] == 2*one["rank_outputs"]
+    print("Two ready lanes used one quarter as many warm batches as a single lane, with zero waits.")
     for width in (1, 2, 4):
         fixed, _, _ = feedback(runtime, group, 3, 8, adaptive=False, width=width)
         assert all(set(v) == {width} for v in fixed)

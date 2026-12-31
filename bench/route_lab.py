@@ -27,7 +27,7 @@ def settings(plan, window, sweep):
     width, slots = plan["effective_span"], plan["slots"]
     require(1 <= width <= min(16, slots, plan["experts"]) and 1 <= plan["lanes"] <= 16 and
             0 <= window <= 10000 and 0 <= sweep <= 4096, "invalid replay configuration")
-    return policies(width, window, not sweep)
+    return policies(width, window, not sweep, plan.get("ready_groups", False))
 
 
 def workload(plan, window, sweep):
@@ -78,7 +78,7 @@ def evaluate(groups, plan, profile, arm, sweep):
 
 def score(grid, arms):
     """Smallest worst time ratio over two objectives and all price profiles."""
-    fixed = [name for name in arms if name != "adaptive"]
+    fixed = [name for name in arms if name not in ("adaptive", "stall-only")]
     worst = {name: Fraction(0) for name in arms}
     winners, witness = {}, {}
     for profile in PROFILES:
@@ -110,7 +110,7 @@ def analyze(rows, plan, batch, window, sweep=0):
                   tasks=len(rows), active=sum(bool(seq) for group in groups for seq in group),
                   decoder_steps=tokens, ranks=tokens*plan["layers"]*plan["top_k"],
                   lanes=plan["lanes"], slots=plan["slots"], width=plan["effective_span"],
-                  grace_us=window, sweep_turns=sweep)
+                  grace_us=window, sweep_turns=sweep, ready_groups=plan.get("ready_groups", False))
     if not tokens:
         return dict(common, status="empty")
     grid = {p:{name:evaluate(groups, plan, p, arm, sweep) for name, arm in arms.items()} for p in PROFILES}
@@ -132,6 +132,8 @@ def describe(result):
              "Each fixed label gives order, width and wait ceiling in μs. Lower times are better.",
              "Price                 Best total      Best slowest   Feedback time vs best fixed",
              "                                                        Total   Slowest"]
+    if result.get("ready_groups"):
+        lines.insert(2, "Feedback can immediately group selected keys for lanes already on the same layer.")
     for profile, title in PROFILES.items():
         winners = result["winners"][profile]
         values = result["costs"][profile]
@@ -153,13 +155,13 @@ def describe(result):
     return lines
 
 
-def example(name, lanes, slots, width, window, sweep=0, root=ROOT):
+def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False):
     path = root/"results/graphs/deadline-feedback.json"
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == SAMPLE, "the public example changed")
     rows = json.loads(raw)["references"][name]
     plan = dict(layers=3, experts=8, top_k=2, lanes=lanes, slots=min(24, slots),
-                effective_span=min(8, width, slots))
+                effective_span=min(8, width, slots), ready_groups=ready)
     return analyze(rows, plan, 32, window, sweep)
 
 
@@ -176,12 +178,13 @@ def main(argv=None):
     p.add_argument("--read-span", type=int, default=4)
     p.add_argument("--window-us", type=int, default=100)
     p.add_argument("--sweep-turns", type=int, default=0)
+    p.add_argument("--ready-groups", action="store_true", help="group already waiting lanes on warm turns too")
     p.add_argument("--json", action="store_true")
     o = p.parse_args(argv)
     if not 1 <= o.slots <= 65536 or not 1 <= o.read_span <= 16:
         p.error("choose 1–65536 slots and a read width of 1–16")
     try:
-        result = example(o.example, o.lanes, o.slots, o.read_span, o.window_us, o.sweep_turns)
+        result = example(o.example, o.lanes, o.slots, o.read_span, o.window_us, o.sweep_turns, ready=o.ready_groups)
     except (OSError, ValueError) as err:
         p.error(str(err))
     if o.json:

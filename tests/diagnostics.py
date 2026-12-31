@@ -272,6 +272,9 @@ def live(o):
         sweep = json.loads(run("--plan", "--compare", "--lanes", 8, "--repeats", 4, "--sweep-turns", 7).stdout)
         assert sweep["work"]["trials"] == 72 and not sweep["plan"]["deadline_order"]
         assert sweep["plan"]["turn_gap_limit"] == 15 and detailed["plan"]["deadline_order"]
+        extra = json.loads(run("--plan", "--compare", "--lanes", 8, "--ready-groups", "--repeats", 4).stdout)
+        assert extra["work"]["trials"] == 144 and extra["work"]["comparison_tasks"] == 4608
+        assert extra["plan"]["ready_groups"] and not detailed["plan"]["ready_groups"]
         oversized = json.loads(run("--plan", "--max-audit-ranks", 20, status=3).stdout)
         assert not oversized["work"]["fits_audit"]
         rejected = json.loads(run("--plan", "--lanes", 4, "--payload-mib", 1, status=3).stdout)
@@ -366,6 +369,18 @@ def live(o):
         wrong = deepcopy(private_doc)
         wrong["work"]["comparison_tasks"] -= 1
         reject(lambda: study.check(wrong), "planned work")
+        new = json.loads(run(*flags, "--ready-groups", "--replay").stdout)
+        assert new["work"]["comparison_tasks"] == 240 and new["replay"]["ready_groups"]
+        receipt(new)
+        for result in new["comparison"]["summary"]["results"].values():
+            assert "stall-only" in result["arms"]
+            assert all(k not in ("stall-only", "adaptive") for k in result["best_fixed"].values())
+        for field, value in (("ready_groups", False), ("adaptive_ready_groups", 10**6),
+                             ("adaptive_ready_keys", 10**6)):
+            wrong = deepcopy(new)
+            candidate = next(t for t in wrong["comparison"]["trials"] if t["policy"] == "adaptive")
+            candidate["phases"][0]["metrics"][field] = value
+            reject(lambda:study.check(wrong))
         private.write_text(json.dumps(["France:", "capital:"]))
         assert json.loads(run("--prompts", private, "--plan").stdout)["plan"]["lanes"] == 2
         run("--prompts", private, "--plan", "--lanes", 3, status=2)

@@ -22,13 +22,18 @@ With the same requests aligned by graph row, Convoy also computes the [exact min
 
 [Deadline order](docs/service-model.md#use-the-turns-freed-by-sharing) spends the turns saved by shared work on nearby layers. A pending lane still receives service within one turn per lane. In [compiled CPU replay](results/trace/DEADLINE.md), 16 staggered OLMoE requests needed **46.0% fewer logical loads** across two cohorts, and 12 Granite requests needed **57.5% fewer**. Two- and three-lane OLMoE used more loads. These comparisons hold width, slots and the turn bound fixed. They measure recorded routes, without timing storage.
 
-[Adaptive reads](docs/adaptive.md) are opt-in. Pass `--adaptive-reads` to `serve` or `engine` to widen contiguous reads during sustained stalls and stop waiting on warm work. Run `./convoy doctor --model /path/to/model.gguf --compare` for a matched comparison including the slowest request. The default stays fixed. A repeatable gain on a RAM-capped pretrained model remains unproven.
+[Adaptive reads](docs/adaptive.md) are opt-in. `--adaptive-reads` widens contiguous reads during sustained stalls and stops deliberate waiting on warm work. **`--ready-groups` lets the server keep combining selected experts when a second lane is already waiting on that layer.** The fixed default stays in place. A repeatable gain on a RAM-capped pretrained model remains unproven.
 
-For your own workload, add [`--prompts`](docs/adaptive.md#find-the-requests-that-got-slower) and `--out trial.json` to the comparison. Mix raw generation with multi-turn chats. `./convoy report trial.json --out report` creates [an interactive report](results/adaptive/first/index.html) and [matched request times](results/adaptive/first/pairs.csv). Open `report/index.html` locally and select a bar to see that input number under any fixed policy. Prompts and answers stay out of the report.
+```sh
+./convoy replay --ready-groups
+./convoy doctor --model /path/to/model.gguf --ready-groups --compare --plan
+```
 
-The [1–16 lane adaptive audit](docs/adaptive.md#what-ran-on-the-release-build) matched 94,816 ordered expert selections, 2,576 output IDs and 512 HTTP replies on two small checkpoints. In the deadline build, 1,609 of 2,326 fresh shared decoder reads served requests with different generated prefixes. Every run kept the original lane limit.
+For a live comparison, build the [stock reference](docs/benchmark.md), remove `--plan` and add `--out trial.json`. Use [`--prompts`](docs/adaptive.md#find-the-requests-that-got-slower) to mix your own raw generation with multi-turn chats. `./convoy report trial.json --out report` creates [an interactive report](results/adaptive/ready/index.html) and [matched request times](results/adaptive/ready/pairs.csv). Open `report/index.html` locally to see which tasks slowed down under each policy. Prompts and answers stay out of the report.
 
-The [mixed workload](docs/adaptive.md#deadline-order-with-the-stronger-fixed-comparison) now tests 16 fixed settings, including the new order. All 13,056 timed replies matched. At 16 lanes, adaptive HTTP served **35,658 tasks/hour** against the best fixed **41,693**. Its p95 and slowest requests took 30.7% and 27.9% longer than the best fixed value for each. [Inspect individual requests](results/adaptive/deadline/index.html) or [read the full tables](results/adaptive/deadline/REPORT.md).
+The [1–16 lane audit](docs/adaptive.md#what-ran-on-the-release-build) matched 94,816 ordered expert selections, 2,576 output IDs and 512 HTTP replies on two small checkpoints. With immediate grouping, **1,860 of 2,377** fresh shared decoder reads served requests with different generated prefixes. Every run kept the original lane limit.
+
+On a [mixed workload](docs/adaptive.md#group-work-that-is-already-waiting) with a tiny language model, all 13,824 timed replies matched. At 16 lanes, the new policy raised HTTP throughput 21.7% and cut p95 latency 50.5% against feedback alone. It still served **33,464 tasks/hour** against the fastest fixed **37,085**. Its direct engine beat the best fixed rate by 11.4%, while its slowest request took 37.7% longer than the best fixed maximum. [See all controls and caveats](results/adaptive/ready/REPORT.md).
 
 ## One load in the running engine
 

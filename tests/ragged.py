@@ -44,6 +44,8 @@ def compare(runtime, group, layers, experts, slots, profile, arm, sweep=0):
             "--window-us", arm["window"], "--read-span", arm["width"]]
     if arm["adaptive"]:
         args.append("--adaptive-reads")
+    if arm.get("ready"):
+        args.append("--ready-groups")
     if arm.get("deadline"):
         args.append("--deadline-order")
     p = subprocess.run(list(map(str,args)), input=data, env=env, cwd=exe.parent, capture_output=True, timeout=180)
@@ -82,7 +84,7 @@ def run(o):
                 width = min(slots, experts, rng.choice([1, 2, 3, 4, 5, 9, 16]))
                 arm = dict(width=width, window=rng.choice([0, 1, 17, 100, 333]), adaptive=True)
                 sweep = 5 if (n+j)%6 == 0 else 0
-                arms = [arm, dict(arm, adaptive=False, deadline=not sweep and (n+j)%2 == 0)]
+                arms = [arm, dict(arm, ready=True), dict(arm, adaptive=False, deadline=not sweep and (n+j)%2 == 0)]
                 for setting in arms:
                     e, r = compare(runtime, group, layers, experts, slots, profile, setting, sweep)
                     trials += 1

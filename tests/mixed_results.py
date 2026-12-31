@@ -58,6 +58,31 @@ def effects(groups, controls, omitted=None):
     return changes
 
 
+def check_feedback(groups, scope, n, report):
+    """Independently recover the displayed changes relative to ordinary feedback."""
+    heading = "Streaming HTTP" if scope == "http" else "Direct engine"
+    part = report.split(f"## {heading} at {n} lanes\n", 1)[1].split("\n## ", 1)[0]
+    keys = ("elapsed_ns", "p95_ns", "p99_ns", "slowest_ns")
+    pooled, *omissions = [effects(groups, ["stall-only"], drop) for drop in (None, *range(4))]
+    labels = ("Throughput", "p95 improvement", "p99 improvement", "slowest improvement")
+    for i, key in enumerate(keys):
+        if i != 2:
+            assert f"{labels[i]} {pooled[key][1]:+.1f}%" in part
+        values = [record[key][1] for record in omissions]
+        label = "throughput change" if i == 0 else labels[i]
+        assert f"{label} at {min(values):+.1f}% to {max(values):+.1f}%" in part
+    if scope == "http":
+        for arm, name in (("adaptive", "Adaptive"), ("stall-only", "Feedback only")):
+            phases = [p for block in groups[arm] for p in block[2:]]
+            metrics = ("fetches", "read_batches", "layer_turns", "adaptive_ready_groups",
+                       "adaptive_ready_keys", "adaptive_wait_calls")
+            total = [sum(p["metrics"][k] for p in phases) for k in metrics]
+            time = sum(p["elapsed_ns"] for p in phases)/1e6
+            assert f"| Second half | {name} | {time:,.1f} | " + " | ".join(f"{v:,}" for v in total) + " |" in part
+            if arm == "adaptive":
+                assert total[-1] == 0
+
+
 def check_file(path, oracle):
     doc = json.loads(path.read_text())
     assert doc["cap"] == dict(enforced=False, required=False, memory_max=None, swap_off=False)
@@ -79,10 +104,12 @@ def check_file(path, oracle):
     assert cfg["repeats"] == 4 and cfg["tokens"] == 6
     assert doc["audit"]["checked_ranks"] == sum(ranks) and doc["audit"]["token_ids"] == 96
     assert not summary["passes_numeric_checks"] and summary["default"] == "fixed"
-    ordered = oracle["schema"] == 2
+    ordered = oracle["schema"] in (2, 3)
+    immediate = oracle["schema"] == 3
+    assert cfg.get("ready_groups", False) is doc["plan"].get("ready_groups", False) is immediate
     assert cfg.get("deadline_grid", False) is doc["plan"].get("deadline_order", False) is ordered
     controls = FIXED+ORDERED if ordered else FIXED
-    arms = controls+["adaptive"]
+    arms = controls+(["stall-only"] if immediate else [])+["adaptive"]
     n = cfg["lanes"]
     assert n in (8, 16)
     by = {s:defaultdict(list) for s in ("engine", "http")}
@@ -118,7 +145,15 @@ def check_file(path, oracle):
                     assert 0 <= m["tight_turns"] <= (m["owner_turns"] if policy not in FIXED else 0)
                     if policy in controls:
                         assert m["layer_turns"] == (m["owner_turns"] if policy in ORDERED else 0)
-                if policy=="adaptive":
+                if immediate:
+                    assert m["ready_groups"] is (policy == "adaptive")
+                    assert 0 <= m["adaptive_ready_groups"] <= m["adaptive_grouped_reads"]
+                    assert m["adaptive_ready_groups"] <= m["adaptive_ready_keys"] <= m["merged_fetches"]
+                    if policy == "adaptive":
+                        assert m["layer_turns"] == m["owner_turns"]
+                    else:
+                        assert not m["adaptive_ready_keys"]
+                if policy not in controls:
                     assert 1 <= m["adaptive_span"] <= m["adaptive_peak_span"] <= 4
                     assert m["adaptive_stall_ns"] == m["read_ns"] <= m["adaptive_active_ns"]
                 else:
@@ -141,6 +176,8 @@ def check_file(path, oracle):
     assert summary["reversed_width"]==switches and summary["cold_groups_warm_no_wait"]==responsive
     for scope, groups in by.items():
         item = summary["results"][scope]
+        if immediate:
+            check_feedback(groups, scope, n, (path.parent/"REPORT.md").read_text())
         assert set(groups) == set(item["arms"]) == set(arms)
         for arm, blocks in groups.items():
             scores, _ = score(blocks)
@@ -195,7 +232,7 @@ def check(folder, receipts, oracle):
                 for row in matched_rows(doc, scope)]
     with (folder/"pairs.csv").open() as f:
         assert list(csv.reader(f))[1:] == expected
-    arms = 17 if oracle["schema"] == 2 else 9
+    arms = {1:9, 2:17, 3:18}[oracle["schema"]]
     assert len(read(folder/"waves.csv")) == 16*arms*len(docs)
     assert len(read(folder/"effects.csv")) == 8*len(docs)
     for scope in ("engine", "server"):
@@ -209,9 +246,9 @@ if __name__ == "__main__":
     root = ROOT/"results"
     audits = {name:json.loads((root/"graphs"/filename).read_text()) for name,filename in (
         ("first", "live-feedback.json"), ("filtered", "filtered-feedback.json"),
-        ("deadline", "deadline-feedback.json"))}
+        ("deadline", "deadline-feedback.json"), ("ready", "ready-feedback.json"))}
     for k in ("models", "references", "native", "oracle", "prompts"):
-        assert audits["first"][k] == audits["filtered"][k] == audits["deadline"][k]
+        assert all(a[k] == audits["first"][k] for a in audits.values())
     assert len({a["binary"] for a in audits.values()}) == len(audits)
     if len(sys.argv)>1:
         inputs = [Path(p) for p in sys.argv[2:]]
@@ -219,7 +256,8 @@ if __name__ == "__main__":
         audit, = (d for d in audits.values() if d["binary"] == binary)
         check(Path(sys.argv[1]), inputs, audit)
     else:
-        common = next_harness = None
+        common = None
+        harness = {}
         for name, audit in audits.items():
             folder = root/"adaptive"/name
             paths = [folder/f"mixed-{n}.json" for n in (8,16)]
@@ -229,9 +267,10 @@ if __name__ == "__main__":
                 assert cfg.pop("lanes") == n and cfg.pop("controller") == audit["binary"]
                 if common is None:
                     common = cfg
-                if name == "deadline":
-                    if next_harness is None:
-                        next_harness = cfg["harness"]
-                    assert cfg == dict(common, deadline_grid=True, harness=next_harness)
+                if name in ("deadline", "ready"):
+                    settings = dict(common, deadline_grid=True, harness=harness.setdefault(name, cfg["harness"]))
+                    if name == "ready":
+                        settings["ready_groups"] = True
+                    assert cfg == settings
                 else:
                     assert cfg == common

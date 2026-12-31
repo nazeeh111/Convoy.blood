@@ -15,7 +15,7 @@ import random
 import sys
 
 import checkpoint
-from doctor import (QUESTIONS, READ_COUNTERS, GAUGES, DEVICE, COOLDOWN, check_filter, check_order, common, difference, invoke, service,
+from doctor import (QUESTIONS, READ_COUNTERS, GAUGES, DEVICE, COOLDOWN, check_filter, check_order, check_ready, common, difference, invoke, service,
                     validate, wave)
 from measure import guard
 from policy_model import policies
@@ -89,7 +89,8 @@ def order_for(config, repeat):
 
 
 def schedule(settings):
-    arms = policies(settings["width"], settings["window_us"], settings.get("deadline_grid", False))
+    arms = policies(settings["width"], settings["window_us"], settings.get("deadline_grid", False),
+                    settings.get("ready_groups", False))
     for repeat in range(settings["repeats"]):
         cases = [(s, a) for s in SCOPES for a in arms]
         random.Random(32191+repeat).shuffle(cases)
@@ -111,7 +112,7 @@ def engine(o, tasks, rows, plan, cap, arm, order):
     lines = [json.dumps(tasks[i].body(o.tokens, False)) for i in ids]
     before = cap.sample()
     observed, m = invoke(cmd, lines, cap=cap)
-    validate(m, o, adaptive=arm["adaptive"], deadline=arm.get("deadline", False))
+    validate(m, o, adaptive=arm["adaptive"], deadline=arm.get("deadline", False), ready=arm.get("ready", False))
     samples = []
     for task, item in zip(ids, observed, strict=True):
         require(all(item[k] == rows[task][k] for k in ("response", "eval_count", "prompt_eval_count", "done_reason")),
@@ -134,7 +135,8 @@ def http(o, tasks, rows, plan, cap, arm, order):
                 counters = cap.sample(child.pid)
                 samples = wave(pool, channels, tasks, rows, ids, o.tokens)
                 after = control.json("/metrics")
-                validate(after, o, adaptive=arm["adaptive"], deadline=arm.get("deadline", False))
+                validate(after, o, adaptive=arm["adaptive"], deadline=arm.get("deadline", False),
+                         ready=arm.get("ready", False))
                 require(after["started_ns"] == before["started_ns"], "service restarted")
                 m = difference(before, after)
                 phases.append(phase(m, samples, max(x["elapsed_ns"] for x in samples),
@@ -147,6 +149,8 @@ def settings(o, rows, plan, tasks):
     extra = {}
     if "deadline_order" in plan:
         extra["deadline_grid"] = plan["deadline_order"]
+    if "ready_groups" in plan:
+        extra["ready_groups"] = plan["ready_groups"]
     digest = fingerprint(QUESTIONS)
     if o.prompts:
         extra["local_chats"] = [t.chat for t in tasks]
@@ -173,6 +177,10 @@ def check_phase(p, config, ids, arm, scope, before, cap):
         check_order(m, arm["adaptive"], expected)
     else:
         require("deadline_order" not in m, "unexpected order in an older grid")
+    if "ready_groups" in config:
+        check_ready(m, arm.get("ready", False))
+    else:
+        require("ready_groups" not in m, "unexpected grouping counters in an older grid")
     if before is not None:
         require((COOLDOWN in m) == (COOLDOWN in before), "feedback instrumentation changed")
     require([x["task"] for x in samples] == ids, "wrong task order")
@@ -216,6 +224,8 @@ def verify_trials(config, trials, cap):
     count = len(config["accepted"])
     if "deadline_grid" in config:
         require(config["deadline_grid"] is (config["sweep_turns"] == 0), "incomplete deadline comparison")
+    if "ready_groups" in config:
+        require(type(config["ready_groups"]) is bool and "deadline_grid" in config, "invalid ready groups selection")
     if "local_chats" in config:
         chats = config["local_chats"]
         key = config["tasks_digest"]
@@ -286,7 +296,7 @@ def distinguish(phases):
 def scores(rows, arm_names):
     by = {k: statistics([r for r in rows if r["policy"] == k]) for k in arm_names}
     require(len({(s["tasks"], s["accepted_tokens"]) for s in by.values()}) == 1, "unmatched traffic")
-    fixed = [k for k in by if k != "adaptive"]
+    fixed = [k for k in by if k not in ("adaptive", "stall-only")]
     best = {metric: min(fixed, key=lambda k: by[k][metric]) for metric in SCORE}
     change = {}
     for metric, name in best.items():
@@ -355,7 +365,8 @@ def following(phases):
 
 def analyze(config, trials, cap):
     verify_trials(config, trials, cap)
-    names = policies(config["width"], config["window_us"], config.get("deadline_grid", False))
+    names = policies(config["width"], config["window_us"], config.get("deadline_grid", False),
+                     config.get("ready_groups", False))
     result = {}
     for scope in SCOPES:
         data = [r for r in trials if r["scope"] == scope]
@@ -430,6 +441,11 @@ def describe_comparison(study):
         lines.append(f"Against the best tested fixed setting for each measure, throughput "
                      f"{pct['elapsed_ns']:+.1f}%, p95 improvement {pct['p95_ns']:+.1f}%, "
                      f"slowest improvement {pct['slowest_ns']:+.1f}%.")
+        if "stall-only" in record["arms"]:
+            original = record["arms"]["stall-only"]
+            lines.append(f"Compared with feedback alone, throughput "
+                         f"{100*(original['elapsed_ns']/values['elapsed_ns']-1):+.1f}%, slowest improvement "
+                         f"{100*(1-values['slowest_ns']/original['slowest_ns']):+.1f}%.")
         pair = record["matched_to_rate_winner"]
         lines.append(tail_detail(study, scope))
         lines.append(f"{pair['slower']} of {pair['pairs']} matched requests took longer than with "
@@ -461,7 +477,8 @@ def check(doc):
             a["observed_ranks"] == a["checked_ranks"] == doc["http"]["metrics"]["rank_outputs"],
             "incomplete live check")
     c = doc["comparison"]
-    require(config.get("deadline_grid") is doc["plan"].get("deadline_order"), "policy grid changed")
+    require(config.get("deadline_grid") is doc["plan"].get("deadline_order") and
+            config.get("ready_groups") is doc["plan"].get("ready_groups"), "policy grid changed")
     require(config["model_bytes"] == doc["plan"]["file_bytes"] and config["lanes"] == doc["plan"]["lanes"]
             and config["width"] == doc["plan"]["effective_span"] and config["slots"] == doc["plan"]["slots"]
             and sum(config["accepted"]) == doc["audit"]["token_ids"]

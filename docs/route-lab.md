@@ -9,6 +9,7 @@ In the checkout, with Python 3.11 or newer, run
 ```sh
 ./convoy replay
 ./convoy replay --example cues --lanes 5 --slots 3
+./convoy replay --ready-groups
 ```
 
 Both samples use [recorded greedy routes](../results/graphs/deadline-feedback.json). The first uses the small language checkpoint. The second leaves four vacant positions at the end of a partial wave. No build, external package or network access is required. The launcher honors an explicit `PYTHON`. Otherwise it checks `python3` and versioned interpreters on the path.
@@ -16,6 +17,8 @@ Both samples use [recorded greedy routes](../results/graphs/deadline-feedback.js
 The default example has eight lanes and four expert slots. On its 672 decoder ranks, the fastest policy changes with the price of a transfer. When starting a read dominates, cyclic order with width four and zero grace finishes first. When the number of experts dominates, layer order with width one and zero grace finishes first.
 
 A single fixed configuration has to live with both conditions. For this example, cyclic order with width four and no grace has the smallest worst time penalty, **12.4%** over the best fixed result for each objective and price. Feedback's worst penalty is **62.7%** when the delayed matrix rotates. The numbers are deterministic sensitivity tests. They cannot predict how fast a model will run on your SSD.
+
+The third command repeats the language sample with [immediate grouping](adaptive.md#group-work-that-is-already-waiting). Its worst penalty falls to **13.7%**, when the price per expert dominates. It ties both warm-cache times and finishes 7.4% behind the fastest fixed choice when delays rotate. The JSON output includes both feedback policies alongside the same 16 fixed controls, for 90 combinations. The fixed candidate remains the same.
 
 ## Check your own prompts
 
@@ -51,7 +54,7 @@ The replay assumes synchronous computation. It excludes prompt evaluation, OS pr
 
 ## Check the implementation
 
-The independent [ordered replay](../results/trace/ordered/FEEDBACK.md) predicted the entire event stream before starting the actual Blood executable. A separate [uneven-wave test](../tests/ragged.py) compares all ordered events and clocks when clients have different answer lengths. It covers 1–16 lanes, vacant positions, irregular width ceilings, small caches and both strict and relaxed service limits. In 160 such waves the reference matched 105,724 rank destinations and 314,710 events. The first version of the reference predicted an extra idle wait when a lane stopped immediately. The engine checks its finite inbox first. The corrected reference accounts for that poll.
+The independent [ordered replay](../results/trace/ordered/FEEDBACK.md) predicted the entire event stream before starting the actual Blood executable. A separate [uneven-wave test](../tests/ragged.py) compares all ordered events and clocks when clients have different answer lengths. It covers 1–16 lanes, vacant positions, irregular width ceilings, small caches and both strict and relaxed service limits. In 240 such waves including immediate grouping, the reference matched 158,586 rank destinations and 472,848 events. The first version of the reference predicted an extra idle wait when a lane stopped immediately. The engine checks its finite inbox first. The corrected reference accounts for that poll.
 
 ```sh
 python3 -B -E -S tests/route_lab.py

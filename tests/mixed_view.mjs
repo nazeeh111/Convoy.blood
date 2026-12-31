@@ -52,7 +52,8 @@ for(const f of inputs){
       assert.deepEqual(arm.counters,phases.map(p=>{
         const m=p.metrics
         return [m.process_disk_read_bytes,m.read_batches,m.merged_fetches,m.max_turn_gap,m.turn_gap_limit,
-                m.adaptive_span,m.adaptive_wait_calls,m.adaptive_wait_ns,m.fetches]
+                m.adaptive_span,m.adaptive_wait_calls,m.adaptive_wait_ns,m.fetches,
+                ...(settings.ready_groups?[m.layer_turns,m.tight_turns,m.adaptive_ready_groups,m.adaptive_ready_keys]:[])]
       }))
       const durations=samples.map(s=>s.elapsed_ns).sort((a,b)=>a-b)
       assert.equal(arm.p95,durations[Math.ceil(durations.length*.95)-1])
@@ -181,6 +182,18 @@ for(const [n,profile] of Object.entries(doc)){
           verifyPoint(view,name,2,column)
         }
       }
+    }
+    if(view.arms['stall-only']){
+      choose('baseline','stall-only')
+      assert.equal(ids.versus.textContent,'Feedback')
+      assert.match(ids.basis.textContent,/against Feedback only$/)
+      const selected=Number(ids.pair.value)-1
+      const phase=view.entries[selected][5]
+      const counts=view.arms.adaptive.counters[phase]
+      const lines=ids.metrics.tBodies[0].children
+      for(let j=0;j<3;j++)assert.equal(lines[8+j].children[1].textContent,counts[9+j].toLocaleString('en-US'))
+      assert.equal(lines[10].children[2].textContent,'0')
+      assert.ok(!Object.values(view.best).includes('stall-only'))
     }
     const wanted=ids.ordinal.textContent
     ids.grid.tBodies[0].children[1].children[0].children[0].onclick()

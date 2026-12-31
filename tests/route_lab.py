@@ -124,6 +124,10 @@ def cli(live):
         for name in ("language", "cues"):
             result = read("replay", "--example", name, "--lanes", 7, "--slots", 2)
             assert result == lab.example(name, 7, 2, 4, 100) and result["width"] == 2
+        immediate = read("replay", "--example", "cues", "--lanes", 4, "--ready-groups")
+        assert immediate["ready_groups"] and immediate["fixed"] not in ("adaptive", "stall-only")
+        assert all(len(r) == 18 for r in immediate["costs"].values())
+        assert all(k not in ("stall-only", "adaptive") for m in immediate["winners"].values() for k in m.values())
         assert not list(Path(tmp).iterdir())
         if live:
             args = ["--model", ROOT/"examples/cues.gguf", "--lanes", 2, "--prompts", ROOT/"examples/workload.json",

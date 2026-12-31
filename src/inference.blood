@@ -86,6 +86,9 @@ pub struct Metrics {
     pub layer_turns: u64 = 0
     pub max_first_dispatch_ns: u64 = 0
     pub adaptive_reads: bool = false
+    pub ready_groups: bool = false
+    pub adaptive_ready_groups: u64 = 0
+    pub adaptive_ready_keys: u64 = 0
     pub adaptive_span: u64 = 0
     pub adaptive_peak_span: u64 = 0
     pub adaptive_increases: u64 = 0
@@ -166,6 +169,8 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
         report.adaptive_fast_windows = b.feedback.fast_windows
         report.adaptive_overlapped_groups = b.feedback.overlapped_groups
         report.adaptive_grouped_reads = b.feedback.grouped
+        report.adaptive_ready_groups = b.ready_batches
+        report.adaptive_ready_keys = b.ready_keys
         report.adaptive_active_ns = b.feedback.active_ns
         report.adaptive_stall_ns = b.feedback.exposed_ns
         report.adaptive_stall_permille = b.feedback.stall_permille

@@ -28,7 +28,7 @@ def source(model, directory, uncached):
         yield model
 
 
-def order(marks):
+def order(marks, ready):
     for m in marks.values():
         assert m["deadline_order"] is m["adaptive_reads"] is True
         assert m["max_turn_gap"] <= m["turn_gap_limit"] == 16
@@ -36,6 +36,10 @@ def order(marks):
         assert 0 <= m["layer_turns"] <= m["owner_turns"]
         assert 0 <= m["tight_turns"] <= m["owner_turns"]
         assert m["adaptive_wait_calls"] >= 0
+        assert m.get("ready_groups", False) is ready
+        if ready:
+            assert m["layer_turns"] == m["owner_turns"]
+            assert 0 <= m["adaptive_ready_groups"] <= m["adaptive_ready_keys"] <= m["fetches"]
 
 
 def check(doc, ref, build):
@@ -47,12 +51,14 @@ def check(doc, ref, build):
     assert pre["engine"] == build["build/convoy"] and mid["neon"] is False
     churn.check(pre, adaptive=True)
     decode.check(mid, ref, adaptive_build=build)
-    order(pre["runs"][0]["marks"])
-    order(mid["runs"][0]["metrics"])
+    ready = doc.get("ready_groups", False)
+    order(pre["runs"][0]["marks"], ready)
+    order(mid["runs"][0]["metrics"], ready)
     if doc.get("uncached", False):
         for marks, point in ((pre["runs"][0]["marks"], "full"), (mid["runs"][0]["metrics"], "reclaimed")):
             assert marks[point]["widest_read"] > 1 and marks[point]["layer_turns"] > 0
-            assert marks[point]["adaptive_peak_span"] >= marks[point]["widest_read"]
+            if not ready:
+                assert marks[point]["adaptive_peak_span"] >= marks[point]["widest_read"]
 
 
 def main():
@@ -62,6 +68,7 @@ def main():
     mode.add_argument("--check", type=Path)
     p.add_argument("--language", type=Path)
     p.add_argument("--uncached", action="store_true", help="require wide reads on fresh private Darwin clones")
+    p.add_argument("--ready-groups", action="store_true", help="also allow immediate grouping on ready layers")
     p.add_argument("--corpus", type=Path)
     p.add_argument("--reserve-gib", type=int, default=2)
     p.add_argument("--min-free-percent", type=int, default=16 if sys.platform == "darwin" else 0)
@@ -73,8 +80,10 @@ def main():
         doc = json.loads(o.check.read_text())
         build = doc["decode"]["binaries"]
         if o.check.resolve().parent == ROOT/"results/graphs":
-            assert o.check.name == ("uncached-churn.json" if doc.get("uncached") else "adaptive-churn.json")
-            audit = json.loads((ROOT/"results/graphs/deadline-feedback.json").read_text())
+            immediate = doc.get("ready_groups", False)
+            prefix = "ready-" if immediate else ""
+            assert o.check.name == prefix+("uncached-churn.json" if doc.get("uncached") else "adaptive-churn.json")
+            audit = json.loads((ROOT/"results/graphs"/("ready-feedback.json" if immediate else "deadline-feedback.json")).read_text())
             assert build["build/convoy"] == audit["binary"] and build["build/llama-batch"] == audit["oracle"]
             assert build["build/lib/libconvoy_native.dylib"] == audit["native"]
         check(doc, ref, build)
@@ -98,13 +107,15 @@ def main():
     flags = ["--adaptive-reads","--cache-layout","planes"]
     if o.uncached:
         flags.append("--uncached")
+    if o.ready_groups:
+        flags.append("--ready-groups")
     with source(cues, scratch, o.uncached) as active:
         pre = churn.run("adaptive", flags, active)
     guard(o.out.parent, o.reserve_gib, o.min_free_percent)
     with source(o.language, scratch, o.uncached) as active:
-        mid = decode.exercise(active, parts["test"], False, False, adaptive=True, uncached=o.uncached)
+        mid = decode.exercise(active, parts["test"], False, False, adaptive=True, uncached=o.uncached, ready=o.ready_groups)
     assert runtime() == binaries and digest(o.language) == ref["model"] and digest(cues) == F32.sha
-    doc = dict(schema=1, reference=fingerprint(expected), uncached=o.uncached,
+    doc = dict(schema=1, reference=fingerprint(expected), uncached=o.uncached, ready_groups=o.ready_groups,
                prefill=dict(transport="inherited", model=F32.sha, engine=binaries["build/convoy"], runs=[pre]),
                decode=dict(transport="inherited", model=ref["model"], binaries=binaries, neon=False, runs=[mid]))
     check(doc, ref, binaries)

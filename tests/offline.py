@@ -218,7 +218,9 @@ def main():
                     "results/graphs/filtered-feedback.json"],check=True,cwd=ROOT)
     subprocess.run([sys.executable,"-B","-E","-S","tests/live_feedback.py","--check",
                     "results/graphs/deadline-feedback.json"],check=True,cwd=ROOT)
-    for name in ("adaptive-churn", "uncached-churn"):
+    subprocess.run([sys.executable,"-B","-E","-S","tests/live_feedback.py","--check",
+                    "results/graphs/ready-feedback.json"],check=True,cwd=ROOT)
+    for name in ("adaptive-churn", "uncached-churn", "ready-adaptive-churn", "ready-uncached-churn"):
         subprocess.run([sys.executable,"-B","-E","-S","tests/adaptive_churn.py","--check",
                         "results/graphs/"+name+".json"],check=True,cwd=ROOT)
     subprocess.run([sys.executable,"-B","-E","-S","tests/graph_evidence.py","results/neon/cases.json"],

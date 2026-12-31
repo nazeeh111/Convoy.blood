@@ -4,7 +4,8 @@ priv fn help() -> str {
     """
 Convoy.blood • local greedy MoE inference
 
-  ./convoy doctor --model MODEL.gguf [--plan] [--compare]  (checkout launcher)
+  ./convoy replay [--model MODEL.gguf]    (checkout launcher, public sample by default)
+  ./convoy doctor --model MODEL.gguf [--plan] [--replay] [--compare]
   convoy inspect --model MODEL.gguf [--kv-mib LIMIT]  (JSON, metadata only)
   convoy serve  --model MODEL.gguf [--name convoy] [--port 11435]
   convoy engine --model MODEL.gguf [--chat] [--audit] < requests.jsonl
@@ -28,7 +29,8 @@ Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
   --cache-layout slots              slots or planes, for consecutive reads in RAM
   --read-span 1                     join 1 to 16 consecutive cold IDs, fixed spans above one drain
   --adaptive-reads                  online stall feedback, --read-span caps width (default cap 4)
-  --deadline-order                 fixed layer order within the original lane gap bound
+  --ready-groups                    adaptive, allow immediate groups for two ready lanes on a layer
+  --deadline-order                  fixed layer order within the original lane gap bound
   --sweep-turns 0                   1 to 4096 relaxes the bound and overrides adaptive ordering
   --window-us 100                   maximum intentional wait per router visit
   --timeout-ms 120000               per-request deadline, checked between jobs
@@ -182,7 +184,7 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
     let sessions = Vec.filled(cfg.lanes, Session {})
     let decoding = Vec.filled(cfg.lanes, false)
     let board = Board { rows: Vec.filled(cfg.lanes, Pending {}), sweep_turns: cfg.sweep_turns,
-                        deadline_order: cfg.deadline_order, follow_stalls: cfg.adaptive_reads }
+                        deadline_order: cfg.deadline_order, follow_stalls: cfg.adaptive_reads && !cfg.ready_groups }
     if cfg.adaptive_reads {
         board.wait_cap_ns = cfg.window_us * 1000
         board.feedback.ceiling = span_limit(cfg.read_span, store.slots.len(), store.stride, store.experts)
@@ -192,7 +194,8 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
     let device = Host.device(0)
     let ops = Host.device(1)
     let disk = Host.disk()
-    let m = Metrics { mode: cfg.mode.clone(), f32_neon: cfg.f32_neon, adaptive_reads: cfg.adaptive_reads, started_ns: Host.now(), device_read_bytes: device, device_read_ops: ops }
+    let m = Metrics { mode: cfg.mode.clone(), f32_neon: cfg.f32_neon, adaptive_reads: cfg.adaptive_reads,
+                      ready_groups: cfg.ready_groups, started_ns: Host.now(), device_read_bytes: device, device_read_ops: ops }
     let eof = false
     let fault = false
     while Host.stopping() == 0 {

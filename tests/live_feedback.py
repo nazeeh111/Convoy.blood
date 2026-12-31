@@ -32,6 +32,7 @@ EXTRA = ("pread_calls", "decode_misses", "dispatches", "hits", "additional_lanes
          "decode_additional_lanes", "max_decoders_on_miss")
 ORDER = ("owner_turns", "deadline_order", "tight_turns", "layer_turns", "adaptive_filtered_ns",
          "adaptive_recovered_ns", "adaptive_stall_ns", "adaptive_late_wakes")
+READY = ("ready_groups", "adaptive_ready_groups", "adaptive_ready_keys")
 FIELDS = ("prompt_eval_count", "layers", "routes", "token_ids")
 
 
@@ -41,6 +42,8 @@ def trial(o, model, ref, n):
     args = ["--model", model, "--binary", o.binary, "--batch", 32, "--tokens", 8,
             "--ctx", 256, "--slots", 4, "--lanes", n, "--sweep-turns", 0,
             "--cache-layout", "planes" if n%4 < 2 else "slots"]
+    if o.ready_groups:
+        args.append("--ready-groups")
     if n%3 == 0:
         args.append("--sync")
     x = options(list(map(str, args)))
@@ -57,8 +60,9 @@ def trial(o, model, ref, n):
                    batch=32, span=4, slack=x.sweep_turns)
     http = live(x, TASKS, rows, cap)
     assert http["streams"] == 16 and http["chat"] == 8
-    return dict(lanes=n, engine={k: metrics[k] for k in KEEP+EXTRA+ORDER},
-                http={k: http["metrics"][k] for k in KEEP+ORDER}, proof=proof, events=events,
+    fields = KEEP+ORDER+(READY if o.ready_groups else ())
+    return dict(lanes=n, engine={k: metrics[k] for k in fields+EXTRA},
+                http={k: http["metrics"][k] for k in fields}, proof=proof, events=events,
                 actual=fingerprint([{k: row[k] for k in FIELDS} for row in rows]))
 
 
@@ -74,7 +78,14 @@ def check_case(item, ref, n, schema):
         assert 0 <= s["adaptive_overlapped_groups"] <= s["adaptive_grouped_reads"] <= s["merged_fetches"]
         assert s["read_batches"]+s["merged_fetches"] == s["fetches"] <= s["read_batches"]*4
         assert 0 <= s["decode_shared_reads"] <= s["fetches"]
-        if schema == 2:
+        if schema == 3:
+            assert s["ready_groups"] is True and s["layer_turns"] == s["owner_turns"]
+            assert 0 <= s["adaptive_ready_groups"] <= s["adaptive_grouped_reads"]
+            assert s["adaptive_ready_groups"] <= s["adaptive_ready_keys"] <= s["merged_fetches"]
+            assert bool(s["adaptive_ready_groups"]) == bool(s["adaptive_ready_keys"])
+            if n == 1:
+                assert not s["adaptive_ready_groups"]
+        if schema in (2, 3):
             assert s["deadline_order"] is True and s["turn_gap_limit"] == n
             assert 0 <= s["tight_turns"] <= s["owner_turns"] and 0 <= s["layer_turns"] <= s["owner_turns"]
             assert 0 <= s["adaptive_recovered_ns"] <= s["adaptive_stall_ns"]-s["adaptive_filtered_ns"]
@@ -89,7 +100,7 @@ def check_case(item, ref, n, schema):
 
 
 def check(doc):
-    assert doc["schema"] in (1, 2) and doc["models"] == MODELS and doc["prompts"] == fingerprint(QUESTIONS)
+    assert doc["schema"] in (1, 2, 3) and doc["models"] == MODELS and doc["prompts"] == fingerprint(QUESTIONS)
     assert all(len(bytes.fromhex(doc[k])) == 32 for k in ("binary", "native", "oracle"))
     for name in MODELS:
         ref = doc["references"][name]
@@ -106,12 +117,12 @@ def check(doc):
 
 
 def produce(o):
-    paths = dict(cues=ROOT/F32.label, language=o.language)
-    oracle = ROOT/"build/llama-batch"
+    paths = dict(cues=o.cues, language=o.language)
+    oracle = o.oracle
     suffix = "dylib" if sys.platform == "darwin" else "so"
     lib = o.binary.resolve().parent/"lib"/("libconvoy_native."+suffix)
     assert all(p.stat().st_size == F32.size and digest(p) == MODELS[k] for k, p in paths.items())
-    doc = dict(schema=2, models=MODELS, prompts=fingerprint(QUESTIONS), binary=digest(o.binary),
+    doc = dict(schema=3 if o.ready_groups else 2, models=MODELS, prompts=fingerprint(QUESTIONS), binary=digest(o.binary),
                native=digest(lib), oracle=digest(oracle), references={})
     for model, path in paths.items():
         guard(ROOT, 0, o.min_free_percent)
@@ -170,6 +181,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=ROOT/"build/convoy")
     parser.add_argument("--language", type=Path)
+    parser.add_argument("--cues", type=Path, default=ROOT/F32.label)
+    parser.add_argument("--oracle", type=Path, default=ROOT/"build/llama-batch")
+    parser.add_argument("--ready-groups", action="store_true")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--check", type=Path)
     parser.add_argument("--min-free-percent", type=int, default=16 if sys.platform == "darwin" else 0)

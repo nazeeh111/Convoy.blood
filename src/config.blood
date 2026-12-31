@@ -34,6 +34,7 @@ pub struct Config {
     pub drain_victims: bool = false
     pub sweep_turns: u64 = 0
     pub deadline_order: bool = false
+    pub ready_groups: bool = false
     pub window_us: u64 = 100
     pub timeout_ms: u64 = 120000
     pub uncached: bool = false
@@ -61,6 +62,11 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
         i += 1
         if opt == "--uncached" { c.uncached = true
             continue }
+        if opt == "--ready-groups" {
+            c.ready_groups = true
+            c.adaptive_reads = true
+            continue
+        }
         if opt == "--adaptive-reads" { c.adaptive_reads = true
             continue }
         if opt == "--deadline-order" { c.deadline_order = true

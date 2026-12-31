@@ -30,6 +30,8 @@ def status(ctrl,limit,condition):
         if data.get("adaptive_reads"):
             values.update({k:data[k] for k in ("adaptive_reads","deadline_order","tight_turns","layer_turns",
                                               "adaptive_peak_span","adaptive_wait_calls")})
+        if data.get("ready_groups"):
+            values.update({k:data[k] for k in ("ready_groups","adaptive_ready_groups","adaptive_ready_keys")})
         invariant(values)
         if condition(values):return values
         if time.monotonic()>until:raise TimeoutError(values)

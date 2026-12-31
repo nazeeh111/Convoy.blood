@@ -13,7 +13,7 @@ import struct
 from sweep_replay import deadline_owner, owner as sweep_owner
 
 
-def policies(width, window, ordered=False):
+def policies(width, window, ordered=False, ready=False):
     arms = {}
     for w in range(1, width+1):
         for g in sorted({0, window}):
@@ -21,7 +21,9 @@ def policies(width, window, ordered=False):
     if ordered:
         arms.update({name.replace("fixed-", "deadline-"): dict(arm, deadline=True)
                      for name, arm in arms.items()})
-    arms["adaptive"] = dict(adaptive=True, width=width, window=window)
+    if ready:
+        arms["stall-only"] = dict(adaptive=True, width=width, window=window, ready=False)
+    arms["adaptive"] = dict(adaptive=True, width=width, window=window, ready=ready)
     return arms
 
 
@@ -133,6 +135,8 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
     total = sum(rows)*top
     adaptive = arm["adaptive"]
     ordered = not sweep and (adaptive or arm.get("deadline", False))
+    immediate = arm.get("ready", False)
+    bonus_groups = bonus_keys = 0
     window = 1_000*arm["window"]
     feedback = Reference(arm["width"])
     cache = OrderedDict()
@@ -211,7 +215,7 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
                 wait(0)
             continue
         width = feedback.width if adaptive else arm["width"]
-        near = not adaptive or width > 1
+        near = not adaptive or immediate or width > 1
         forced = False
         if sweep:
             owner, forced = sweep_owner(board, cursor, pivot, layers, turn, sweep)
@@ -225,7 +229,7 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
         anchor = next((k for k in row.mask if (layer, k) in cache), next(iter(row.mask)))
         hit = (layer, anchor) in cache
         if not hit and window and len(ready) != len(active) and all(not board[j].started for j in ready):
-            grace = min(window, feedback.grace, feedback.latest) if adaptive and near else (0 if adaptive else window)
+            grace = min(window, feedback.grace, feedback.latest) if adaptive and width > 1 else (0 if adaptive else window)
             left = grace - (now-min(board[j].since for j in ready))
             if adaptive and left > 0:
                 for j in ready:
@@ -251,8 +255,14 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
             dispatch(layer, anchor, False)
         else:
             cold = {k for j in ready if board[j].layer == layer for k in board[j].mask if (layer, k) not in cache}
-            first, count = segment(cold, anchor, width)
-            wide_path = count > 1 or (not adaptive and width > 1)
+            limit = width
+            if immediate and sum(board[j].layer == layer for j in ready) >= 2:
+                limit = arm["width"]
+            first, count = segment(cold, anchor, limit)
+            if count > width:
+                bonus_groups += 1
+                bonus_keys += count-width
+            wide_path = count > 1 or ((not adaptive or immediate) and arm["width"] > 1)
             while len(cache)+count > slots:
                 (old, key), _ = cache.popitem(last=False)
                 if wide_path:
@@ -298,4 +308,6 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
                     adaptive_decreases=feedback.decreases, adaptive_slow_windows=feedback.slow,
                     adaptive_fast_windows=feedback.fast, adaptive_peak_span=feedback.peak if adaptive else 0,
                     adaptive_span=feedback.width if adaptive else 0)
+    if immediate:
+        counters.update(adaptive_ready_groups=bonus_groups, adaptive_ready_keys=bonus_keys)
     return log, counters, dict(completion=finish, wait_ns=wait_ns, idle_ns=idle_ns, groups=groups)

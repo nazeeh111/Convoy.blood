@@ -52,7 +52,7 @@ The receipt leaves out prompts, generated text, token IDs, route sequences and l
 
 ## What ran on the release build
 
-The [first audit](../results/graphs/live-feedback.json), [filtered build](../results/graphs/filtered-feedback.json) and [deadline build](../results/graphs/deadline-feedback.json) share the same model digests, native library, prompts, stock executable and ordered reference rows. Each covers every lane count from one to 16. Each of two checkpoints received the same 16 prompts per lane count, eight as chat and eight as generation. Independent stock llama.cpp supplied the reference once per model. Across 32 engine runs per revision, Convoy matched **94,816 ordered rank destinations and 2,576 accepted IDs**. All **512 HTTP replies** per revision matched their corresponding audited output and counts.
+The [first audit](../results/graphs/live-feedback.json), [filtered build](../results/graphs/filtered-feedback.json), [deadline build](../results/graphs/deadline-feedback.json) and [immediate grouping build](../results/graphs/ready-feedback.json) share the same model digests, native library, prompts, stock executable and ordered reference rows. Each covers every lane count from one to 16. Each of two checkpoints received the same 16 prompts per lane count, eight as chat and eight as generation. Independent stock llama.cpp supplied the reference once per model. Across 32 engine runs per revision, Convoy matched **94,816 ordered rank destinations and 2,576 accepted IDs**. All **512 HTTP replies** per revision matched their corresponding audited output and counts.
 
 | Revision and checkpoint | Shared decoder loads | Already diverged | Different decode steps | Different ranks | Extra decoder consumers |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -62,18 +62,21 @@ The [first audit](../results/graphs/live-feedback.json), [filtered build](../res
 | Filtered · Shakespeare | 1,910 | 1,351 | 887 | 581 | 3,966 |
 | Deadline · Cues | 422 | 399 | 180 | 183 | 527 |
 | Deadline · Shakespeare | 1,904 | 1,210 | 698 | 514 | 3,785 |
+| Immediate · Cues | 456 | 441 | 207 | 215 | 696 |
+| Immediate · Shakespeare | 1,921 | 1,419 | 801 | 608 | 4,106 |
 
-The middle columns can overlap. They require a pair with different tokens at a common generated position. A one-lane check cannot claim any shared decoder load. Every run stayed within the configured service gap. The largest observed engine groups had 14, 11 and 13 decoding consumers respectively. Across the 32 HTTP probes the first controller called the grace wait 16 times and grouped 543 reads. The filtered controller waited 4 times and grouped 172 reads. The deadline build waited twice and grouped 351. The latter kept the original gap limit at all 16 lane counts, with 1,074 of 13,495 HTTP owner choices restricted by a full horizon. The timing grid below tests the trade-off with fresh controls.
+The middle columns can overlap. They require a pair with different tokens at a common generated position. A one-lane check cannot claim any shared decoder load. Every run stayed within the configured service gap. The largest observed engine groups had 14, 11, 13 and 14 decoding consumers respectively. Across the 32 HTTP probes the first controller called the grace wait 16 times and grouped 543 reads. The filtered controller waited 4 times and grouped 172 reads. The deadline build waited twice and grouped 351. That build kept the original gap limit at all 16 lane counts, with 1,074 of 13,495 HTTP owner choices restricted by a full horizon. Immediate grouping combined 1,747 HTTP reads with no deliberate wait calls and a maximum observed gap of 10 turns. The timing grid below tests the trade-off with fresh controls.
 
-These checks exercise correctness and the existence of cross-request sharing. They reuse small public prompts and two locally trained 1.5 MB checkpoints. They provide no evidence of a throughput win on a large pretrained model. All three runs alternate layouts and exercise synchronous and pipelined computation. The first two runs alternate cyclic order with an explicit sweep. The third keeps the strict lane limit throughout. It keeps per-read destinations for offline inspection while the ordinary diagnostic emits aggregates only.
+These checks exercise correctness and the existence of cross-request sharing. They reuse small public prompts and two locally trained 1.5 MB checkpoints. They provide no evidence of a throughput win on a large pretrained model. All four runs alternate layouts and exercise synchronous and pipelined computation. The first two runs alternate cyclic order with an explicit sweep. The last two keep the strict lane limit throughout. Each audit records per-read destinations for offline inspection while the ordinary diagnostic emits aggregates only.
 
 ```sh
 python3 -B -E -S tests/live_feedback.py --check results/graphs/live-feedback.json
 python3 -B -E -S tests/live_feedback.py --check results/graphs/filtered-feedback.json
 python3 -B -E -S tests/live_feedback.py --check results/graphs/deadline-feedback.json
+python3 -B -E -S tests/live_feedback.py --check results/graphs/ready-feedback.json
 # With the pinned Cues and Shakespeare checkpoints and make baseline
 python3 -B -E -S tests/live_feedback.py --language /path/to/shakespeare.gguf \
-  --out build/new-feedback.json
+  --ready-groups --out build/new-feedback.json
 ```
 
 See [Cues](../README.md#small-reproducible-example) and the [language workload](language.md) for training and provenance.
@@ -85,7 +88,7 @@ See [Cues](../README.md#small-reproducible-example) and the [language workload](
 curl -s http://127.0.0.1:11435/metrics
 ```
 
-The same option works in `engine` mode. It requires `--mode convoy`. The normal `--read-span` becomes a ceiling, four when omitted. A ceiling of one keeps single reads and disables intentional waiting. `--window-us 0` disables deliberate waiting even when grouping is active. Cache capacity, experts per layer and a 128 MiB limit per multi-expert extent can reduce the effective ceiling.
+Use `--ready-groups` in place of `--adaptive-reads` to also [combine work already waiting](#group-work-that-is-already-waiting) during fast periods. Both options work in `engine` mode and require `--mode convoy`. The normal `--read-span` becomes a ceiling, four when omitted. A ceiling of one keeps single reads and disables intentional waiting. `--window-us 0` disables deliberate waiting even when grouping is active. Cache capacity, experts per layer and a 128 MiB limit per multi-expert extent can reduce the effective ceiling.
 
 The [Blood controller](../src/adaptive.blood) starts at width one with no intentional wait. A transfer may overlap the previous worker's multiply. The worker records its finish time. After joining, Blood subtracts the intersection of that multiply with the read interval. A cache hit contributes zero exposed read time. The denominator covers an owner turn, including dispatch and the required joins. Idle time, admission and deliberate waiting are excluded. These elapsed times can include OS scheduling delays. They cannot identify physical media by themselves.
 
@@ -97,7 +100,7 @@ The [Blood controller](../src/adaptive.blood) starts at width one with no intent
 * If a wait takes more than twice the requested time plus 1 μs, suspend intentional waits for 128 owner turns. A late wake can include time descheduled by the OS. Grouping already present work remains possible.
 * Each group contains already selected, absent, contiguous expert IDs in one layer. Never fill a hole by reading an unselected expert. A shared hit or adjacent demand needs no waiting. When the previous multiply owns a different slot, a group can be read while that multiply runs. Join first if any destination is pinned or a parked victim must be served.
 
-With feedback, the [owner rule](../src/schedule.blood) now uses each pending row's remaining turns. When h rows need service within the next h turns, the next owner comes from that set. Use the earliest such horizon. Among eligible rows, prefer the nearest ready layer in forward order while the controller is wide, or the next cyclic lane while narrow. Shared work can free turns for other requests. The deadline test stays active even through a switch back to cyclic preference. `--deadline-order` uses the same check with a fixed layer preference, without feedback. Explicit `--sweep-turns D` above zero keeps the separate relaxed sweep rule instead. The [service model](service-model.md) checks cancellation, late arrivals and bounded grace, including a separate enumeration of all reachable three-lane states. With N lanes, cyclic service leaves at most N owner turns between opportunities for any continuously parked lane. With `--sweep-turns D`, the limit is N + D. Once urgent, at most N − 1 other owners can precede that lane because serving one renews its age. Group members never generate recursive owner turns. These bounds count scheduling decisions. A blocked system call or late OS wakeup can still increase wall time.
+With `--adaptive-reads`, the [owner rule](../src/schedule.blood) now uses each pending row's remaining turns. When h rows need service within the next h turns, the next owner comes from that set. Use the earliest such horizon. Among eligible rows, prefer the nearest ready layer in forward order while the controller is wide, or the next cyclic lane while narrow. Shared work can free turns for other requests. The deadline test stays active even through a switch back to cyclic preference. `--deadline-order` uses the same check with a fixed layer preference, without feedback. Explicit `--sweep-turns D` above zero keeps the separate relaxed sweep rule instead. The [service model](service-model.md) checks cancellation, late arrivals and bounded grace, including a separate enumeration of all reachable three-lane states. With N lanes, cyclic service leaves at most N owner turns between opportunities for any continuously parked lane. With `--sweep-turns D`, the limit is N + D. Once urgent, at most N − 1 other owners can precede that lane because serving one renews its age. Group members never generate recursive owner turns. These bounds count scheduling decisions. A blocked system call or late OS wakeup can still increase wall time.
 
 The controller reads no prompts, predicted experts, phase labels, OS memory levels or benchmark counters. Every conversation retains private KV and rank destinations. Storage feedback is aggregate state local to one loaded model.
 
@@ -105,7 +108,8 @@ The controller reads no prompts, predicted experts, phase labels, OS memory leve
 
 | Field on `GET /metrics` | Interpretation |
 | --- | --- |
-| `adaptive_reads`, `adaptive_span`, `adaptive_peak_span` | Enabled state, current limit and highest limit reached. `widest_read` is the actual widest transfer. |
+| `adaptive_reads`, `adaptive_span`, `adaptive_peak_span` | Enabled state, current stall-based width and its peak. `widest_read` is the actual widest transfer and can exceed that peak with immediate grouping. |
+| `ready_groups`, `adaptive_ready_groups`, `adaptive_ready_keys` | Immediate grouping enabled, transfers exceeding the stall-based width, and total keys above that width at issue time. A width-four transfer during a width-two vote counts as one such transfer and two extra keys. |
 | `adaptive_slow_windows`, `adaptive_fast_windows`, `adaptive_increases`, `adaptive_decreases` | Windows classified and actual changes. Counts can differ at the ceiling and floor. |
 | `adaptive_stall_ns`, `overlapped_read_ns`, `read_ns` | Exposed plus covered read time equals total read time in a successful adaptive run. |
 | `adaptive_active_ns`, `adaptive_stall_permille` | Cumulative dispatch duration and last filtered, clipped fraction in thousandths. |
@@ -177,6 +181,33 @@ The [HTTP waves](../results/adaptive/deadline/waves.csv) expose a cost of narrow
 
 To repeat with the current driver, run the command above at eight and 16 lanes with distinct output files. Keep `--slots 4`, `--tokens 6`, `--batch 32`, `--sync`, `--cache-layout planes`, `--cache-control private`, `--read-span 4`, `--window-us 100` and `--repeats 4`. The tiny checkpoint used a 12 GiB storage reserve and 25% free-memory threshold. Use suitable reserves for the actual model and host.
 
+### Group work that is already waiting
+
+The third comparison showed a problem in the second half. Once stalls disappeared, requests stopped waiting for partners, but even adjacent work that had already arrived went back to separate transfers. With `--ready-groups`, the decision to wait and the decision to combine available work are separate.
+
+* Two unfinished lanes on the same layer allow a transfer up to the effective ceiling immediately. Take only a contiguous run containing the chosen expert. Every key must be absent and already selected. An isolated lane still uses the stall-based width. A wider transfer can contain keys from just one lane. It does not prove cross-request reuse.
+* The usual stall vote still controls deliberate waits. A warm width of one allows none. A hit or an immediately useful neighbor suppresses the wait at any width. With the default deadline rule, both narrow and wide turns now favor nearby layers within the same eligible set. Where space allows grouping, serve parked users of a cache slot before replacing it, even on a single-key miss. The [turn proof](service-model.md) still applies. A positive explicit sweep threshold retains its separate bound.
+* On the [recorded language example](route-lab.md), the worst time penalty over five prices and two objectives fell from 62.7% to 13.7%. These are simulated times. On a live machine, fewer batches can still cost more time.
+
+The [fourth comparison](../results/adaptive/ready/REPORT.md) ran 16 fixed controls, ordinary feedback and immediate grouping in the same executable. The settings match the preceding experiment. Each HTTP process handled four waves, two on a private copy with the Darwin cache hint and two with ordinary caching. Each direct engine took one ordinary-cache inbox. The 288 trials returned **13,824 matching replies** on the locally trained 1.5 MB Shakespeare checkpoint. Each fixed column uses its own best result. Positive rate changes favor immediate groups. Latencies and memory below belong to the new policy.
+
+| Lanes | Scope | Tasks/h | Best fixed tasks/h | Rate change | p95 ms | Slowest ms | Peak RSS MiB | Device reads/token |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | HTTP | 32,093 | 35,321 | −9.1% | 1,284.7 | 1,384.0 | 25.5 | 211.75 |
+| 8 | Engine | 68,189 | 84,220 | −19.0% | 869.7 | 958.1 | 25.5 | 51.53 |
+| 16 | HTTP | 33,464 | 37,085 | −9.8% | 2,260.6 | 2,496.2 | 36.7 | 236.88 |
+| 16 | Engine | 106,760 | 95,864 | +11.4% | 1,109.9 | 1,493.8 | 34.8 | 48.26 |
+
+At 16 lanes, the second half used 568 HTTP batches against 1,648 with ordinary feedback. Across both halves the new policy raised HTTP throughput 21.7% and reduced p95 by 50.5% against ordinary feedback. Both directions survived removing any one matched block. The slowest request improved by 51.0% in the pooled run but could get worse after an omission. At eight lanes even the second-half batch reduction from 1,227 to 563 came with a small increase in elapsed time from 7.73 to 7.79 seconds. The experiment changes grouping, ordering and eviction handling together.
+
+Against the strongest fixed controls, 16-lane HTTP p95 and maximum latency were 14.4% and 14.7% worse. The engine rate gain survived each block omission, but p95 and maximum latency were 10.5% and 37.7% worse in the pooled result. At eight lanes neither scope beat fixed on any of the four measures. Every one of the 144 HTTP trials had at least twice as many process read bytes in the first half as in the second. All eight candidate servers switched in both directions and made zero intentional waits across their 16 second-half waves.
+
+Device reads include all traffic on this busy Mac, divided by accepted tokens. There was no enforced RAM limit. The experiment supplies no estimate of physical reads attributable to Convoy and no basis for changing the default.
+
+[Inspect individual requests](../results/adaptive/ready/index.html) · [HTTP](../results/adaptive/ready/server.csv) · [Engine](../results/adaptive/ready/engine.csv) · [Fixed winners and omissions](../results/adaptive/ready/effects.csv) · [HTTP waves](../results/adaptive/ready/waves.csv) · [Raw eight-lane trials](../results/adaptive/ready/mixed-8.json) · [Raw sixteen-lane trials](../results/adaptive/ready/mixed-16.json)
+
+To repeat, add `--ready-groups` to the preceding eight- and 16-lane runs. The receipt labels the candidate `adaptive` and the separate feedback control `stall-only`. Neither can enter the fixed winners. Select **Feedback only** in the interactive report to compare matched requests across those two policies.
+
 ## Compare the same requests under changing conditions
 
 ```sh
@@ -185,7 +216,7 @@ To repeat with the current driver, run the command above at eight and 16 lanes w
 python3 -B -E -S bench/readstudy.py trial.json
 ```
 
-The [comparison](../bench/readstudy.py) requires the stock reference. Keep the model, context size, layout, slots, threads, batch size and compute mode identical. Each randomized block tests every integer width from one through the effective ceiling with zero and the configured grace, deduplicating equal settings. By default both cyclic and fixed deadline order run at each setting. The usual ceiling of four and nonzero grace therefore give 16 fixed controls. With an explicit positive sweep threshold there is only one order, giving eight. Older receipts retain their original grid. The adaptive arm starts anew for each block. The comparison names the best **tested** fixed control separately for each objective. It does not search all possible settings or retune on the evaluation replies.
+The [comparison](../bench/readstudy.py) requires the stock reference. Keep the model, context size, layout, slots, threads, batch size and compute mode identical. Each randomized block tests every integer width from one through the effective ceiling with zero and the configured grace, deduplicating equal settings. By default both cyclic and fixed deadline order run at each setting. The usual ceiling of four and nonzero grace therefore give 16 fixed controls. With an explicit positive sweep threshold there is only one order, giving eight. Older receipts retain their original grid. With `--ready-groups`, the driver adds a separate control using ordinary `--adaptive-reads`. Each adaptive arm starts anew for each block. The comparison names the best **tested** fixed control separately for each objective. It does not search all possible settings or retune on the evaluation replies.
 
 The built-in workload uses four waves per trial. Draw two groups of requests in a fixed shuffled order, then replay that ordered pair. The [local workload](#find-the-requests-that-got-slower) uses four complete passes instead. All policies see the same work within a block. Each HTTP trial keeps one server, private contexts, expert slots and persistent connections across the transition. Timing starts at simultaneous client release and includes consumption of the terminal response. Wave duration is the last completion. Timed output must match the separately audited text, token counts, input length and end reason. Check total ranks too. The direct engine takes one finite inbox in ordinary cache conditions and uses its own elapsed clock. Its per-request times start at admission. Its results are separate from the live cache experiment.
 
@@ -222,8 +253,10 @@ The [disconnect test](compatibility.md) uses real HTTP/1.1 streams on inherited 
 ```sh
 python3 -B -E -S tests/adaptive_churn.py --check results/graphs/adaptive-churn.json
 python3 -B -E -S tests/adaptive_churn.py --check results/graphs/uncached-churn.json
-python3 -B -E -S tests/adaptive_churn.py --language "$MODEL" --corpus "$CORPUS" --out build/churn-new.json
-python3 -B -E -S tests/adaptive_churn.py --language "$MODEL" --corpus "$CORPUS" --uncached --out build/churn-cold.json
+python3 -B -E -S tests/adaptive_churn.py --check results/graphs/ready-adaptive-churn.json
+python3 -B -E -S tests/adaptive_churn.py --check results/graphs/ready-uncached-churn.json
+python3 -B -E -S tests/adaptive_churn.py --language "$MODEL" --corpus "$CORPUS" --ready-groups --out build/churn-new.json
+python3 -B -E -S tests/adaptive_churn.py --language "$MODEL" --corpus "$CORPUS" --ready-groups --uncached --out build/churn-cold.json
 ```
 
 ## Regression checks
