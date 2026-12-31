@@ -20,6 +20,14 @@ Two related approaches illustrate why the admissible inputs matter. [CECAR](http
 
 The [compiled controller replay](controller-replay.md) checks the fixed scheduler against the independent CPU model at every transfer, destination and dispatch boundary. The [486-run receipt](../results/trace/CONTROLLER.md) covers two external trace sets. It also checks short reads and partial-transfer failures without model weights.
 
+## Serving requests that begin at different times
+
+[Efficient Serving of LLM Agents on MoE Models](https://arxiv.org/abs/2612.44757) groups work by known roles in an agent workflow and assigns the groups to GPU pools. Convoy has neither a role label nor knowledge of a future request. The question here is whether sharing survives on unrelated prompts using only decisions that have already arrived.
+
+[Tideway](https://arxiv.org/abs/2611.14848) manages host and GPU memory together with different layouts for prompt processing and decoding. [SSD-LLaMA](https://arxiv.org/abs/2609.18110) studies SSD, RAM and VRAM placement with CPU and GPU execution of the selected experts. Convoy's [prompt replay](prompt-traces.md) keeps one cache across both phases. Its comparison counts repeated positions in one prompt separately from distinct requests. Replay cannot measure the performance of either tiered system.
+
+[DraftExpert](https://arxiv.org/abs/2607.24434) studies how a longer proposed block can require more target experts at verification time. Here the decoder route file contains only the realized path. Joining the expert sets from adjacent accepted positions cannot tell us which additional experts a rejected proposal would have needed. The [verification study](#verification-sensitivity) distinguishes these quantities.
+
 ## Replay before native expert execution
 
 The first CPU replay used route traces from two independent collection efforts. No model was invoked by the replay. Exact upstream revisions, input SHA-256s, request order, available decode lengths and dimensions are in [sources.json](../results/trace/sources.json).

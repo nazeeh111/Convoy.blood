@@ -20,6 +20,8 @@ A single fixed configuration has to live with both conditions. For this example,
 
 The third command repeats the language sample with [immediate grouping](adaptive.md#group-work-that-is-already-waiting). Its worst penalty falls to **13.7%**, when the price per expert dominates. It ties both warm-cache times and finishes 7.4% behind the fastest fixed choice when delays rotate. The JSON output includes both feedback policies alongside the same 16 fixed controls, for 90 combinations. The fixed candidate remains the same.
 
+Use [`--selections FILE`](selections.md) for other models, including architectures the server cannot load. Use `--archive olmoe` or `--archive granite` with [pinned local routes](prompt-traces.md#reproduce). Add `--plan` to validate the input and count work before simulating the grid.
+
 ## Isolate a slowdown
 
 ```sh

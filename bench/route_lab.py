@@ -1,4 +1,4 @@
-"""Compare scheduling on audited decoder choices with no further model reads.
+"""Compare schedules on recorded expert choices with no further model reads.
 
 Use the bundled public routes with ./convoy replay or probe a local checkpoint
 with ./convoy doctor --model MODEL.gguf --replay. No measured latency or SSD
@@ -116,14 +116,38 @@ def score(grid, arms):
                 limiting_case={k:witness[k] for k in (robust, "adaptive")})
 
 
-def analyze(rows, plan, batch, window, sweep=0, *, explain=False, include_prefill=False):
-    arms = settings(plan, window, sweep)
+def analyze(rows, plan, batch, window, sweep=0, *, explain=False, include_prefill=False, plan_only=False):
     offsets = []
     groups = decode_waves(rows, plan, batch, offsets=offsets, include_prefill=include_prefill)
+    return compare(groups, offsets, len(rows), plan, window, sweep, explain, include_prefill, plan_only)
+
+
+def selections(source, lanes, slots, width, window, sweep=0, *, ready=False,
+               explain=False, include_prefill=False, plan_only=False):
+    """Run each externally observed position once. Do not synthesize a terminal token."""
+    tasks, shape = source
+    require(1 <= lanes <= 16 and 1 <= len(tasks) <= 16, "invalid number of lanes or tasks")
+    if include_prefill:
+        require(all(task.prefill for task in tasks), "include prompt positions for every request or omit --include-prefill")
+    plan = dict(shape, lanes=lanes, slots=min(slots,shape["layers"]*shape["experts"]),
+                effective_span=min(shape["experts"],width,slots), ready_groups=ready)
+    groups, offsets = [], []
+    for start in range(0,len(tasks),lanes):
+        wave = [t if include_prefill else t.routes[t.prefill:] for t in tasks[start:start+lanes]]
+        if any(wave):
+            groups.append(wave + [[] for _ in range(lanes-len(wave))])
+            offsets.append(start)
+    result = compare(groups,offsets,len(tasks),plan,window,sweep,explain,include_prefill,plan_only)
+    result["geometry"] = shape
+    return result
+
+
+def compare(groups, offsets, tasks, plan, window, sweep, explain, include_prefill, plan_only):
+    arms = settings(plan, window, sweep)
     tokens = sum(len(seq)-(seq.prefill if include_prefill else 0)
                  for group in groups for seq in group if seq)//plan["layers"]
     common = dict(schema=1, clock="synthetic", scope="decode", waves=len(groups),
-                  tasks=len(rows), active=sum(bool(seq) for group in groups for seq in group),
+                  tasks=tasks, active=sum(bool(seq) for group in groups for seq in group),
                   decoder_steps=tokens, ranks=tokens*plan["layers"]*plan["top_k"],
                   lanes=plan["lanes"], slots=plan["slots"], width=plan["effective_span"],
                   grace_us=window, sweep_turns=sweep, ready_groups=plan.get("ready_groups", False))
@@ -133,6 +157,10 @@ def analyze(rows, plan, batch, window, sweep=0, *, explain=False, include_prefil
                       ranks=common["ranks"]+prefill)
     if not groups:
         return dict(common, status="empty")
+    if plan_only:
+        work = workload(plan, window, sweep)
+        work.update(grid_ranks=common["ranks"]*work["comparisons"], explain=explain)
+        return dict(common, status="plan", work=work)
     grid = {p:{name:evaluate(groups, plan, p, arm, sweep) for name, arm in arms.items()} for p in PROFILES}
     result = dict(common, status="ok", costs=grid, **score(grid, arms))
     if include_prefill:
@@ -155,9 +183,19 @@ def label(policy, sweep):
 
 def describe(result):
     if result["status"] == "empty":
-        return ["No decoder rows to replay. Try a longer continuation with --tokens or a different prompt."]
+        return ["No decoder rows to replay. Include prompt work with --include-prefill or use a longer continuation."]
     def count(field, noun):
         return f"{result[field]} {noun}" + ("" if result[field] == 1 else "s")
+
+    if result["status"] == "plan":
+        w = result["work"]
+        return [f"Validated {count('tasks','request')} across {count('waves','nonempty wave')}. "
+                f"{result['ranks']:,} ranks per comparison.",
+                f"{w['policies']} policies × {w['profiles']} prices = {w['comparisons']} comparisons. "
+                f"{w['grid_ranks']:,} rank destinations in the grid.",
+                "Additional decision replays depend on the observed losses." if w["explain"]
+                else "No additional decision replays requested.",
+                "No policy simulations or model reads performed."]
 
     lines = ["CPU replay of decoder routes with synthetic time and a cold start per wave.",
              f"{result['active']} of {count('tasks','task')} contributed {result['ranks']:,} selected ranks. "
@@ -207,27 +245,27 @@ def describe(result):
     return lines
 
 
-def archived(source, lanes, slots, width, window, sweep=0, *, ready=False, explain=False, include_prefill=False):
+def archived(source, lanes, slots, width, window, sweep=0, *, ready=False, explain=False, include_prefill=False, plan_only=False):
     rows, shape, batch = source
     plan = dict(shape, lanes=lanes, slots=min(slots,shape["layers"]*shape["experts"]),
                 effective_span=min(shape["experts"], width, slots), ready_groups=ready)
-    result = analyze(rows, plan, batch, window, sweep, explain=explain, include_prefill=include_prefill)
+    result = analyze(rows, plan, batch, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only)
     result["geometry"] = shape
     return result
 
 
-def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False, explain=False, include_prefill=False):
+def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False, explain=False, include_prefill=False, plan_only=False):
     if name == "capacity":
         from audit_log import capacity
         return archived(capacity(root), lanes, slots, width, window, sweep, ready=ready, explain=explain,
-                        include_prefill=include_prefill)
+                        include_prefill=include_prefill, plan_only=plan_only)
     path = root/"results/graphs/deadline-feedback.json"
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == SAMPLE, "the public example changed")
     rows = json.loads(raw)["references"][name]
     plan = dict(layers=3, experts=8, top_k=2, lanes=lanes, slots=min(24, slots),
                 effective_span=min(8, width, slots), ready_groups=ready)
-    return analyze(rows, plan, 32, window, sweep, explain=explain, include_prefill=include_prefill)
+    return analyze(rows, plan, 32, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only)
 
 
 def main(argv=None):
@@ -241,6 +279,11 @@ def main(argv=None):
     source.add_argument("--example", choices=["language", "cues", "capacity"], default="language")
     source.add_argument("--audit-log", type=Path,
                         help="Convoy engine --audit JSONL, or - for stdin. Requires --experts.")
+    source.add_argument("--selections", type=Path, help="local JSON Lines of selected expert IDs or - for stdin")
+    source.add_argument("--archive", choices=("olmoe","granite"),
+                        help="first four decoder inputs per lane from an existing local route archive")
+    p.add_argument("--trace-dir", type=Path, help="local directory for --archive, defaults to .local/traces in the checkout")
+    p.add_argument("--chunk", type=int, help="prompt positions per callback in --selections, default 64")
     p.add_argument("--experts", type=int, help="actual experts per layer in an engine audit")
     p.add_argument("--lanes", type=int, help="1–16, defaults to eight or the smaller task count")
     p.add_argument("--slots", type=int, default=4)
@@ -250,6 +293,7 @@ def main(argv=None):
     p.add_argument("--ready-groups", action="store_true", help="group already waiting lanes on warm turns too")
     p.add_argument("--explain", action="store_true", help="isolate and retest a decision behind each simulated loss")
     p.add_argument("--include-prefill", action="store_true", help="include all selected ranks in prompt chunks")
+    p.add_argument("--plan", action="store_true", help="validate work and count ranks without simulating the policies")
     p.add_argument("--json", action="store_true")
     o = p.parse_args(argv)
     if not 1 <= o.slots <= 65536 or not 1 <= o.read_span <= 16:
@@ -258,22 +302,43 @@ def main(argv=None):
         p.error("provide --audit-log and --experts together")
     if o.lanes is not None and not 1 <= o.lanes <= 16:
         p.error("choose 1–16 lanes")
+    if o.chunk is not None and (not o.selections or not o.include_prefill or not 1 <= o.chunk <= 64):
+        p.error("use --chunk 1 to 64 with --selections and --include-prefill")
+    if o.trace_dir is not None and not o.archive:
+        p.error("use --trace-dir with --archive")
     try:
-        if o.audit_log:
+        if o.selections or o.archive:
+            import selection_input as reader
+            if o.selections:
+                source = reader.load(o.selections, o.chunk or 64)
+            else:
+                source = reader.archive(o.trace_dir or ROOT/".local/traces", o.archive, o.lanes or 8)
+            result = selections(source, o.lanes or min(8,len(source[0])), o.slots, o.read_span, o.window_us,
+                                o.sweep_turns, ready=o.ready_groups, explain=o.explain,
+                                include_prefill=o.include_prefill, plan_only=o.plan)
+            if o.archive:
+                result.update(archive=o.archive, decode_inputs_per_request=4)
+            elif o.include_prefill:
+                result.update(chunk=o.chunk or 64)
+        elif o.audit_log:
             from audit_log import load
             source = load(o.audit_log, o.experts)
             result = archived(source, o.lanes or min(8, len(source[0])), o.slots, o.read_span, o.window_us,
-                              o.sweep_turns, ready=o.ready_groups, explain=o.explain, include_prefill=o.include_prefill)
+                              o.sweep_turns, ready=o.ready_groups, explain=o.explain, include_prefill=o.include_prefill, plan_only=o.plan)
         else:
             result = example(o.example, o.lanes or (2 if o.example == "capacity" else 8), o.slots, o.read_span,
                              o.window_us, o.sweep_turns, ready=o.ready_groups, explain=o.explain,
-                             include_prefill=o.include_prefill)
+                             include_prefill=o.include_prefill, plan_only=o.plan)
     except (OSError, ValueError) as err:
         p.error(str(err))
     if o.json:
         print(json.dumps(result, allow_nan=False, separators=(",", ":")))
     else:
-        if o.audit_log:
+        if o.archive:
+            print("Local archive ·", o.archive, "· first four recorded decoder inputs per request")
+        elif o.selections:
+            print("Local expert selections · supplied routes only, no inference or token check")
+        elif o.audit_log:
             print("Local engine audit · routing structure only, weight identity and token parity unverified")
         elif o.example == "capacity":
             print("Public sample · generated capacity fixture · two requests from a 36.23 GB file")

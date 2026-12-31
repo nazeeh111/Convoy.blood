@@ -58,6 +58,9 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/audit_input.py
 	"$(PYTHON)" -B -E -S tests/ragged.py
 	"$(PYTHON)" -B -E -S tests/prompt_replay.py --compiled
+	"$(PYTHON)" -B -E -S tests/trace_sources.py
+	"$(PYTHON)" -B -E -S tests/selection_replay.py
+	"$(PYTHON)" -B -E -S tests/recorded_routes.py
 	"$(PYTHON)" -B -E -S tests/controller.py
 	"$(PYTHON)" -B -E -S tests/deadline.py
 	"$(PYTHON)" -B -E -S tests/cache_bound.py

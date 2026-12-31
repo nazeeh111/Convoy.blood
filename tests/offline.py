@@ -194,7 +194,7 @@ def main():
     if not __debug__:raise SystemExit("Run without -O so all evidence assertions are active")
     timed_text=(RESULTS/"language/performance").is_dir()
     for script in ("replay","lookahead","draft_replay","extents","sweep_replay","meetings","retention","holdout","shadow",
-                   "controller","deadline","diagnostics","feedback_replay","feedback_decisions","ready_replay","route_lab","decision_examples","decision_graphs","audit_input","prompt_replay","live_feedback","cache_bound","wave_optimum","service_model","mixed_results","task_delays","storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
+                   "controller","deadline","diagnostics","feedback_replay","feedback_decisions","ready_replay","route_lab","decision_examples","decision_graphs","audit_input","prompt_replay","trace_sources","selection_replay","recorded_routes","live_feedback","cache_bound","wave_optimum","service_model","mixed_results","task_delays","storage","capacity","capacity_runner","benchmark","chat_benchmark","evidence",
                    "range_results","layout_results","order_results","control_results","graph_evidence","sharing","probe","churn","prefill","templates","explore","recall","swatch_plan","swatch_results","neon","effect_plot","consumer_bounds","runtime_plan","runtime_results",
                    "sampled_peak","language","language_runs","verification","branch_budget","decode_churn","language_figure",
                    "capacity_calibration","path_bounds","joint_paths","language_io","language_results"):

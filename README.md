@@ -12,6 +12,8 @@
 
 With Python 3.11 or newer, this runs [85 scheduling and cost combinations](docs/route-lab.md) on public decoder routes. No build or download is needed. The result identifies the fixed setting with the smallest worst penalty across total time and the slowest request. These are synthetic clocks. The [compiled test](results/trace/ordered/FEEDBACK.md) matched all 23,840,281 predicted events across 612 runs. Ordinary feedback beat the fastest fixed choice without losing on the worst request in one of 36 comparisons. [Immediate grouping](results/trace/ready/READY.md) did so in seven, including three gains of just 0.03%.
 
+**Bring your own routes.** [`./convoy replay --selections FILE --include-prefill --plan`](docs/selections.md) accepts just the expert IDs selected by any compatible top-k router. No prompts, token IDs or model access are needed. Drop `--plan` to compare schedules. In [376 compiled runs on pretrained OLMoE and Granite routes](docs/prompt-traces.md), immediate grouping lost to the fastest fixed setting in all eight comparisons that included the prompt and the first four decoder inputs.
+
 ### Find the decision that slowed a request
 
 ```sh
