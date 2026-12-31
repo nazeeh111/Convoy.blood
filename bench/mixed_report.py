@@ -256,11 +256,26 @@ def outputs(receipts):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("receipts", type=Path, nargs="+")
-    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("receipts", type=Path, nargs="*")
+    p.add_argument("--out", type=Path)
+    p.add_argument("--explain", action="store_true",
+                   help="find a smallest set of measured tasks proving a fixed-policy delay. Defaults to public runs.")
     p.add_argument("--check", action="store_true")
     opts = p.parse_args()
-    result = outputs([json.loads(path.read_text()) for path in opts.receipts])
+    if opts.check and not opts.out:
+        p.error("--check needs an existing --out folder")
+    if opts.explain:
+        import task_tradeoffs
+        public = Path(__file__).resolve().parents[1]/"results/adaptive/ready"
+        paths = opts.receipts or [public/f"mixed-{n}.json" for n in (8,16)]
+        result = task_tradeoffs.outputs([json.loads(path.read_text()) for path in paths], terminal=not opts.out)
+        if not opts.out:
+            print(result)
+            return
+    else:
+        if not opts.receipts or not opts.out:
+            p.error("provide receipts and --out, or use --explain to inspect the public runs")
+        result = outputs([json.loads(path.read_text()) for path in opts.receipts])
     if not opts.check:
         os.umask(0o077)
         opts.out.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -274,4 +289,10 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except FileExistsError:
+        raise SystemExit("Report output exists. Choose a fresh directory or use --check.") from None
+    except (OSError, ValueError, TypeError, IndexError, KeyError, RecursionError, ArithmeticError):
+        raise SystemExit("Cannot verify the inputs or output. Use complete matched receipts and a new "
+                         "directory, or --check with an existing report.") from None
