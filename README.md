@@ -10,7 +10,7 @@
 ./convoy replay
 ```
 
-With Python 3.11 or newer, this runs [85 scheduling and cost combinations](docs/route-lab.md) on public decoder routes. No build or download is needed. The result identifies the fixed setting with the smallest worst penalty across total time and the slowest request. These are synthetic clocks. The [compiled test](results/trace/ordered/FEEDBACK.md) matched all 23,840,281 predicted events across 612 runs. Feedback beat the fastest fixed choice without losing on the worst request in only one of 36 comparisons.
+With Python 3.11 or newer, this runs [85 scheduling and cost combinations](docs/route-lab.md) on public decoder routes. No build or download is needed. The result identifies the fixed setting with the smallest worst penalty across total time and the slowest request. These are synthetic clocks. The [compiled test](results/trace/ordered/FEEDBACK.md) matched all 23,840,281 predicted events across 612 runs. Ordinary feedback beat the fastest fixed choice without losing on the worst request in one of 36 comparisons. [Immediate grouping](results/trace/ready/READY.md) did so in seven, including three gains of just 0.03%.
 
 ## Check a model in one command
 

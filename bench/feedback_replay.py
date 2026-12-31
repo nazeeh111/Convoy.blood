@@ -147,11 +147,14 @@ def timeline(data, group, layers, profile, arm):
                 filtered=filtered, hits=hits, shared_destinations=joins)
 
 
-def replay(runtime, group, model, profile, name):
+def replay(runtime, group, model, profile, name, *, ready=False):
     exe, env = runtime
     experts, layers, top, steps, _ = MODELS[model]
     n = len(group)
     arm = ORDERED[name]
+    if ready:
+        require(name == "adaptive", "immediate groups require feedback")
+        arm = dict(arm, ready=True)
     packet = payload(group, layers, experts, (*PRICES[profile], GRAPH, 1), 0)
     magic = {"one-stripe": b"BRT5", "rotating": b"BRT6"}.get(profile, b"BRT4")
     args = [exe, "engine", "--model", "trace", "--lanes", n, "--ctx", 256, "--sync", "--slots", 8,
@@ -161,6 +164,8 @@ def replay(runtime, group, model, profile, name):
         args.append("--adaptive-reads")
     if arm.get("deadline"):
         args.append("--deadline-order")
+    if ready:
+        args.append("--ready-groups")
     # Produce the entire expected byte stream before starting the executable.
     expected, counters = predict(group, layers, profile, arm)
     p = subprocess.run(list(map(str, args)), input=magic+packet[4:], capture_output=True, timeout=600,
@@ -170,7 +175,7 @@ def replay(runtime, group, model, profile, name):
     m = json.loads(lines[-2])
     h = dict(zip(FIELDS, map(int, lines[-1].split()[1:]), strict=True))
     options = SimpleNamespace(read_span=arm["width"], window_us=arm["window"], sweep_turns=0, lanes=n)
-    validate(m, options, adaptive=arm["adaptive"], deadline=arm.get("deadline", False))
+    validate(m, options, adaptive=arm["adaptive"], deadline=arm.get("deadline", False), ready=ready)
     compare_events(expected, p.stdout)
     for k, predicted in counters.items():
         require(m[k] == predicted, f"predicted {k} {predicted}, observed {m[k]}")
@@ -192,6 +197,8 @@ def replay(runtime, group, model, profile, name):
                 "controller wait or group totals")
     t.update(filtered=m["adaptive_filtered_ns"], recovered=m["adaptive_recovered_ns"],
              turns=m["owner_turns"], tight=m["tight_turns"], near=m["layer_turns"], records=len(p.stdout)//6)
+    if ready:
+        t.update(ready_groups=m["adaptive_ready_groups"], ready_keys=m["adaptive_ready_keys"])
     return dict(model=model, lanes=n, profile=profile, policy=name, events=sha(p.stdout), routes=sha(packet[24:]),
                 gap=m["max_turn_gap"], final=m["adaptive_span"], peak=m["adaptive_peak_span"],
                 increases=m["adaptive_increases"],
@@ -237,7 +244,7 @@ def fingerprints():
     return out
 
 
-def check_row(row, case, inputs, ordered=False):
+def check_row(row, case, inputs, ordered=False, *, ready=False):
     model, n, profile, arm = case
     require([row[k] for k in ("model", "lanes", "profile", "policy")] == list(case), "wrong cohort order")
     require(row["routes"] == inputs[model, n] and len(bytes.fromhex(row["events"])) == 32, "unmatched ranks")
@@ -274,16 +281,33 @@ def check_row(row, case, inputs, ordered=False):
         require(row["recovered"] == 0 or (arm == "adaptive" and profile == "one-stripe"),
                 "spurious recovery")
     if arm == "adaptive":
-        require(row["final"] in (1, 2, 4) and max(row["last_width"]) <= row["peak"]
+        require(row["final"] in (1, 2, 4) and row["peak"] in (1, 2, 4)
                 and 1 <= row["final"] <= row["peak"] <= width
                 and row["increases"] >= 0 and row["decreases"] >= 0
                 and row["increases"]-row["decreases"] == {1:0, 2:1, 4:2}[row["final"]], "bad width history")
+        # The last actual range in a band can exceed the stall vote only
+        # through the immediate path. Even unlogged ranges must fit its totals.
+        peak = row["peak"]
+        extra = sum(row["loads"]) - sum(row["batches"])
+        minimum = [max(0, last-peak, loads-batches-(peak-1)*groups)
+                   for last, loads, batches, groups in zip(row["last_width"], row["loads"],
+                                                           row["batches"], row["groups"], strict=True)]
+        if ready:
+            groups, keys = row["ready_groups"], row["ready_keys"]
+            require(ordered and row["near"] == row["turns"] and
+                    type(groups) is int and type(keys) is int and
+                    sum(x > 0 for x in minimum) <= groups <= sum(row["groups"]) and
+                    max(groups, sum(minimum)) <= keys <= min(extra, groups*(width-1)) and
+                    (peak > 1 or (groups == sum(row["groups"]) and keys == extra)),
+                    "immediate groups inconsistent")
+        else:
+            require(not any(minimum) and (peak > 1 or not extra), "transfer exceeded stall width")
         # Integer division may leave one or two nanoseconds in the last matrix.
         if profile in ("one-stripe", "rotating"):
             require(row["filtered"]+row.get("recovered", 0) == time and not sum(row["waits"]),
                     "wrong stripe accounting")
             if profile == "rotating" or not ordered:
-                require(row["peak"] == 1 and not row.get("near"), "unconfirmed delay enabled grouping")
+                require(row["peak"] == 1 and (ready or not row.get("near")), "unconfirmed stall vote")
         else:
             require(row["filtered"] <= 2*sum(row["batches"]), "unexplained filter time")
     else:

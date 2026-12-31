@@ -107,3 +107,27 @@ The current grid adds [deadline order](service-model.md) at every fixed width an
 The [reference scheduler](../bench/policy_model.py) reads the route file before starting each test process. It only makes a row available to the simulated picker when that graph reaches its callback. Arrival offsets and later wakeups are functions of lane and position. Original ranks, an LRU cache, eviction assists, one-row grace, deadline reservations and the stall controller determine what the next event should be. The test compares the complete predicted byte stream with the executable. It also compares turn counts, filtered and restored time, width changes, observed gaps and clock totals. An [independent timeline reader](../bench/feedback_replay.py) still reconstructs completion times from the emitted events.
 
 This tests one synchronous decoder setting. It does not assert a deterministic order for thread scheduling, pipelined multiplies or production SSD timings. The [live audit](adaptive.md#what-ran-on-the-release-build) checks numerical parity and actual sharing separately. For a short local check with the public language rows and no downloaded routes, run `python3 -B -E -S bench/feedback_replay.py` after building.
+
+### What changes when waiting and grouping are separate?
+
+The [immediate grouping comparison](../results/trace/ready/READY.md) repeats all 612 controls in the [same executable](https://github.com/nazeeh111/Convoy.blood/tree/085f2819fc24e9f406d44e31d19566d9b5e48f9d) as the [live tests](adaptive.md#group-work-that-is-already-waiting). In each block, the earlier 17 runs must match every recorded field before adding one new run. Across 648 runs the independent model matched **25,130,376 events** and **9,294,480 original rank destinations**. The earlier controls are stored once. The new [receipt](../results/trace/ready/ready.json) pins those controls by digest.
+
+The new rule beat ordinary feedback on simulated rate without increasing the slowest completion in **18 of the 24 multi-lane cases**. It beat the strongest fixed rate while meeting the best fixed maximum in **7 of 36 cases** overall. Three of those seven gains were just 0.03% on the language checkpoint. Reusing the same routing rows with four price schedules makes these related sensitivity tests.
+
+| Recorded routes and changing prices | Rate change vs best fixed | Slowest improvement vs best fixed |
+| --- | ---: | ---: |
+| OLMoE, 16 lanes, rotating delay | +13.71% | +12.06% |
+| OLMoE, 16 lanes, cost per expert | −19.52% | −24.23% |
+| Granite, 12 lanes, rotating delay | −29.18% | −41.06% |
+| Granite, 12 lanes, cost per expert | +8.67% | +8.42% |
+
+On four OLMoE lanes under rotating delay the stall vote stayed at one. The controller still used 846 wider transfers with 1,068 additional selected keys and made no deliberate waits. The first checker rejected that valid execution by treating the vote as the actual transfer ceiling. The corrected check requires every grouped transfer and every extra key to be accounted for when the vote never leaves one. The [regression test](../tests/ready_replay.py) rejects mismatched counts, unexpected order changes and a wide transfer without the immediate path. The final run started with the corrected checker and verified its saved prefix when resumed.
+
+```sh
+python3 -B -E -S bench/ready_replay.py --check results/trace/ready
+python3 -B -E -S tests/ready_replay.py
+# After building with the pinned traces and NumPy available
+python3 -B bench/ready_replay.py --routes .local/traces --out build/new-ready-grid
+```
+
+The offline test reconstructs all 12 new language streams using only files in the repository. The full replay verifies both [external trace digests](research.md) before it starts. It replays decoder selections in memory with synthetic waits. It never transfers actual weights, enforces a host RAM cap or attributes SSD operations.
