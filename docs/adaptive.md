@@ -14,7 +14,7 @@ MODEL=/path/to/local.gguf
 ./convoy doctor --model "$MODEL" --replay
 ```
 
-[Route replay](route-lab.md) checks candidate policies on the actual decoder selections from the probe. It performs no additional model reads. Use `./convoy replay` to try it before building.
+[Route replay](route-lab.md) checks candidate policies on the actual decoder selections from the probe. It performs no additional model reads. Use `./convoy replay` to try it before building. With `--explain`, the [decision analysis](decision.md) reruns individual choices in memory and checks the effect on every other task.
 
 The plan reads metadata only. It reports slots, rounded private KV, the number of planned requests and worst-case logical expert bytes over those requests. That byte count allows every layer to miss again on the next row. It is neither space allocated on disk nor a prediction of drive traffic. The [payload budget](preflight.md) leaves runtime scratch and OS caches outside the estimate. By default the diagnostic uses up to four lanes, a 256-token context, eight slots and half the estimated available memory for payload. A smaller fit may reduce an *implicit* lane count. An explicit `--lanes` or `--ctx` stays fixed. Inspect the proposed values before transferring them to serving.
 

@@ -132,11 +132,13 @@ def cli(live):
         if live:
             args = ["--model", ROOT/"examples/cues.gguf", "--lanes", 2, "--prompts", ROOT/"examples/workload.json",
                     "--batch", 32, "--tokens", 4, "--slots", 4]
-            plan = read("replay", *args, "--plan")
+            plan = read("replay", *args, "--plan", "--explain")
             assert plan["work"]["trials"] == 0 and plan["work"]["replay"]["comparisons"] == 85
             assert "replay" not in plan and "audit" not in plan
-            run = read("doctor", "--replay", *args)
+            assert plan["work"]["replay"]["explain"] is True
+            run = read("doctor", "--explain", *args)
             r = run["replay"]
+            assert set(r["explanation"]) == {"elapsed_ns", "slowest_ns", "paired_ns"}
             assert r["ranks"] == run["audit"]["aligned"]["decode_ranks"]
             assert r["tasks"] == run["http"]["streams"] == 5 and r["lanes"] == 2
             assert run["work"] == plan["work"]

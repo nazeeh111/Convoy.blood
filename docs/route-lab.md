@@ -20,13 +20,23 @@ A single fixed configuration has to live with both conditions. For this example,
 
 The third command repeats the language sample with [immediate grouping](adaptive.md#group-work-that-is-already-waiting). Its worst penalty falls to **13.7%**, when the price per expert dominates. It ties both warm-cache times and finishes 7.4% behind the fastest fixed choice when delays rotate. The JSON output includes both feedback policies alongside the same 16 fixed controls, for 90 combinations. The fixed candidate remains the same.
 
+## Isolate a slowdown
+
+```sh
+./convoy replay --ready-groups --explain
+./convoy replay --example capacity --ready-groups --explain
+./convoy replay --audit-log results/capacity/first.jsonl --experts 224 --explain
+```
+
+The [decision analysis](decision.md) finds one choice contributing to each loss and replays that change alone. It shows the time saved or lost through completion and checks all other tasks for new delays. The first command uses the language sample. The next two use recorded decoder rows from the generated capacity test. Use your own saved `engine --audit` output with the corresponding expert count. The local file can contain private text, IDs and routes. Keep it private.
+
 ## Check your own prompts
 
 After the [normal build](../README.md#run-the-server), use your local GGUF and a small set of actual tasks.
 
 ```sh
 ./convoy replay --model "$MODEL" --prompts examples/workload.json --lanes 2 --plan
-./convoy replay --model "$MODEL" --prompts examples/workload.json --lanes 2
+./convoy replay --model "$MODEL" --prompts examples/workload.json --lanes 2 --explain
 ```
 
 This is shorthand for `./convoy doctor --replay`. The metadata plan includes the number of simulated comparisons. The normal probe still reads weights for the single-sequence reference, engine audit and HTTP streams. The replay runs in memory afterward. For an independent check of every router rank, build the stock callback with `make baseline`. The fallback checks generated token IDs and obtains actual routes from the Convoy engine.

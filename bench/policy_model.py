@@ -117,7 +117,7 @@ def predict(group, layers, profile, arm, slots=8):
     return log, counters
 
 
-def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
+def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0, intervention=None):
     """One cold, independent wave. Empty lanes keep their places in the ring."""
     n = len(group)
     rows = list(map(len, group))
@@ -133,11 +133,8 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
     due = arrival.copy()
     finish = [0]*n
     total = sum(rows)*top
-    adaptive = arm["adaptive"]
-    ordered = not sweep and (adaptive or arm.get("deadline", False))
-    immediate = arm.get("ready", False)
+    primary = arm
     bonus_groups = bonus_keys = 0
-    window = 1_000*arm["window"]
     feedback = Reference(arm["width"])
     cache = OrderedDict()
     pos, sample = [0]*n, [True]*n
@@ -214,8 +211,23 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
             if not check_inbox:
                 wait(0)
             continue
+        # An intervention can switch rules only at a real opportunity to
+        # wait or issue work. Empty polls never consume one of these choices.
+        watching = False
+        if intervention is not None:
+            arm = intervention.choose(primary)
+            watching = intervention.watching
+            if watching:
+                intervention.snapshot(now, done, turn, cursor, pivot, board, cache, feedback,
+                                      pos, due, sample, finish, eof, batches, waits=wait_calls)
+        adaptive = arm["adaptive"]
+        immediate = arm.get("ready", False)
+        window = 1_000*arm["window"]
         width = feedback.width if adaptive else arm["width"]
-        near = not adaptive or immediate or width > 1
+        near = (immediate or width > 1) if adaptive else arm.get("deadline", False)
+        # After an arbitrary prefix a cyclic preference must still respect
+        # the deadlines it inherits. Check even the all-fixed endpoint.
+        ordered = not sweep and (adaptive or near or intervention is not None)
         forced = False
         if sweep:
             owner, forced = sweep_owner(board, cursor, pivot, layers, turn, sweep)
@@ -241,7 +253,10 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
                         break
             micros = (left+(0 if adaptive else 999))//1000
             if micros > 0:
+                start = now
                 wait(micros)
+                if watching:
+                    intervention.action = dict(kind="wait", limit_us=micros, elapsed_ns=now-start)
                 continue
         turn += 1
         nearby += int(ordered and near)
@@ -282,6 +297,12 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
                     capture(j, turn if wide_path else turn-1)
             for offset in range(count):
                 dispatch(layer, first+(anchor-first+offset)%count, True)
+        if watching:
+            intervention.action = dict(kind="hit" if hit else "read", lane=owner+1,
+                                       layer=layer, width=0 if hit else count,
+                                       anchor_offset=0 if hit else anchor-first,
+                                       drain=False if hit else wide_path, elapsed_ns=now-start,
+                                       ranks=done-intervention.before["ranks"])
         for j in active:
             if board[j].mask or not board[j].started:
                 continue
@@ -291,14 +312,19 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
             sample[j] = pos[j]%layers == 0
             if pos[j] == rows[j]:
                 finish[j] = now-arrival[j]
+                if intervention is not None:
+                    intervention.complete(j, now, arrival[j], done, loads, batches, read_ns, wait_ns, idle_ns)
             extra = 300 if (pos[j]+11*j)%17 == 0 else 0
             due[j] = now+3_000*(50+(37*j+19*pos[j])%101+extra)
-        if adaptive:
+        if adaptive or intervention is not None:
+            # The isolated one-choice test returns to the original policy
+            # with the dwell time it actually observed on that choice.
             feedback.observe(stripes, now-start, count)
     if (pos != rows or done != total or gap > n+sweep or hits+loads != dispatches or
             any(bool(length) != bool(t) for length, t in zip(rows, finish, strict=True)) or
             now != 5_000*total+read_ns+wait_ns+idle_ns):
         raise ValueError("incomplete reference, unbalanced time or overdue row")
+    adaptive = primary["adaptive"]
     counters = dict(owner_turns=turn, max_turn_gap=gap, tight_turns=tight, layer_turns=nearby,
                     urgent_turns=urgent, rank_outputs=done, decode_shared_reads=shared, dispatches=dispatches,
                     fetches=loads, hits=hits, read_ns=read_ns, read_batches=batches, elapsed_ns=now,
@@ -308,6 +334,6 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0):
                     adaptive_decreases=feedback.decreases, adaptive_slow_windows=feedback.slow,
                     adaptive_fast_windows=feedback.fast, adaptive_peak_span=feedback.peak if adaptive else 0,
                     adaptive_span=feedback.width if adaptive else 0)
-    if immediate:
+    if primary.get("ready"):
         counters.update(adaptive_ready_groups=bonus_groups, adaptive_ready_keys=bonus_keys)
     return log, counters, dict(completion=finish, wait_ns=wait_ns, idle_ns=idle_ns, groups=groups)

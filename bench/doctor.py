@@ -555,6 +555,8 @@ def options(argv):
                    help="allow immediate groups across ready lanes, add the original feedback control in --compare")
     p.add_argument("--replay", action="store_true",
                    help="compare schedules on this probe's decoder routes with no additional weight reads")
+    p.add_argument("--explain", action="store_true",
+                   help="replay decoder routes and retest a decision behind each simulated loss")
     p.add_argument("--fit", action="store_true",
                    help="test the observed working set or the largest partial cache within both byte limits")
     p.add_argument("--lanes", type=int, help="1–16, fit up to four when omitted")
@@ -584,6 +586,7 @@ def options(argv):
     g.add_argument("--min-free-percent", type=int, default=16 if sys.platform == "darwin" else 0)
     g.add_argument("--out", type=Path, help="write an aggregate JSON receipt to a new file")
     o = p.parse_args(argv)
+    o.replay |= o.explain
     o.automatic_lanes = o.lanes is None
     if o.automatic_lanes:
         o.lanes = 4
@@ -633,6 +636,8 @@ def describe(doc):
             replay = work["replay"]
             lines.append(f"CPU replay adds up to {replay['comparisons']} simulated comparisons "
                          "with no additional model loads.")
+            if replay.get("explain"):
+                lines.append("Extra CPU replays will isolate one decision per losing objective.")
         if not work["fits_audit"]:
             lines.append("The audit would exceed --max-audit-ranks. Reduce --ctx or probe fewer tasks.")
         lines.append("Metadata only. No inference ran.")
@@ -757,6 +762,8 @@ def examine(o):
         if o.replay:
             from route_lab import workload as replay_work
             doc["work"]["replay"] = replay_work(plan, o.window_us, o.sweep_turns)
+            if o.explain:
+                doc["work"]["replay"]["explain"] = True
     if plan["within_limits"] and not o.plan:
         require(doc["work"]["fits_audit"],
                 "route audit exceeds --max-audit-ranks, reduce --ctx or probe fewer tasks")
@@ -772,7 +779,7 @@ def examine(o):
         doc["http"] = live(o, tasks, rows, cap)
         if o.replay:
             from route_lab import analyze
-            doc["replay"] = analyze(rows, plan, o.batch, o.window_us, o.sweep_turns)
+            doc["replay"] = analyze(rows, plan, o.batch, o.window_us, o.sweep_turns, explain=o.explain)
             delta(cap.initial, cap.sample())
         if o.fit:
             require(identity(o.model) == src, "model changed before cache confirmation")

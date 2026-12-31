@@ -35,7 +35,7 @@ def workload(plan, window, sweep):
     return dict(profiles=len(PROFILES), policies=count, comparisons=count*len(PROFILES))
 
 
-def decode_waves(rows, plan, batch):
+def decode_waves(rows, plan, batch, *, offsets=None):
     """Remove prompt work, never cut a generated tail to the shortest reply."""
     depth, n = plan["layers"], plan["lanes"]
     require(1 <= n <= 16 and 1 <= len(rows) <= 16, "invalid number of tasks or lanes")
@@ -48,6 +48,8 @@ def decode_waves(rows, plan, batch):
             group[lane] = row["routes"][first:]
         if any(group):
             groups.append(group)
+            if offsets is not None:
+                offsets.append(start)
     return groups
 
 
@@ -102,9 +104,10 @@ def score(grid, arms):
                 limiting_case={k:witness[k] for k in (robust, "adaptive")})
 
 
-def analyze(rows, plan, batch, window, sweep=0):
+def analyze(rows, plan, batch, window, sweep=0, *, explain=False):
     arms = settings(plan, window, sweep)
-    groups = decode_waves(rows, plan, batch)
+    offsets = []
+    groups = decode_waves(rows, plan, batch, offsets=offsets)
     tokens = sum(len(seq) for group in groups for seq in group)//plan["layers"]
     common = dict(schema=1, clock="synthetic", scope="decode", waves=len(groups),
                   tasks=len(rows), active=sum(bool(seq) for group in groups for seq in group),
@@ -114,7 +117,11 @@ def analyze(rows, plan, batch, window, sweep=0):
     if not tokens:
         return dict(common, status="empty")
     grid = {p:{name:evaluate(groups, plan, p, arm, sweep) for name, arm in arms.items()} for p in PROFILES}
-    return dict(common, status="ok", costs=grid, **score(grid, arms))
+    result = dict(common, status="ok", costs=grid, **score(grid, arms))
+    if explain:
+        import decision
+        result["explanation"] = decision.explain(result, groups, offsets, plan, arms, sweep)
+    return result
 
 
 def label(policy, sweep):
@@ -126,9 +133,12 @@ def label(policy, sweep):
 def describe(result):
     if result["status"] == "empty":
         return ["No decoder rows to replay. Try a longer continuation with --tokens or a different prompt."]
+    def count(field, noun):
+        return f"{result[field]} {noun}" + ("" if result[field] == 1 else "s")
+
     lines = ["CPU replay of decoder routes with synthetic time and a cold start per wave.",
-             f"{result['active']} of {result['tasks']} tasks contributed {result['ranks']:,} selected ranks. "
-             f"{result['waves']} waves, {result['slots']} slots and {result['lanes']} lanes.",
+             f"{result['active']} of {count('tasks','task')} contributed {result['ranks']:,} selected ranks. "
+             f"{count('waves','wave')}, {count('slots','slot')} and {count('lanes','lane')}.",
              "Each fixed label gives order, width and wait ceiling in μs. Lower times are better.",
              "Price                 Best total      Best slowest   Feedback time vs best fixed",
              "                                                        Total   Slowest"]
@@ -152,17 +162,33 @@ def describe(result):
                   f"Worst feedback difference {best['adaptive']:+.1f}% for {metric} "
                   f"under {PROFILES[row['profile']].lower()}.",
                   "Only a live comparison can test throughput, memory pressure and physical reads."])
+    if "explanation" in result:
+        import decision
+        lines.extend(decision.describe(result["explanation"], PROFILES,
+                                       lambda k: label(k, result["sweep_turns"])))
     return lines
 
 
-def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False):
+def archived(source, lanes, slots, width, window, sweep=0, *, ready=False, explain=False):
+    rows, shape, batch = source
+    plan = dict(shape, lanes=lanes, slots=min(slots,shape["layers"]*shape["experts"]),
+                effective_span=min(shape["experts"], width, slots), ready_groups=ready)
+    result = analyze(rows, plan, batch, window, sweep, explain=explain)
+    result["geometry"] = shape
+    return result
+
+
+def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False, explain=False):
+    if name == "capacity":
+        from audit_log import capacity
+        return archived(capacity(root), lanes, slots, width, window, sweep, ready=ready, explain=explain)
     path = root/"results/graphs/deadline-feedback.json"
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == SAMPLE, "the public example changed")
     rows = json.loads(raw)["references"][name]
     plan = dict(layers=3, experts=8, top_k=2, lanes=lanes, slots=min(24, slots),
                 effective_span=min(8, width, slots), ready_groups=ready)
-    return analyze(rows, plan, 32, window, sweep)
+    return analyze(rows, plan, 32, window, sweep, explain=explain)
 
 
 def main(argv=None):
@@ -172,27 +198,49 @@ def main(argv=None):
         from doctor import main as diagnose
         return diagnose(["--replay", *argv])
     p = argparse.ArgumentParser(prog="./convoy replay", description=__doc__)
-    p.add_argument("--example", choices=["language", "cues"], default="language")
-    p.add_argument("--lanes", type=int, default=8)
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--example", choices=["language", "cues", "capacity"], default="language")
+    source.add_argument("--audit-log", type=Path,
+                        help="Convoy engine --audit JSONL, or - for stdin. Requires --experts.")
+    p.add_argument("--experts", type=int, help="actual experts per layer in an engine audit")
+    p.add_argument("--lanes", type=int, help="1–16, defaults to eight or the smaller task count")
     p.add_argument("--slots", type=int, default=4)
     p.add_argument("--read-span", type=int, default=4)
     p.add_argument("--window-us", type=int, default=100)
     p.add_argument("--sweep-turns", type=int, default=0)
     p.add_argument("--ready-groups", action="store_true", help="group already waiting lanes on warm turns too")
+    p.add_argument("--explain", action="store_true", help="isolate and retest a decision behind each simulated loss")
     p.add_argument("--json", action="store_true")
     o = p.parse_args(argv)
     if not 1 <= o.slots <= 65536 or not 1 <= o.read_span <= 16:
         p.error("choose 1–65536 slots and a read width of 1–16")
+    if bool(o.audit_log) != (o.experts is not None):
+        p.error("provide --audit-log and --experts together")
+    if o.lanes is not None and not 1 <= o.lanes <= 16:
+        p.error("choose 1–16 lanes")
     try:
-        result = example(o.example, o.lanes, o.slots, o.read_span, o.window_us, o.sweep_turns, ready=o.ready_groups)
+        if o.audit_log:
+            from audit_log import load
+            source = load(o.audit_log, o.experts)
+            result = archived(source, o.lanes or min(8, len(source[0])), o.slots, o.read_span, o.window_us,
+                              o.sweep_turns, ready=o.ready_groups, explain=o.explain)
+        else:
+            result = example(o.example, o.lanes or (2 if o.example == "capacity" else 8), o.slots, o.read_span,
+                             o.window_us, o.sweep_turns, ready=o.ready_groups, explain=o.explain)
     except (OSError, ValueError) as err:
         p.error(str(err))
     if o.json:
         print(json.dumps(result, allow_nan=False, separators=(",", ":")))
     else:
-        print("Public sample ·", o.example)
+        if o.audit_log:
+            print("Local engine audit · routing structure only, weight identity and token parity unverified")
+        elif o.example == "capacity":
+            print("Public sample · generated capacity fixture · two requests from a 36.23 GB file")
+        else:
+            print("Public sample ·", o.example)
         print(*describe(result), sep="\n")
-        print("To replay your own routes, use ./convoy doctor --model MODEL.gguf --replay.")
+        if not o.audit_log:
+            print("Use --model MODEL.gguf for a live check or --audit-log FILE --experts N for saved routes.")
 
 
 if __name__ == "__main__":

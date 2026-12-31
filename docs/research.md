@@ -14,6 +14,10 @@ A router selects *K* experts per token and layer. Two prompts can have unrelated
 
 Two related approaches illustrate why the admissible inputs matter. [CECAR](https://arxiv.org/abs/2611.20119) uses predicted reuse distance to guide both routing and cache management. [SpecPrefetch](https://arxiv.org/abs/2607.24787) separates the predictor for transfers from the original router for execution. Convoy keeps the original routing **and** requires a pending destination for every key before the transfer begins. It uses future keys only after inference to [bound what replacement could save](wave-optimum.md).
 
+[CCAMoE](https://arxiv.org/abs/2611.28550) drafts with experts already resident, uses those proposals to guide transfers and adjusts draft length to account for verification costs. One question for a non-speculative system is how much of the observed stall can be avoided by changing a single choice over already selected work. The [decision analysis](decision.md) tests that narrower question on the original decoder paths. It makes no estimate of draft acceptance.
+
+[Zeno](https://www.usenix.org/conference/nsdi19/presentation/wu) studies delays that originate outside a request's own path. In Convoy's language replay the slowest request changes when a different lane waits. The test follows the same delayed request across schedules and recomputes every lane's completion to detect a cost shifted to another client. This is a comparison under the replay clock. It cannot explain an arbitrary wall-clock stall on a live machine.
+
 The [compiled controller replay](controller-replay.md) checks the fixed scheduler against the independent CPU model at every transfer, destination and dispatch boundary. The [486-run receipt](../results/trace/CONTROLLER.md) covers two external trace sets. It also checks short reads and partial-transfer failures without model weights.
 
 ## Replay before native expert execution
