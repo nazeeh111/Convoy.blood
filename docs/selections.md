@@ -13,6 +13,8 @@ The first request has two prompt positions. At position one, the first routed la
 
 Use `--plan` first on a longer trace. It checks the input and counts the work without running each policy. The example above gives 90 comparisons and 1,800 rank destinations. `--explain` can require additional replays.
 
+For a specific pair, run [`./convoy map --selections choices.jsonl --pair 1 2 --out budget.html`](residency.md). It checks the least number of slots that could avoid reloading a key. For the full group add [`--bounds`](load-limits.md) to the replay command. Both use the recorded routes and leave the live scheduler untouched.
+
 ## From a router trace
 
 Suppose you have one pair of integer arrays per request, one for the prompt and one for decoder inputs. Provide each array in **position, routed layer, rank** order. Keep the original top-k ordering and the model's expert count. For example, this loop over NumPy arrays can write to a pipe.

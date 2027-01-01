@@ -116,14 +116,14 @@ def score(grid, arms):
                 limiting_case={k:witness[k] for k in (robust, "adaptive")})
 
 
-def analyze(rows, plan, batch, window, sweep=0, *, explain=False, include_prefill=False, plan_only=False):
+def analyze(rows, plan, batch, window, sweep=0, *, explain=False, include_prefill=False, plan_only=False, bounds=None):
     offsets = []
     groups = decode_waves(rows, plan, batch, offsets=offsets, include_prefill=include_prefill)
-    return compare(groups, offsets, len(rows), plan, window, sweep, explain, include_prefill, plan_only)
+    return compare(groups, offsets, len(rows), plan, window, sweep, explain, include_prefill, plan_only, bounds)
 
 
 def selections(source, lanes, slots, width, window, sweep=0, *, ready=False,
-               explain=False, include_prefill=False, plan_only=False):
+               explain=False, include_prefill=False, plan_only=False, bounds=None):
     """Run each externally observed position once. Do not synthesize a terminal token."""
     tasks, shape = source
     require(1 <= lanes <= 16 and 1 <= len(tasks) <= 16, "invalid number of lanes or tasks")
@@ -137,12 +137,12 @@ def selections(source, lanes, slots, width, window, sweep=0, *, ready=False,
         if any(wave):
             groups.append(wave + [[] for _ in range(lanes-len(wave))])
             offsets.append(start)
-    result = compare(groups,offsets,len(tasks),plan,window,sweep,explain,include_prefill,plan_only)
+    result = compare(groups,offsets,len(tasks),plan,window,sweep,explain,include_prefill,plan_only,bounds)
     result["geometry"] = shape
     return result
 
 
-def compare(groups, offsets, tasks, plan, window, sweep, explain, include_prefill, plan_only):
+def compare(groups, offsets, tasks, plan, window, sweep, explain, include_prefill, plan_only, bounds):
     arms = settings(plan, window, sweep)
     tokens = sum(len(seq)-(seq.prefill if include_prefill else 0)
                  for group in groups for seq in group if seq)//plan["layers"]
@@ -160,7 +160,13 @@ def compare(groups, offsets, tasks, plan, window, sweep, explain, include_prefil
     if plan_only:
         work = workload(plan, window, sweep)
         work.update(grid_ranks=common["ranks"]*work["comparisons"], explain=explain)
+        if bounds:
+            from headroom import dimensions
+            work["bounds"] = dimensions(groups,plan,bounds)
         return dict(common, status="plan", work=work)
+    if bounds:
+        import headroom
+        require(common["ranks"] <= headroom.MAX_RANKS, "load bounds support up to 1,048,576 selected ranks")
     grid = {p:{name:evaluate(groups, plan, p, arm, sweep) for name, arm in arms.items()} for p in PROFILES}
     result = dict(common, status="ok", costs=grid, **score(grid, arms))
     if include_prefill:
@@ -169,6 +175,8 @@ def compare(groups, offsets, tasks, plan, window, sweep, explain, include_prefil
         fixed = [k for k, a in arms.items() if not a["adaptive"]]
         for price, values in grid.items():
             result["winners"][price]["slowest_prefill_ns"] = min(fixed, key=lambda k: values[k]["slowest_prefill_ns"])
+    if bounds:
+        headroom.attach(result,groups,plan,bounds,offsets)
     if explain:
         import decision
         result["explanation"] = decision.explain(result, groups, offsets, plan, arms, sweep)
@@ -189,13 +197,18 @@ def describe(result):
 
     if result["status"] == "plan":
         w = result["work"]
-        return [f"Validated {count('tasks','request')} across {count('waves','nonempty wave')}. "
+        lines = [f"Validated {count('tasks','request')} across {count('waves','nonempty wave')}. "
                 f"{result['ranks']:,} ranks per comparison.",
                 f"{w['policies']} policies × {w['profiles']} prices = {w['comparisons']} comparisons. "
                 f"{w['grid_ranks']:,} rank destinations in the grid.",
                 "Additional decision replays depend on the observed losses." if w["explain"]
                 else "No additional decision replays requested.",
                 "No policy simulations or model reads performed."]
+        if "bounds" in w:
+            b=w["bounds"]
+            lines.append(f"Load bounds can check up to {b['planned_pairs']:,} of {b['pairs']:,} pairs "
+                         f"using {b['evaluator']}. The complete pair grid has {b['states']:,} cells.")
+        return lines
 
     lines = ["CPU replay of decoder routes with synthetic time and a cold start per wave.",
              f"{result['active']} of {count('tasks','task')} contributed {result['ranks']:,} selected ranks. "
@@ -238,6 +251,9 @@ def describe(result):
             lines.append(f"{title:<21} {v['all_shared_loads']:>8,} {v['prefill_shared_loads']:>13,} "
                          f"{v['shared_loads']:>14,} {v['mixed_loads']:>7,} {v['slowest_prefill_ns']/1000:>16,.1f} {diff:>+9.1f}%")
         lines.append("Pair types can overlap. Last prefill is the longest time to finish prompt ranks.")
+    if "load_bound" in result:
+        import headroom
+        lines.extend(headroom.describe(result["load_bound"],PROFILES))
     if "explanation" in result:
         import decision
         lines.extend(decision.describe(result["explanation"], PROFILES,
@@ -245,27 +261,27 @@ def describe(result):
     return lines
 
 
-def archived(source, lanes, slots, width, window, sweep=0, *, ready=False, explain=False, include_prefill=False, plan_only=False):
+def archived(source, lanes, slots, width, window, sweep=0, *, ready=False, explain=False, include_prefill=False, plan_only=False, bounds=None):
     rows, shape, batch = source
     plan = dict(shape, lanes=lanes, slots=min(slots,shape["layers"]*shape["experts"]),
                 effective_span=min(shape["experts"], width, slots), ready_groups=ready)
-    result = analyze(rows, plan, batch, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only)
+    result = analyze(rows, plan, batch, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only, bounds=bounds)
     result["geometry"] = shape
     return result
 
 
-def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False, explain=False, include_prefill=False, plan_only=False):
+def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False, explain=False, include_prefill=False, plan_only=False, bounds=None):
     if name == "capacity":
         from audit_log import capacity
         return archived(capacity(root), lanes, slots, width, window, sweep, ready=ready, explain=explain,
-                        include_prefill=include_prefill, plan_only=plan_only)
+                        include_prefill=include_prefill, plan_only=plan_only, bounds=bounds)
     path = root/"results/graphs/deadline-feedback.json"
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == SAMPLE, "the public example changed")
     rows = json.loads(raw)["references"][name]
     plan = dict(layers=3, experts=8, top_k=2, lanes=lanes, slots=min(24, slots),
                 effective_span=min(8, width, slots), ready_groups=ready)
-    return analyze(rows, plan, 32, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only)
+    return analyze(rows, plan, 32, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only, bounds=bounds)
 
 
 def main(argv=None):
@@ -294,6 +310,8 @@ def main(argv=None):
     p.add_argument("--explain", action="store_true", help="isolate and retest a decision behind each simulated loss")
     p.add_argument("--include-prefill", action="store_true", help="include all selected ranks in prompt chunks")
     p.add_argument("--plan", action="store_true", help="validate work and count ranks without simulating the policies")
+    p.add_argument("--bounds", nargs="?", const="python", choices=("python","native"),
+                   help="bound remaining expert loads offline. Native compiles a temporary C++ checker for larger grids")
     p.add_argument("--json", action="store_true")
     o = p.parse_args(argv)
     if not 1 <= o.slots <= 65536 or not 1 <= o.read_span <= 16:
@@ -315,7 +333,7 @@ def main(argv=None):
                 source = reader.archive(o.trace_dir or ROOT/".local/traces", o.archive, o.lanes or 8)
             result = selections(source, o.lanes or min(8,len(source[0])), o.slots, o.read_span, o.window_us,
                                 o.sweep_turns, ready=o.ready_groups, explain=o.explain,
-                                include_prefill=o.include_prefill, plan_only=o.plan)
+                                include_prefill=o.include_prefill, plan_only=o.plan, bounds=o.bounds)
             if o.archive:
                 result.update(archive=o.archive, decode_inputs_per_request=4)
             elif o.include_prefill:
@@ -324,11 +342,11 @@ def main(argv=None):
             from audit_log import load
             source = load(o.audit_log, o.experts)
             result = archived(source, o.lanes or min(8, len(source[0])), o.slots, o.read_span, o.window_us,
-                              o.sweep_turns, ready=o.ready_groups, explain=o.explain, include_prefill=o.include_prefill, plan_only=o.plan)
+                              o.sweep_turns, ready=o.ready_groups, explain=o.explain, include_prefill=o.include_prefill, plan_only=o.plan, bounds=o.bounds)
         else:
             result = example(o.example, o.lanes or (2 if o.example == "capacity" else 8), o.slots, o.read_span,
                              o.window_us, o.sweep_turns, ready=o.ready_groups, explain=o.explain,
-                             include_prefill=o.include_prefill, plan_only=o.plan)
+                             include_prefill=o.include_prefill, plan_only=o.plan, bounds=o.bounds)
     except (OSError, ValueError) as err:
         p.error(str(err))
     if o.json:

@@ -1,0 +1,273 @@
+source,arch,precision,lanes,lower,upper,exact,aligned,distinct,individual,method,states
+fixture-1,llama,F32,1,5,5,True,5,17,5,one chain,0
+fixture-1,llama,F32,2,6,6,True,6,20,5,two chains,0
+fixture-1,llama,F32,3,8,8,True,9,22,6,precedence,0
+fixture-1,llama,F32,4,9,9,True,12,22,6,precedence,0
+fixture-1,llama,F32,5,9,9,True,12,23,6,precedence,0
+fixture-1,llama,F32,6,9,9,True,12,23,6,precedence,0
+fixture-1,llama,F32,7,15,15,True,17,24,11,precedence,13
+fixture-1,llama,F32,8,17,17,True,19,24,11,precedence,17
+fixture-1,llama,F32,9,19,19,True,23,24,14,precedence,10
+fixture-1,llama,F32,10,19,19,True,23,24,14,precedence,7
+fixture-1,llama,F32,11,19,19,True,23,24,14,precedence,0
+fixture-1,llama,F32,12,20,20,True,23,24,14,precedence,5
+fixture-1,llama,F32,13,20,20,True,23,24,14,precedence,5
+fixture-1,llama,F32,14,20,20,True,24,24,14,precedence,5
+fixture-1,llama,F32,15,20,20,True,24,24,14,precedence,8
+fixture-1,llama,F32,16,20,20,True,24,24,14,precedence,8
+fixture-2,olmoe,F32,1,13,13,True,13,21,13,one chain,0
+fixture-2,olmoe,F32,2,16,16,True,19,24,13,two chains,0
+fixture-2,olmoe,F32,3,19,19,True,23,24,13,precedence,17
+fixture-2,olmoe,F32,4,20,20,True,24,24,13,precedence,4
+fixture-2,olmoe,F32,5,21,21,True,24,24,13,precedence,5
+fixture-2,olmoe,F32,6,21,21,True,24,24,13,precedence,5
+fixture-2,olmoe,F32,7,21,21,True,24,24,13,precedence,4
+fixture-2,olmoe,F32,8,22,22,True,24,24,13,precedence,3
+fixture-2,olmoe,F32,9,22,22,True,24,24,15,precedence,3
+fixture-2,olmoe,F32,10,22,22,True,24,24,15,precedence,3
+fixture-2,olmoe,F32,11,22,22,True,24,24,15,precedence,2
+fixture-2,olmoe,F32,12,22,22,True,24,24,15,precedence,2
+fixture-2,olmoe,F32,13,22,22,True,24,24,15,precedence,0
+fixture-2,olmoe,F32,14,22,22,True,24,24,15,precedence,0
+fixture-2,olmoe,F32,15,23,23,True,24,24,15,precedence,0
+fixture-2,olmoe,F32,16,23,23,True,24,24,15,precedence,0
+fixture-3,qwen3moe,F32,1,12,12,True,12,19,12,one chain,0
+fixture-3,qwen3moe,F32,2,14,14,True,17,24,12,two chains,0
+fixture-3,qwen3moe,F32,3,18,18,True,23,24,12,precedence,19
+fixture-3,qwen3moe,F32,4,19,19,True,24,24,12,precedence,19
+fixture-3,qwen3moe,F32,5,19,19,True,24,24,12,precedence,15
+fixture-3,qwen3moe,F32,6,20,20,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,7,20,20,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,8,21,21,True,24,24,14,precedence,5
+fixture-3,qwen3moe,F32,9,21,21,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,10,21,21,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,11,21,21,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,12,21,21,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,13,21,21,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,14,21,21,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,15,21,21,True,24,24,14,precedence,0
+fixture-3,qwen3moe,F32,16,21,21,True,24,24,14,precedence,0
+fixture-4,llama,F16,1,7,7,True,7,15,7,one chain,0
+fixture-4,llama,F16,2,7,7,True,8,17,7,two chains,0
+fixture-4,llama,F16,3,8,8,True,10,18,7,precedence,0
+fixture-4,llama,F16,4,11,11,True,12,18,7,precedence,20
+fixture-4,llama,F16,5,11,11,True,12,19,7,precedence,21
+fixture-4,llama,F16,6,11,11,True,12,19,7,precedence,21
+fixture-4,llama,F16,7,12,12,True,14,19,7,precedence,0
+fixture-4,llama,F16,8,12,12,True,15,20,7,precedence,12
+fixture-4,llama,F16,9,14,14,True,16,22,7,precedence,36
+fixture-4,llama,F16,10,14,14,True,17,22,7,precedence,29
+fixture-4,llama,F16,11,14,14,True,17,22,7,precedence,18
+fixture-4,llama,F16,12,14,14,True,19,22,7,precedence,0
+fixture-4,llama,F16,13,15,15,True,19,22,7,precedence,11
+fixture-4,llama,F16,14,15,15,True,20,22,7,precedence,11
+fixture-4,llama,F16,15,15,15,True,21,22,7,precedence,0
+fixture-4,llama,F16,16,15,15,True,21,22,7,precedence,0
+fixture-5,olmoe,BF16,1,21,21,True,21,23,21,one chain,0
+fixture-5,olmoe,BF16,2,22,22,True,24,24,21,two chains,0
+fixture-5,olmoe,BF16,3,23,23,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,4,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,5,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,6,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,7,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,8,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,9,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,10,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,11,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,12,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,13,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,14,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,15,24,24,True,24,24,21,precedence,0
+fixture-5,olmoe,BF16,16,24,24,True,24,24,21,precedence,0
+fixture-6,llama,Q4_0,1,5,5,True,5,17,5,one chain,0
+fixture-6,llama,Q4_0,2,6,6,True,6,20,5,two chains,0
+fixture-6,llama,Q4_0,3,9,9,True,9,22,7,precedence,0
+fixture-6,llama,Q4_0,4,10,10,True,12,23,7,precedence,0
+fixture-6,llama,Q4_0,5,10,10,True,13,23,7,precedence,0
+fixture-6,llama,Q4_0,6,10,10,True,13,23,7,precedence,0
+fixture-6,llama,Q4_0,7,16,16,True,19,23,11,precedence,11
+fixture-6,llama,Q4_0,8,17,17,True,20,23,11,precedence,12
+fixture-6,llama,Q4_0,9,18,18,True,22,23,12,precedence,9
+fixture-6,llama,Q4_0,10,20,20,True,22,23,12,precedence,8
+fixture-6,llama,Q4_0,11,20,20,True,23,23,12,precedence,8
+fixture-6,llama,Q4_0,12,20,20,True,23,23,12,precedence,4
+fixture-6,llama,Q4_0,13,20,20,True,23,23,12,precedence,4
+fixture-6,llama,Q4_0,14,20,20,True,23,23,12,precedence,4
+fixture-6,llama,Q4_0,15,20,20,True,24,24,12,precedence,8
+fixture-6,llama,Q4_0,16,20,20,True,24,24,12,precedence,8
+fixture-7,qwen3moe,Q4_1,1,21,21,True,21,23,21,one chain,0
+fixture-7,qwen3moe,Q4_1,2,23,23,True,23,24,21,two chains,0
+fixture-7,qwen3moe,Q4_1,3,24,24,True,24,24,21,precedence,0
+fixture-7,qwen3moe,Q4_1,4,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,5,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,6,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,7,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,8,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,9,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,10,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,11,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,12,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,13,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,14,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,15,24,24,True,24,24,22,precedence,0
+fixture-7,qwen3moe,Q4_1,16,24,24,True,24,24,22,precedence,0
+fixture-8,llama,Q5_0,1,10,10,True,10,21,10,one chain,0
+fixture-8,llama,Q5_0,2,12,12,True,13,23,10,two chains,0
+fixture-8,llama,Q5_0,3,15,15,True,17,24,10,precedence,11
+fixture-8,llama,Q5_0,4,19,19,True,22,24,16,precedence,0
+fixture-8,llama,Q5_0,5,19,19,True,22,24,16,precedence,0
+fixture-8,llama,Q5_0,6,20,20,True,23,24,16,precedence,0
+fixture-8,llama,Q5_0,7,21,21,True,24,24,18,precedence,0
+fixture-8,llama,Q5_0,8,22,22,True,24,24,18,precedence,0
+fixture-8,llama,Q5_0,9,23,23,True,24,24,19,precedence,0
+fixture-8,llama,Q5_0,10,23,23,True,24,24,19,precedence,0
+fixture-8,llama,Q5_0,11,23,23,True,24,24,19,precedence,0
+fixture-8,llama,Q5_0,12,23,23,True,24,24,19,precedence,0
+fixture-8,llama,Q5_0,13,24,24,True,24,24,19,precedence,0
+fixture-8,llama,Q5_0,14,24,24,True,24,24,19,precedence,0
+fixture-8,llama,Q5_0,15,24,24,True,24,24,20,precedence,0
+fixture-8,llama,Q5_0,16,24,24,True,24,24,20,precedence,0
+fixture-9,olmoe,Q5_1,1,24,24,True,24,24,24,one chain,0
+fixture-9,olmoe,Q5_1,2,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,3,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,4,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,5,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,6,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,7,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,8,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,9,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,10,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,11,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,12,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,13,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,14,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,15,24,24,True,24,24,24,aligned,0
+fixture-9,olmoe,Q5_1,16,24,24,True,24,24,24,aligned,0
+fixture-10,qwen3moe,Q8_0,1,48,48,True,48,48,48,one chain,0
+fixture-10,qwen3moe,Q8_0,2,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,3,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,4,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,5,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,6,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,7,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,8,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,9,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,10,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,11,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,12,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,13,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,14,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,15,48,48,True,48,48,48,aligned,0
+fixture-10,qwen3moe,Q8_0,16,48,48,True,48,48,48,aligned,0
+fixture-11,qwen3moe,Q2_K,1,6,6,True,6,8,6,one chain,0
+fixture-11,qwen3moe,Q2_K,2,8,8,True,8,8,6,two chains,0
+fixture-11,qwen3moe,Q2_K,3,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,4,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,5,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,6,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,7,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,8,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,9,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,10,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,11,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,12,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,13,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,14,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,15,8,8,True,8,8,6,precedence,0
+fixture-11,qwen3moe,Q2_K,16,8,8,True,8,8,6,precedence,0
+fixture-12,llama,Q3_K,1,5,5,True,5,8,5,one chain,0
+fixture-12,llama,Q3_K,2,8,8,True,8,8,7,two chains,0
+fixture-12,llama,Q3_K,3,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,4,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,5,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,6,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,7,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,8,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,9,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,10,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,11,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,12,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,13,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,14,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,15,8,8,True,8,8,7,precedence,0
+fixture-12,llama,Q3_K,16,8,8,True,8,8,7,precedence,0
+fixture-13,olmoe,Q4_K,1,4,4,True,4,7,4,one chain,0
+fixture-13,olmoe,Q4_K,2,7,7,True,8,8,6,two chains,0
+fixture-13,olmoe,Q4_K,3,7,7,True,8,8,6,precedence,0
+fixture-13,olmoe,Q4_K,4,7,7,True,8,8,6,precedence,0
+fixture-13,olmoe,Q4_K,5,7,7,True,8,8,6,precedence,0
+fixture-13,olmoe,Q4_K,6,8,8,True,8,8,7,precedence,0
+fixture-13,olmoe,Q4_K,7,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,8,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,9,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,10,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,11,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,12,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,13,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,14,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,15,8,8,True,8,8,8,aligned,0
+fixture-13,olmoe,Q4_K,16,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,1,6,6,True,6,8,6,one chain,0
+fixture-14,qwen3moe,Q5_K,2,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,3,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,4,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,5,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,6,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,7,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,8,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,9,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,10,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,11,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,12,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,13,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,14,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,15,8,8,True,8,8,8,aligned,0
+fixture-14,qwen3moe,Q5_K,16,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,1,7,7,True,7,8,7,one chain,0
+fixture-15,llama,Q6_K,2,8,8,True,8,8,7,two chains,0
+fixture-15,llama,Q6_K,3,8,8,True,8,8,7,precedence,0
+fixture-15,llama,Q6_K,4,8,8,True,8,8,7,precedence,0
+fixture-15,llama,Q6_K,5,8,8,True,8,8,7,precedence,0
+fixture-15,llama,Q6_K,6,8,8,True,8,8,7,precedence,0
+fixture-15,llama,Q6_K,7,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,8,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,9,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,10,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,11,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,12,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,13,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,14,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,15,8,8,True,8,8,8,aligned,0
+fixture-15,llama,Q6_K,16,8,8,True,8,8,8,aligned,0
+cues,qwen3moe,F32,1,1,1,True,1,18,1,one chain,0
+cues,qwen3moe,F32,2,12,12,True,12,20,12,aligned,0
+cues,qwen3moe,F32,3,12,12,True,12,21,12,aligned,0
+cues,qwen3moe,F32,4,14,14,True,16,23,14,precedence,0
+cues,qwen3moe,F32,5,14,14,True,17,23,14,precedence,0
+cues,qwen3moe,F32,6,16,16,True,18,23,15,precedence,0
+cues,qwen3moe,F32,7,16,16,True,21,23,15,precedence,0
+cues,qwen3moe,F32,8,16,16,True,21,23,15,precedence,0
+cues,qwen3moe,F32,9,16,16,True,21,23,15,precedence,0
+cues,qwen3moe,F32,10,17,17,True,21,24,15,precedence,0
+cues,qwen3moe,F32,11,17,17,True,21,24,15,precedence,0
+cues,qwen3moe,F32,12,17,17,True,21,24,15,precedence,0
+cues,qwen3moe,F32,13,18,18,True,22,24,15,precedence,0
+cues,qwen3moe,F32,14,18,18,True,22,24,15,precedence,0
+cues,qwen3moe,F32,15,18,18,True,22,24,15,precedence,0
+cues,qwen3moe,F32,16,21,21,True,24,24,17,precedence,0
+language,qwen3moe,F32,1,16,16,True,16,21,16,one chain,0
+language,qwen3moe,F32,2,16,16,True,16,21,16,aligned,0
+language,qwen3moe,F32,3,17,17,True,18,22,16,precedence,0
+language,qwen3moe,F32,4,17,17,True,18,22,16,precedence,0
+language,qwen3moe,F32,5,18,18,True,20,23,16,precedence,0
+language,qwen3moe,F32,6,18,18,True,20,23,16,precedence,0
+language,qwen3moe,F32,7,19,19,True,21,23,16,precedence,0
+language,qwen3moe,F32,8,19,19,True,22,23,16,precedence,0
+language,qwen3moe,F32,9,19,19,True,22,23,17,precedence,0
+language,qwen3moe,F32,10,19,19,True,22,23,17,precedence,0
+language,qwen3moe,F32,11,20,20,True,22,23,18,precedence,0
+language,qwen3moe,F32,12,20,20,True,22,23,18,precedence,0
+language,qwen3moe,F32,13,20,20,True,22,23,18,precedence,0
+language,qwen3moe,F32,14,20,20,True,22,23,18,precedence,0
+language,qwen3moe,F32,15,20,20,True,22,23,18,precedence,0
+language,qwen3moe,F32,16,20,20,True,22,23,18,precedence,0

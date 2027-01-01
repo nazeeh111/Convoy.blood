@@ -21,7 +21,7 @@ convoy_python() {
 }
 
 case "${1-}" in
-    replay|doctor|report)
+    replay|doctor|report|map)
         tool=$1
         shift
         python=$(convoy_python)
@@ -29,6 +29,7 @@ case "${1-}" in
         case "$tool" in
             replay) tool=route_lab ;;
             report) tool=mixed_report ;;
+            map) tool=slot_view ;;
         esac
         exec "$python" -B -E -S "$base/bench/$tool.py" "$@" ;;
 esac

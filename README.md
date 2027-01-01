@@ -14,6 +14,18 @@ With Python 3.11 or newer, this runs [85 scheduling and cost combinations](docs/
 
 **Bring your own routes.** [`./convoy replay --selections FILE --include-prefill --plan`](docs/selections.md) accepts just the expert IDs selected by any compatible top-k router. No prompts, token IDs or model access are needed. Drop `--plan` to compare schedules. In [376 compiled runs on pretrained OLMoE and Granite routes](docs/prompt-traces.md), immediate grouping lost to the fastest fixed setting in all eight comparisons that included the prompt and the first four decoder inputs.
 
+### Find the smallest cache that avoids a reload
+
+```sh
+./convoy map --out budget.html
+```
+
+Open the page locally and move from 82 slots to 83. For the two recorded requests from the [36.23 GB capacity test](docs/capacity.md), every ordering at 82 slots has to discard a key it will need again. At 83, an offline schedule finishes both. These 83 slots hold **484.4 MiB of expert weights**. The schedule needs a lead of only three completed graph rows. The limit excludes other model memory and permits delays that live serving must bound.
+
+![Two request progress maps show all 57 exits blocked at 82 slots and a complete path at 83.](results/trace/limits/threshold.svg)
+
+Use [`./convoy map --selections FILE --pair 1 2`](docs/residency.md) with your own routes. For the [remaining load savings](docs/load-limits.md) under a smaller budget, run `./convoy replay --example capacity --include-prefill --bounds`. With four slots the optimum is between 437 and 443 logical loads.
+
 ### Find the decision that slowed a request
 
 ```sh

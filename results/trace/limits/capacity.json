@@ -1,0 +1,19 @@
+{
+  "aligned": 86,
+  "buffer_bytes": 507912192,
+  "distinct": 318,
+  "exact": true,
+  "individual": 60,
+  "lead": 3,
+  "lower": 83,
+  "method": "two chains",
+  "path": "AbAbAbAbAbAbAbAbAbAabbAaabaBabbbAbAabbAabAbAbAbAbAbAbaAbaBBBabbAabAbaBaBaBababAbabbAabababababababaBaBabaBaBabaBaBaBAbAbaBabAbbAbAabaBabaBababbAabbAabbAabababaBaBaBabAb",
+  "slot_bytes": 6119424,
+  "slots_by_lead": [
+    85,
+    84,
+    83
+  ],
+  "states": 0,
+  "upper": 83
+}

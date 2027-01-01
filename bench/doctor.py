@@ -558,6 +558,8 @@ def options(argv):
     p.add_argument("--explain", action="store_true",
                    help="replay decoder routes and retest a decision behind each simulated loss")
     p.add_argument("--include-prefill", action="store_true", help="replay all prompt selections as well as decoder rows")
+    p.add_argument("--bounds", nargs="?", const="python", choices=("python","native"),
+                   help="also bound logical loads in replay. Native compiles a temporary C++ checker")
     p.add_argument("--fit", action="store_true",
                    help="test the observed working set or the largest partial cache within both byte limits")
     p.add_argument("--lanes", type=int, help="1–16, fit up to four when omitted")
@@ -587,7 +589,7 @@ def options(argv):
     g.add_argument("--min-free-percent", type=int, default=16 if sys.platform == "darwin" else 0)
     g.add_argument("--out", type=Path, help="write an aggregate JSON receipt to a new file")
     o = p.parse_args(argv)
-    o.replay |= o.explain or o.include_prefill
+    o.replay |= o.explain or o.include_prefill or o.bounds is not None
     o.automatic_lanes = o.lanes is None
     if o.automatic_lanes:
         o.lanes = 4
@@ -641,6 +643,8 @@ def describe(doc):
                 lines.append("Replay includes all prompt and decoder ranks.")
             if replay.get("explain"):
                 lines.append("Extra CPU replays will isolate one decision per losing objective.")
+            if replay.get("bounds"):
+                lines.append(f"Offline load bounds will use {replay['bounds']} on these replay waves.")
         if not work["fits_audit"]:
             lines.append("The audit would exceed --max-audit-ranks. Reduce --ctx or probe fewer tasks.")
         lines.append("Metadata only. No inference ran.")
@@ -769,6 +773,8 @@ def examine(o):
                 doc["work"]["replay"]["explain"] = True
             if o.include_prefill:
                 doc["work"]["replay"]["include_prefill"] = True
+            if o.bounds:
+                doc["work"]["replay"]["bounds"] = o.bounds
     if plan["within_limits"] and not o.plan:
         require(doc["work"]["fits_audit"],
                 "route audit exceeds --max-audit-ranks, reduce --ctx or probe fewer tasks")
@@ -785,7 +791,7 @@ def examine(o):
         if o.replay:
             from route_lab import analyze
             doc["replay"] = analyze(rows, plan, o.batch, o.window_us, o.sweep_turns,
-                                    explain=o.explain, include_prefill=o.include_prefill)
+                                    explain=o.explain, include_prefill=o.include_prefill, bounds=o.bounds)
             if o.include_prefill:
                 require(doc["replay"]["ranks"] == doc["audit"]["observed_ranks"] and
                         doc["replay"]["decode_ranks"] == doc["audit"]["aligned"]["decode_ranks"],

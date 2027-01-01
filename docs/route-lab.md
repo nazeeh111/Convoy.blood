@@ -22,6 +22,15 @@ The third command repeats the language sample with [immediate grouping](adaptive
 
 Use [`--selections FILE`](selections.md) for other models, including architectures the server cannot load. Use `--archive olmoe` or `--archive granite` with [pinned local routes](prompt-traces.md#reproduce). Add `--plan` to validate the input and count work before simulating the grid.
 
+## Separate unavoidable loads from scheduling losses
+
+```sh
+./convoy replay --example capacity --include-prefill --bounds
+./convoy map --out budget.html
+```
+
+The [load analysis](load-limits.md) compares the replay with a lower bound and a schedule that can be executed with the same number of slots. The [map](residency.md) finds the smallest cache that could avoid every reload for a pair. Neither needs the original weights.
+
 ## Isolate a slowdown
 
 ```sh

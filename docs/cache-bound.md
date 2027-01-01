@@ -2,6 +2,8 @@
 
 Run `./convoy doctor --model "$MODEL"` after [building Convoy](../README.md#run-the-server). It measures the routes chosen for the probe, estimates the minimum number of expert slots needed to avoid all reloads, and bounds how many logical loads and read batches any change of scheduling could still remove. The [calculation](../bench/cache_bound.py) runs on the CPU using the already observed routes. It needs no second model pass.
 
+For a tighter offline analysis of the replay waves, add [`--include-prefill --bounds`](load-limits.md). It also estimates the [least memory to avoid all reloads](residency.md) when requests can advance independently. A separate `./convoy map` command checks two requests exactly within its analysis budget.
+
 Use `--fit` to check the result in practice. If the current cache can hold every selected key, the diagnostic checks that each was fetched once. Otherwise it chooses the smaller of the working set and the maximum slot count admitted by both the cache and payload limits. If the count increases and current headroom permits it, the diagnostic starts fresh engine and HTTP processes. The previous processes have already exited. It uses the same file, prompts, context, lane count, requested read width and greedy settings. Every engine rank and generated ID has to match the first audit. Every stream must match the first answer and counts.
 
 A full fit requires exactly one load per selected key in both processes. A partial fit reports the actual changes, including any increases, and recomputes the load and batch bounds. Extra slots can change the feasible read width and execution order. A single check gives no latency guarantee. Nothing is installed or persisted as a serving preference.

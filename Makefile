@@ -61,6 +61,11 @@ check-feedback:
 	"$(PYTHON)" -B -E -S tests/trace_sources.py
 	"$(PYTHON)" -B -E -S tests/selection_replay.py
 	"$(PYTHON)" -B -E -S tests/recorded_routes.py
+	"$(PYTHON)" -B -E -S tests/pair_proof.py --compiled
+	"$(PYTHON)" -B -E -S tests/pair_receipts.py
+	"$(PYTHON)" -B -E -S tests/lifetime_paths.py
+	"$(PYTHON)" -B -E -S tests/load_limits.py --compiled
+	"$(PYTHON)" -B -E -S tests/slot_page.py
 	"$(PYTHON)" -B -E -S tests/controller.py
 	"$(PYTHON)" -B -E -S tests/deadline.py
 	"$(PYTHON)" -B -E -S tests/cache_bound.py
@@ -92,6 +97,7 @@ explore:
 	node tests/mixed_view.mjs results/adaptive/filtered
 	node tests/mixed_view.mjs results/adaptive/deadline
 	node tests/mixed_view.mjs results/adaptive/ready
+	node tests/slot_page.mjs
 
 test: check example evidence
 	cd src && "$(BLOOD)" test --engine vm
