@@ -20,9 +20,11 @@ def fingerprint(value):
     return hashlib.sha256(payload).hexdigest()
 
 
-def check(folder,neon_file=None,*,adaptive=False):
+def check(folder,neon_file=None,*,adaptive=False,progress=False):
     records=folder/"cases.routes.jsonl"
-    doc=json.loads((neon_file or folder/("adaptive.json" if adaptive else "cases.json")).read_text())
+    source="progress.json" if progress else ("adaptive.json" if adaptive else "cases.json")
+    doc=json.loads((neon_file or folder/source).read_text())
+    assert doc.get("progress_order",False) is progress
     assert bool(doc.get("adaptive_reads"))==adaptive
     assert bool(doc.get("f32_neon"))==(neon_file is not None)
     assert doc["routes"]==hashlib.sha256(records.read_bytes()).hexdigest()
@@ -73,7 +75,7 @@ def check(folder,neon_file=None,*,adaptive=False):
         assert case.get("http_neon_vectors",0)==expected_http
         assert case["http"]==2
         counts.update(tokens=tokens,ranks=ranks,http=case["http"])
-        for run,layout in zip(case["trials"],((1,1,1,0),(16,4,4,32)),strict=True):
+        for run,layout in zip(case["trials"],((1,1,1,0),(16,4,4,0 if progress else 32)),strict=True):
             assert tuple(run[key] for key in ("lanes","slots","span","sweep_turns"))==layout
             assert run["fingerprint"]==case["reference"]
             assert run["cache_bytes"]==run["slots"]*stride
@@ -86,6 +88,9 @@ def check(folder,neon_file=None,*,adaptive=False):
                 assert run["merged"]==run["shared"]==0
                 assert vectors==(private_vectors(ref) if enabled else 0)
             elif not adaptive:assert run["merged"]>0 and run["shared"]>0
+            if progress:
+                assert run["progress_order"] and run["ready_groups"] and run["deadline_order"]
+                assert not run["layer_turns"] and 0<=run["tight_turns"]<=run["owner_turns"]
             if adaptive:
                 assert run["adaptive_reads"] and 1<=run["adaptive_span"]<=run["adaptive_peak_span"]<=run["span"]
                 assert run["adaptive_grace_ns"]<=100000 and run["adaptive_stall_permille"]<=1000

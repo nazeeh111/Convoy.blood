@@ -66,7 +66,7 @@ def owner(rows, cursor, layer, layers, turn, slack):
     return (oldest,True) if oldest is not None else (best,False)
 
 
-def deadline_owner(rows, cursor, layer, layers, turn, *, near=True):
+def deadline_owner(rows, cursor, layer, layers, turn, *, near=True, progress=None):
     """Reserve unit slots by due time, breaking layer ties by cyclic order."""
     n = len(rows)
     deadlines = [(n - (turn-r.last), i) for i, r in enumerate(rows) if r.mask]
@@ -81,6 +81,8 @@ def deadline_owner(rows, cursor, layer, layers, turn, *, near=True):
         if due == slot:
             limit = min(limit, slot)
     def priority(i):
+        if progress is not None:
+            return progress[i], (i-cursor)%n
         return ((rows[i].layer-layer) % layers if near else 0, (i-cursor) % n)
     return min((i for due, i in deadlines if due <= limit), key=priority), limit < n
 

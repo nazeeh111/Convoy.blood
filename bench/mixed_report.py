@@ -31,7 +31,7 @@ def label(name):
     if name == "stall-only":
         return "Feedback only"
     rule, span, wait = name.split("-")
-    return ("Layer " if rule == "deadline" else "") + f"{span} / {wait}"
+    return {"deadline":"Layer ", "progress":"Progress ", "fixed":""}[rule] + f"{span} / {wait}"
 
 
 def phases(receipt):
@@ -215,11 +215,15 @@ def outputs(receipts):
         traffic = f"The local workload has {chat} chat and {count-chat} raw tasks."
         pattern = ("Each block shuffles every task once. One server handles four identical passes, "
                    "including a shorter last wave when the lane count does not divide the task count.")
-    if first.get("deadline_grid"):
+    if first.get("progress_order"):
+        pattern += (" Adaptive and Progress controls favor the eligible request with the fewest revealed rows. "
+                    "Layer controls favor the nearest layer. Unlabeled controls use cyclic order.")
+    elif first.get("deadline_grid"):
         pattern += (" Fixed settings labeled Layer favor the nearest layer within the original lane deadline. "
                     "Other fixed settings use cyclic order. Feedback can switch between preferences.")
     if first.get("ready_groups"):
-        preference = ("It keeps the chosen sweep." if first["sweep_turns"] else
+        preference = ("It keeps progress order." if first.get("progress_order") else
+                      "It keeps the chosen sweep." if first["sweep_turns"] else
                       "It always favors nearby layers within the original turn limit.")
         pattern += (" Adaptive also allows immediate groups when two lanes already have work on one layer. "
                     f"{preference} It serves parked users of an eviction candidate before replacing it. "

@@ -61,6 +61,11 @@ def render(receipts):
                        repeats=c["settings"]["repeats"], memory=d["cap"]["memory_max"],
                        swap=d["cap"]["swap_off"], bytes=c["settings"]["model_bytes"])
     page = Path(__file__).with_name("mixed_view.html").read_text()
+    progress = any(d["comparison"]["settings"].get("progress_order") for d in receipts)
+    page = page.replace("{{PROGRESS_LABEL}}", "order==='progress'?'Progress · ':" if progress else "")
+    page = page.replace("{{PROGRESS_HELP}}", (
+        " Adaptive and Progress favor the eligible request with the fewest revealed rows."
+        if progress else ""))
     raw = json.dumps(data, separators=(",",":"), ensure_ascii=True, allow_nan=False)
     require(page.count("{{RECORDS}}") == 1, "missing report data container")
     return page.replace("{{RECORDS}}", raw.replace("<", "\\u003c").replace("&", "\\u0026"))

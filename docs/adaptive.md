@@ -2,6 +2,8 @@
 
 A wide read can save three system calls per extra expert. It can also keep an older request behind a larger transfer. A warm page cache can change the answer inside a single process. Convoy offers a local check, a live controller and a paired comparison. **The server still defaults to fixed single reads and a 100 μs maximum grace period.**
 
+Add [`--progress-order`](progress.md) to prefer the least advanced request inside the eligible set. In a comparison this adds the same order to the fixed controls. Use [`--frontier`](frontier.md) to explain the engine's logical loads from recorded slot assignments.
+
 ## Start with a file you already have
 
 After the [normal build](../README.md#run-the-server), use Python 3.11 or later. The launcher resolves the project tools relative to its own directory. The probe never downloads weights, starts a public listener or rewrites a model.

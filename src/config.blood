@@ -35,6 +35,7 @@ pub struct Config {
     pub sweep_turns: u64 = 0
     pub deadline_order: bool = false
     pub ready_groups: bool = false
+    pub progress_order: bool = false
     pub window_us: u64 = 100
     pub timeout_ms: u64 = 120000
     pub uncached: bool = false
@@ -69,6 +70,8 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
             continue
         }
         if opt == "--adaptive-reads" { c.adaptive_reads = true
+            continue }
+        if opt == "--progress-order" { c.progress_order = true
             continue }
         if opt == "--deadline-order" { c.deadline_order = true
             continue }
@@ -130,6 +133,12 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     }
     if c.deadline_order && (c.mode != "convoy" || c.sweep_turns != 0 || c.adaptive_reads) {
         fail reject("--deadline-order is a fixed convoy policy, use alone without adaptive reads or sweep")
+    }
+    if c.progress_order {
+        if c.mode != "convoy" || c.sweep_turns != 0 || c.deadline_order {
+            fail reject("--progress-order requires convoy without sweep or explicit deadline order")
+        }
+        c.deadline_order = true
     }
     if c.adaptive_reads {
         c.deadline_order = c.sweep_turns == 0

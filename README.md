@@ -24,6 +24,14 @@ This [offline test](docs/frontier.md) takes 16 recorded OLMoE decoder requests. 
 
 On your own model, use `./convoy doctor --model "$MODEL" --frontier`. It follows [each dispatch back to the original ranks](results/trace/frontier/README.md) and separates the effects of cache replacement, loading groups together and order of service. It reuses the parity run. The report contains no prompts or generated tokens.
 
+### Keep requests close without adding a barrier
+
+```sh
+./convoy replay --progress-order --ready-groups --include-prefill
+```
+
+[Progress order](docs/progress.md) gives the next free turn to an eligible request with fewer revealed graph rows. It preserves the original lane deadlines. In [four full pretrained route replays](results/trace/frontier/PROGRESS.md), peak lead fell from **45, 68, 66 and 51 rows** to **2, 2, 3 and 2**. Logical loads fell from 385,783 to 325,664. No new deliberate wait was added. A fixed policy with the same priority finished slightly sooner on both synthetic model totals. Adaptive progress also lost a [two-lane live check](docs/progress.md#a-live-loss-on-cues). This option is experimental.
+
 ### Find the smallest cache that avoids a reload
 
 ```sh

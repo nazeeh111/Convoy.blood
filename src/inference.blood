@@ -31,6 +31,7 @@ pub struct Session {
     pub order_slots: u64 = 0
     pub order_lanes: u64 = 0
     pub order_lane: u64 = 0
+    pub revealed: u64 = 0
     pub order: Vec<Vec<u64>> = []
 }
 
@@ -86,6 +87,7 @@ pub struct Metrics {
     pub sweep_turns: u64 = 0
     pub urgent_turns: u64 = 0
     pub deadline_order: bool = false
+    pub progress_order: bool = false
     pub tight_turns: u64 = 0
     pub layer_turns: u64 = 0
     pub max_first_dispatch_ns: u64 = 0
@@ -195,6 +197,7 @@ priv fn snapshot(m: Metrics, b: Board, store: Loader, disk_start: i64) -> str ne
     report.sweep_turns = b.sweep_turns
     report.urgent_turns = b.urgent_turns
     report.deadline_order = b.deadline_order
+    report.progress_order = b.progress_order
     report.tight_turns = b.tight_turns
     report.layer_turns = b.layer_turns
     report.turn_gap_limit = b.rows.len() + b.sweep_turns

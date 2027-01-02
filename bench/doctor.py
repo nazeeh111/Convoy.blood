@@ -121,7 +121,7 @@ def inputs(o):
     return [Task(q, bool(i % 2)) for i, q in enumerate(QUESTIONS[:count])]
 
 
-def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None, deadline=False, ready=None):
+def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None, deadline=False, ready=None, progress=None):
     result = [o.binary, mode, "--model", model, "--lanes", lanes or o.lanes, "--ctx", o.ctx,
               "--slots", o.slots, "--batch", o.batch, "--cache-mib", o.cache_mib,
               "--payload-mib", o.payload_mib, "--cache-layout", o.cache_layout,
@@ -134,6 +134,10 @@ def common(o, mode, model, *, adaptive=True, width=None, window=None, lanes=None
             ready = getattr(o, "ready_groups", False)
         if ready:
             result.append("--ready-groups")
+    if progress is None:
+        progress = getattr(o, "progress_order", False)
+    if progress:
+        result.append("--progress-order")
     if deadline:
         require(not adaptive and not o.sweep_turns, "fixed deadline order conflicts with the selected mode")
         result.append("--deadline-order")
@@ -157,6 +161,8 @@ def inspect(o, cap):
         require(data.get("ready_groups", False) is o.ready_groups, "wrong immediate grouping setting")
         return data
     plan = probe()
+    require(plan.get("progress_order", False) is getattr(o, "progress_order", False),
+            "wrong progress policy, rebuild Convoy")
     if not plan["within_limits"] and o.automatic_lanes and 0 < plan["max_lanes_at_context"] < o.lanes:
         o.lanes = plan["max_lanes_at_context"]
         plan = probe()
@@ -212,8 +218,10 @@ def check_order(m, adaptive, expected):
     require(all(type(m.get(k)) is int and 0 <= m[k] for k in ORDER_COUNTERS) and
             m.get("deadline_order") is expected and COOLDOWN in m, "missing or different owner rule")
     turns = m["owner_turns"]
-    require(max(m["tight_turns"], m["layer_turns"]) <= (turns if expected else 0) and
-            (adaptive or m["layer_turns"] == (turns if expected else 0)), "impossible owner counts")
+    progress = m.get("progress_order", False)
+    require(type(progress) is bool and (not progress or (expected and not m["layer_turns"])) and
+            max(m["tight_turns"], m["layer_turns"]) <= (turns if expected else 0) and
+            (adaptive or m["layer_turns"] == (turns if expected and not progress else 0)), "impossible owner counts")
     require(m["adaptive_recovered_ns"]+m["adaptive_filtered_ns"] <= m["adaptive_stall_ns"],
             "recovered more than the measured stall")
 
@@ -225,16 +233,19 @@ def check_ready(m, expected):
     require(batches <= m["adaptive_grouped_reads"] and batches <= keys <= m["merged_fetches"] and
             bool(batches) == bool(keys), "invalid immediate groups")
     if expected:
-        require(not m["deadline_order"] or m["layer_turns"] == m["owner_turns"],
+        require(not m["deadline_order"] or m.get("progress_order") or m["layer_turns"] == m["owner_turns"],
                 "unexpected layer order")
     else:
         require(not batches, "unexpected immediate groups")
 
 
-def validate(m, o, *, adaptive=True, lanes=None, deadline=False, ready=None):
+def validate(m, o, *, adaptive=True, lanes=None, deadline=False, ready=None, progress=None):
+    if progress is None:
+        progress = getattr(o, "progress_order", False)
+    require(m.get("progress_order", False) is progress, "wrong progress policy")
     check_filter(m, adaptive)
     if deadline or "deadline_order" in m or any(k in m for k in ORDER_COUNTERS):
-        check_order(m, adaptive, deadline or (adaptive and not o.sweep_turns))
+        check_order(m, adaptive, deadline or progress or (adaptive and not o.sweep_turns))
     if ready is None:
         ready = adaptive and getattr(o, "ready_groups", False)
     if ready or "ready_groups" in m or any(k in m for k in READY_COUNTERS):
@@ -274,6 +285,8 @@ def difference(before, after):
     if COOLDOWN in after:
         d[COOLDOWN] = after[COOLDOWN]
         check_filter(d, after["adaptive_reads"])
+    if after.get("progress_order"):
+        d["progress_order"] = True
     if "deadline_order" in after:
         d["deadline_order"] = after["deadline_order"]
         check_order(d, after["adaptive_reads"], after["deadline_order"])
@@ -555,6 +568,8 @@ def options(argv):
     p.add_argument("--model", required=True, type=Path, help="local single-file GGUF")
     p.add_argument("--plan", action="store_true", help="only inspect metadata, never load contexts")
     p.add_argument("--json", action="store_true", help="print sanitized machine-readable results")
+    p.add_argument("--progress-order", action="store_true",
+                   help="prefer fewer revealed rows inside deadlines and include matching fixed controls")
     p.add_argument("--ready-groups", action="store_true",
                    help="allow immediate groups across ready lanes, add the original feedback control in --compare")
     p.add_argument("--frontier", action="store_true",
@@ -610,6 +625,8 @@ def options(argv):
         o.max_audit_ranks = min(o.max_audit_ranks, 1 << 18)
     if o.max_audit_ranks <= 0:
         p.error("use a positive --max-audit-ranks")
+    if o.progress_order and o.sweep_turns:
+        p.error("progress order is incompatible with a relaxed sweep")
     if o.compare and o.fit:
         p.error("choose --fit for a capacity check or --compare for a matched policy study")
     if o.repeats != 1 and not o.compare:
@@ -731,7 +748,9 @@ def describe(doc):
         lines.append("The controller widened but found no usable adjacent misses. Keep the fixed setting.")
     else:
         lines.append("The server found adjacent work. Use --compare to measure speed and tail latency.")
-    if m.get("deadline_order"):
+    if m.get("progress_order"):
+        lines.append(f"Progress order was active. Deadlines constrained {m['tight_turns']:,} owner choices.")
+    elif m.get("deadline_order"):
         lines.append(f"Layer order was active on {m['layer_turns']:,} of {m['owner_turns']:,} turns. "
                      f"Deadlines constrained {m['tight_turns']:,} of those owner choices.")
         if m["adaptive_recovered_ns"]:
@@ -749,7 +768,7 @@ def workload(o, plan, count):
     if o.compare:
         from readstudy import policies
         arms = len(policies(plan["effective_span"], o.window_us, plan.get("deadline_order", False),
-                            plan.get("ready_groups", False)))
+                            plan.get("ready_groups", False), plan.get("progress_order", False)))
     trials = 2*arms*o.repeats
     timed = trials*4*(count if o.prompts else o.lanes)
     # Each expert is served at most once per parked lane and layer, even

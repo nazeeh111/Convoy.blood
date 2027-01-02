@@ -31,6 +31,7 @@ Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
   --adaptive-reads                  online stall feedback, --read-span caps width (default cap 4)
   --ready-groups                    adaptive, allow immediate groups for two ready lanes on a layer
   --deadline-order                  fixed layer order within the original lane gap bound
+  --progress-order                  prefer requests with fewer revealed rows inside that bound
   --sweep-turns 0                   1 to 4096 relaxes the bound and overrides adaptive ordering
   --window-us 100                   maximum intentional wait per router visit
   --timeout-ms 120000               per-request deadline, checked between jobs
@@ -111,6 +112,10 @@ priv fn capture(mut s: Session, i: u64, layer: u64, mut b: Board, mut decoding: 
         if b.traced_ranks > 262144 { return false }
     }
     if !register(mut b, i, layer, ids.view_of()[0..n], store, Host.now()) { return false }
+    if b.progress_order {
+        b.rows[i].progress = s.revealed
+        s.revealed += 1
+    }
     decoding[i] = s.tokens > 0
     if audit {
         s.routes.push(ids.slice(0, n))
@@ -197,7 +202,7 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
     let sessions = Vec.filled(cfg.lanes, Session {})
     let decoding = Vec.filled(cfg.lanes, false)
     let board = Board { rows: Vec.filled(cfg.lanes, Pending {}), sweep_turns: cfg.sweep_turns,
-                        audit_order: cfg.audit_order,
+                        audit_order: cfg.audit_order, progress_order: cfg.progress_order,
                         deadline_order: cfg.deadline_order, follow_stalls: cfg.adaptive_reads && !cfg.ready_groups }
     if cfg.adaptive_reads {
         board.wait_cap_ns = cfg.window_us * 1000

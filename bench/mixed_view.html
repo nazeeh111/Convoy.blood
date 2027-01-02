@@ -132,7 +132,7 @@ Convoy.blood</div><small id="hardware"></small></header>
 </div>
 <section class="policies" aria-labelledby="policy-title">
 <div class="heading"><h2 id="policy-title">All policies</h2><small id="traffic"></small></div>
-<p>Select a row to compare its requests. Each fixed setting gives the maximum number of adjacent experts and the allowed wait. Rows labeled Layer favor nearby layers within each request’s turn limit.</p>
+<p>Select a row to compare its requests. Each fixed setting gives the maximum number of adjacent experts and the allowed wait. Rows labeled Layer favor nearby layers within each request’s turn limit.{{PROGRESS_HELP}}</p>
 <div class="scroller" tabindex="0" role="region" aria-label="Timing comparison, scroll horizontally for all metrics">
 <table id="grid"><thead><tr><th>Read policy</th><th>Tasks/h</th><th>p95 ms</th><th>p99 ms</th><th>Slowest ms</th><th>Peak MiB</th><th>Drive reads/token</th></tr></thead><tbody></tbody></table>
 </div>
@@ -154,7 +154,7 @@ function label(id){
   if(id==='adaptive') return 'Adaptive'
   if(id==='stall-only') return 'Feedback only'
   const [order,span,wait]=id.split('-')
-  return (order==='deadline'?'Layer · ':'')+span+' wide · '+wait+' μs'
+  return ({{PROGRESS_LABEL}}order==='deadline'?'Layer · ':'')+span+' wide · '+wait+' μs'
 }
 function compare(set,name,metric){
   const a=set.arms.adaptive.times,b=set.arms[name].times

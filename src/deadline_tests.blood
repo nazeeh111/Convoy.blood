@@ -1,5 +1,35 @@
 namespace convoy
 
+test "a lagging request can go first without stealing an occupied deadline" {
+    let store = Loader { experts: 8, top: 1, layers: [[], []] }
+    let b = Board { rows: Vec.filled(3, Pending {}), deadline_order: true, progress_order: true }
+    assert register(mut b, 0, 0, [1], store, 1)
+    b.rows[0].progress = 9
+    b.turn = 1
+    assert register(mut b, 1, 1, [2], store, 2)
+    assert register(mut b, 2, 1, [3], store, 2)
+    let .Some(next) = choose(b, store, 3, 0, 0, true) else { assert false
+        return }
+    assert next.lane == 1 && !next.tight
+    let _ = collect(mut b, next, store, [true, true, true], true, 4)
+    assert b.cursor == 2 && deadline_limit(b) == 1
+    let .Some(due) = choose(b, store, 4, 0, 0, true) else { assert false
+        return }
+    assert due.lane == 0 && due.tight
+    let _ = collect(mut b, due, store, [true, true, true], true, 5)
+    assert b.max_gap == 3
+}
+
+test "progress preference is separate from width feedback" {
+    let fixed = configure(["engine", "--model", "m", "--progress-order"])?
+    let ready = configure(["serve", "--model", "m", "--ready-groups", "--progress-order"])?
+    assert fixed.progress_order && fixed.deadline_order && !fixed.adaptive_reads
+    assert ready.progress_order && ready.adaptive_reads && ready.ready_groups
+    let conflict = try configure(["serve", "--model", "m", "--progress-order", "--deadline-order"])
+    let sweep = try configure(["serve", "--model", "m", "--progress-order", "--sweep-turns", "8"])
+    assert conflict.is_err() && sweep.is_err()
+}
+
 test "tight prefixes protect ties before any single lane is overdue" {
     let store = Loader { layers: [[], [], [], []], experts: 8, top: 1 }
     let b = Board { rows: Vec.filled(4, Pending {}), pivot: 1, deadline_order: true, follow_stalls: true }

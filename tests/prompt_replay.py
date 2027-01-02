@@ -119,7 +119,8 @@ def check(group, layers, experts, slots, profile, arm, sweep=0, runtime=None, pr
         cmd = [exe,"engine","--model","trace","--lanes",len(group),"--slots",slots,"--ctx",256,
                "--read-span",arm["width"],"--window-us",arm["window"],"--sweep-turns",sweep,
                "--batch",64,"--timeout-ms",3600000,"--cache-layout","planes","--sync"]
-        for key,flag in (("adaptive","--adaptive-reads"),("ready","--ready-groups"),("deadline","--deadline-order")):
+        for key,flag in (("adaptive","--adaptive-reads"),("ready","--ready-groups"),("deadline","--deadline-order"),
+                         ("progress","--progress-order")):
             if arm.get(key):
                 cmd.append(flag)
         if probe is not None:

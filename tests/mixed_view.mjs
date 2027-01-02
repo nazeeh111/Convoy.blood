@@ -11,6 +11,7 @@ assert.ok(!/<(?:link|iframe|img)\b|<script[^>]+src=|\b(?:localStorage|fetch)\s*\
 const doc=JSON.parse(page.match(/id="records">([^<]+)<\/script>/)[1])
 const code=page.split('<script>')[1].split('</script>')[0]
 new vm.Script(code)
+const policyLabel=vm.runInNewContext(code.slice(code.indexOf("function label("),code.indexOf("function compare("))+";label",Object.create(null))
 const start=code.indexOf('function compare('),end=code.indexOf('function el(')
 assert.ok(start>0&&end>start)
 const {compare,geometry}=vm.runInNewContext(code.slice(start,end)+';({compare,geometry})',Object.create(null))
@@ -20,6 +21,11 @@ let checks=0,points=0,waves=0
 for(const f of inputs){
   const rec=JSON.parse(fs.readFileSync(f,'utf8'))
   const {settings,summary,trials}=rec.comparison
+  if(settings.progress_order){
+    assert.match(policyLabel("progress-2-0"),/^Progress · /)
+    assert.notEqual(policyLabel("progress-2-0"),policyLabel("fixed-2-0"))
+    assert.ok(page.includes("fewest revealed rows"))
+  }
   const n=settings.lanes
   assert.ok(!seen.has(n))
   seen.add(n)

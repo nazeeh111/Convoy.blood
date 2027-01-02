@@ -13,7 +13,7 @@ import struct
 from sweep_replay import deadline_owner, owner as sweep_owner
 
 
-def policies(width, window, ordered=False, ready=False):
+def policies(width, window, ordered=False, ready=False, progress=False):
     arms = {}
     for w in range(1, width+1):
         for g in sorted({0, window}):
@@ -21,9 +21,17 @@ def policies(width, window, ordered=False, ready=False):
     if ordered:
         arms.update({name.replace("fixed-", "deadline-"): dict(arm, deadline=True)
                      for name, arm in arms.items()})
+    if progress:
+        if not ordered:
+            raise ValueError("progress order is incompatible with a relaxed sweep")
+        arms.update({name.replace("fixed-", "progress-"): dict(arm, progress=True)
+                     for name, arm in arms.items() if name.startswith("fixed-")})
     if ready:
         arms["stall-only"] = dict(adaptive=True, width=width, window=window, ready=False)
     arms["adaptive"] = dict(adaptive=True, width=width, window=window, ready=ready)
+    if progress:
+        for name, arm in arms.items():
+            arm.setdefault("progress", name == "adaptive")
     return arms
 
 
@@ -301,13 +309,15 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0, inter
         near = (immediate or width > 1) if adaptive else arm.get("deadline", False)
         # After an arbitrary prefix a cyclic preference must still respect
         # the deadlines it inherits. Check even the all-fixed endpoint.
-        ordered = not sweep and (adaptive or near or intervention is not None)
+        progress = arm.get("progress", False)
+        ordered = not sweep and (adaptive or near or progress or intervention is not None)
         forced = False
         if sweep:
             owner, forced = sweep_owner(board, cursor, pivot, layers, turn, sweep)
             constrained = False
         elif ordered:
-            owner, constrained = deadline_owner(board, cursor, pivot, layers, turn, near=near)
+            owner, constrained = deadline_owner(board, cursor, pivot, layers, turn, near=near,
+                                                progress=pos if progress else None)
         else:
             owner, constrained = min(ready, key=lambda j: (j-cursor)%n), False
         row = board[owner]
@@ -327,7 +337,7 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0, inter
                     intervention.action = dict(kind="wait", limit_us=micros, elapsed_ns=now-start)
                 continue
         turn += 1
-        nearby += int(ordered and near)
+        nearby += int(ordered and near and not progress)
         tight += int(constrained)
         urgent += int(forced)
         pivot, cursor = layer, (owner+1)%n
@@ -418,6 +428,8 @@ def simulate(group, layers, profile, arm, slots, *, record=False, sweep=0, inter
                     adaptive_decreases=feedback.decreases, adaptive_slow_windows=feedback.slow,
                     adaptive_fast_windows=feedback.fast, adaptive_peak_span=feedback.peak if adaptive else 0,
                     adaptive_span=feedback.width if adaptive else 0)
+    if primary.get("progress"):
+        counters["progress_order"] = True
     if primary.get("ready"):
         counters.update(adaptive_ready_groups=bonus_groups, adaptive_ready_keys=bonus_keys)
     details = dict(completion=finish, wait_ns=wait_ns, idle_ns=idle_ns, groups=groups)

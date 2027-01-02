@@ -27,7 +27,7 @@ def settings(plan, window, sweep):
     width, slots = plan["effective_span"], plan["slots"]
     require(1 <= width <= min(16, slots, plan["experts"]) and 1 <= plan["lanes"] <= 16 and
             0 <= window <= 10000 and 0 <= sweep <= 4096, "invalid replay configuration")
-    return policies(width, window, not sweep, plan.get("ready_groups", False))
+    return policies(width, window, not sweep, plan.get("ready_groups", False), plan.get("progress_order", False))
 
 
 def workload(plan, window, sweep):
@@ -122,7 +122,7 @@ def analyze(rows, plan, batch, window, sweep=0, *, explain=False, include_prefil
     return compare(groups, offsets, len(rows), plan, window, sweep, explain, include_prefill, plan_only, bounds)
 
 
-def selections(source, lanes, slots, width, window, sweep=0, *, ready=False,
+def selections(source, lanes, slots, width, window, sweep=0, *, ready=False, progress=False,
                explain=False, include_prefill=False, plan_only=False, bounds=None):
     """Run each externally observed position once. Do not synthesize a terminal token."""
     tasks, shape = source
@@ -130,7 +130,7 @@ def selections(source, lanes, slots, width, window, sweep=0, *, ready=False,
     if include_prefill:
         require(all(task.prefill for task in tasks), "include prompt positions for every request or omit --include-prefill")
     plan = dict(shape, lanes=lanes, slots=min(slots,shape["layers"]*shape["experts"]),
-                effective_span=min(shape["experts"],width,slots), ready_groups=ready)
+                effective_span=min(shape["experts"],width,slots), ready_groups=ready, progress_order=progress)
     groups, offsets = [], []
     for start in range(0,len(tasks),lanes):
         wave = [t if include_prefill else t.routes[t.prefill:] for t in tasks[start:start+lanes]]
@@ -151,6 +151,8 @@ def compare(groups, offsets, tasks, plan, window, sweep, explain, include_prefil
                   decoder_steps=tokens, ranks=tokens*plan["layers"]*plan["top_k"],
                   lanes=plan["lanes"], slots=plan["slots"], width=plan["effective_span"],
                   grace_us=window, sweep_turns=sweep, ready_groups=plan.get("ready_groups", False))
+    if plan.get("progress_order"):
+        common["progress_order"] = True
     if include_prefill:
         prefill = sum(sum(len(x) for x in seq.routes[:seq.prefill]) for group in groups for seq in group if seq)
         common.update(scope="prefill+decode", decode_ranks=common["ranks"], prefill_ranks=prefill,
@@ -185,7 +187,7 @@ def compare(groups, offsets, tasks, plan, window, sweep, explain, include_prefil
 
 def label(policy, sweep):
     rule, width, grace = policy.split("-")
-    name = "sweep" if sweep else ("layer" if rule == "deadline" else "cyclic")
+    name = "sweep" if sweep else {"deadline":"layer", "progress":"progress", "fixed":"cyclic"}[rule]
     return f"{name} {width}/{grace}"
 
 
@@ -216,6 +218,8 @@ def describe(result):
              "Each fixed label gives order, width and wait ceiling in μs. Lower times are better.",
              "Price                 Best total      Best slowest   Feedback time vs best fixed",
              "                                                        Total   Slowest"]
+    if result.get("progress_order"):
+        lines.insert(2, "Feedback favors the least advanced eligible request. Fixed controls include this order.")
     if result.get("ready_groups"):
         lines.insert(2, "Feedback can immediately group selected keys for lanes already on the same layer.")
     if result["scope"] == "prefill+decode":
@@ -233,7 +237,7 @@ def describe(result):
     metric = "total time" if row["metric"] == "elapsed_ns" else "slowest request"
     best = result["worst_extra_pct"]
     rule, width, grace = robust.split("-")
-    extra = (" --deadline-order" if rule == "deadline" else "") + (
+    extra = (f" --{rule}-order" if rule in ("deadline","progress") else "") + (
         f" --sweep-turns {result['sweep_turns']}" if result["sweep_turns"] else "")
     lines.extend([f"Smallest worst fixed overhead {best[robust]:.1f}% across both times and all five prices.",
                   f"Fixed candidate to benchmark  --read-span {width} --window-us {grace}{extra}",
@@ -261,26 +265,26 @@ def describe(result):
     return lines
 
 
-def archived(source, lanes, slots, width, window, sweep=0, *, ready=False, explain=False, include_prefill=False, plan_only=False, bounds=None):
+def archived(source, lanes, slots, width, window, sweep=0, *, ready=False, progress=False, explain=False, include_prefill=False, plan_only=False, bounds=None):
     rows, shape, batch = source
     plan = dict(shape, lanes=lanes, slots=min(slots,shape["layers"]*shape["experts"]),
-                effective_span=min(shape["experts"], width, slots), ready_groups=ready)
+                effective_span=min(shape["experts"], width, slots), ready_groups=ready, progress_order=progress)
     result = analyze(rows, plan, batch, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only, bounds=bounds)
     result["geometry"] = shape
     return result
 
 
-def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False, explain=False, include_prefill=False, plan_only=False, bounds=None):
+def example(name, lanes, slots, width, window, sweep=0, root=ROOT, ready=False, progress=False, explain=False, include_prefill=False, plan_only=False, bounds=None):
     if name == "capacity":
         from audit_log import capacity
-        return archived(capacity(root), lanes, slots, width, window, sweep, ready=ready, explain=explain,
+        return archived(capacity(root), lanes, slots, width, window, sweep, ready=ready, progress=progress, explain=explain,
                         include_prefill=include_prefill, plan_only=plan_only, bounds=bounds)
     path = root/"results/graphs/deadline-feedback.json"
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == SAMPLE, "the public example changed")
     rows = json.loads(raw)["references"][name]
     plan = dict(layers=3, experts=8, top_k=2, lanes=lanes, slots=min(24, slots),
-                effective_span=min(8, width, slots), ready_groups=ready)
+                effective_span=min(8, width, slots), ready_groups=ready, progress_order=progress)
     return analyze(rows, plan, 32, window, sweep, explain=explain, include_prefill=include_prefill, plan_only=plan_only, bounds=bounds)
 
 
@@ -306,6 +310,7 @@ def main(argv=None):
     p.add_argument("--read-span", type=int, default=4)
     p.add_argument("--window-us", type=int, default=100)
     p.add_argument("--sweep-turns", type=int, default=0)
+    p.add_argument("--progress-order", action="store_true", help="prefer fewer revealed rows, also add fixed controls")
     p.add_argument("--ready-groups", action="store_true", help="group already waiting lanes on warm turns too")
     p.add_argument("--explain", action="store_true", help="isolate and retest a decision behind each simulated loss")
     p.add_argument("--include-prefill", action="store_true", help="include all selected ranks in prompt chunks")
@@ -332,7 +337,7 @@ def main(argv=None):
             else:
                 source = reader.archive(o.trace_dir or ROOT/".local/traces", o.archive, o.lanes or 8)
             result = selections(source, o.lanes or min(8,len(source[0])), o.slots, o.read_span, o.window_us,
-                                o.sweep_turns, ready=o.ready_groups, explain=o.explain,
+                                o.sweep_turns, ready=o.ready_groups, progress=o.progress_order, explain=o.explain,
                                 include_prefill=o.include_prefill, plan_only=o.plan, bounds=o.bounds)
             if o.archive:
                 result.update(archive=o.archive, decode_inputs_per_request=4)
@@ -342,10 +347,10 @@ def main(argv=None):
             from audit_log import load
             source = load(o.audit_log, o.experts)
             result = archived(source, o.lanes or min(8, len(source[0])), o.slots, o.read_span, o.window_us,
-                              o.sweep_turns, ready=o.ready_groups, explain=o.explain, include_prefill=o.include_prefill, plan_only=o.plan, bounds=o.bounds)
+                              o.sweep_turns, ready=o.ready_groups, progress=o.progress_order, explain=o.explain, include_prefill=o.include_prefill, plan_only=o.plan, bounds=o.bounds)
         else:
             result = example(o.example, o.lanes or (2 if o.example == "capacity" else 8), o.slots, o.read_span,
-                             o.window_us, o.sweep_turns, ready=o.ready_groups, explain=o.explain,
+                             o.window_us, o.sweep_turns, ready=o.ready_groups, progress=o.progress_order, explain=o.explain,
                              include_prefill=o.include_prefill, plan_only=o.plan, bounds=o.bounds)
     except (OSError, ValueError) as err:
         p.error(str(err))

@@ -19,6 +19,7 @@ pub struct Pending {
     pub since: u64 = 0
     pub last_turn: u64 = 0
     pub started: bool = false
+    pub progress: u64 = 0
 }
 
 pub struct Board {
@@ -31,6 +32,7 @@ pub struct Board {
     pub pivot: u64 = 0
     pub sweep_turns: u64 = 0
     pub deadline_order: bool = false
+    pub progress_order: bool = false
     pub follow_stalls: bool = false
     pub tight_turns: u64 = 0
     pub layer_turns: u64 = 0
@@ -117,13 +119,15 @@ priv fn deadline_limit(b: Board) -> u64 {
 priv fn deadline_owner(b: Board, layers: u64, limit: u64) -> u64 {
     let n = b.rows.len()
     let best = b.cursor
-    let distance = layers
+    let distance = if b.progress_order { std.u64.MAX } else { layers }
     for delta in 0..n {
         let i = (b.cursor + delta) % n
         let row = b.rows[i]
         if row.left == 0 || n - (b.turn - row.last_turn) > limit { continue }
-        if b.follow_stalls && b.feedback.width == 1 { return i }
-        let d = (row.layer + layers - b.pivot) % layers
+        // Revealed rows are counted per request. No outstanding request
+        // loses its reserved turn, even when a fresh request starts at zero.
+        if !b.progress_order && b.follow_stalls && b.feedback.width == 1 { return i }
+        let d = if b.progress_order { row.progress } else { (row.layer + layers - b.pivot) % layers }
         if d == 0 { return i }
         if d < distance {
             best = i
@@ -334,7 +338,7 @@ priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec
     let share = cfg.mode == "convoy"
     let width = if cfg.adaptive_reads { b.feedback.width } else { cfg.read_span }
     if choice.tight { b.tight_turns += 1 }
-    if b.deadline_order && (!b.follow_stalls || width > 1) { b.layer_turns += 1 }
+    if b.deadline_order && !b.progress_order && (!b.follow_stalls || width > 1) { b.layer_turns += 1 }
     let drain = cfg.drain_victims || (cfg.ready_groups && b.feedback.ceiling > 1)
     if (drain || width > 1) && lookup(store, choice.key).is_none() {
         let limit = if cfg.ready_groups { ready_width(b, choice.lane, width) } else { width }
