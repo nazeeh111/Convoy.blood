@@ -38,6 +38,7 @@ Offline input limits are 1 MiB per line, 1,024 requests and 32 MiB in total.
   --sync                            disable read and compute overlap
   --f32-neon                        share weight registers for eligible F32 tiles on Apple Silicon
   --audit                           engine only, include token IDs and routes
+  --audit-order                     record per-rank dispatch and slot, up to 262144 ranks
 """
 }
 
@@ -105,11 +106,21 @@ priv fn retire(mut b: Board, mut sessions: Vec<Session>, i: u64) needs { Host } 
 priv fn capture(mut s: Session, i: u64, layer: u64, mut b: Board, mut decoding: Vec<bool>, store: Loader, audit: bool) -> bool needs { Host } {
     let ids = Vec.filled<u32>(1024, 0)
     let n = Host.ids(i, mut ids.items.slice_mut(0, 1024))
+    if b.audit_order {
+        b.traced_ranks += n
+        if b.traced_ranks > 262144 { return false }
+    }
     if !register(mut b, i, layer, ids.view_of()[0..n], store, Host.now()) { return false }
     decoding[i] = s.tokens > 0
     if audit {
         s.routes.push(ids.slice(0, n))
         s.layers.push(layer)
+        if b.audit_order {
+            s.order_slots = store.slots.len()
+            s.order_lanes = b.rows.len()
+            s.order_lane = i
+            s.order.push(Vec.filled<u64>(n, 0))
+        }
     }
     true
 }
@@ -153,7 +164,9 @@ priv fn poll_lanes(mut sessions: Vec<Session>, mut b: Board, mut decoding: Vec<b
             }
         } else if phase > 0 && phase.to_u64() <= store.layers.len() {
             if capture(mut sessions[i], i, phase.to_u64() - 1, mut b, mut decoding, store, cfg.audit) { continue }
-            failed(sessions[i], 500, "invalid model route")
+            let problem = if b.traced_ranks > 262144 { "order audit exceeds 262144 ranks" }
+                else { "invalid model route" }
+            failed(sessions[i], 500, problem)
             metrics.failures += 1
             retire(mut b, mut sessions, i)
         } else {
@@ -184,6 +197,7 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
     let sessions = Vec.filled(cfg.lanes, Session {})
     let decoding = Vec.filled(cfg.lanes, false)
     let board = Board { rows: Vec.filled(cfg.lanes, Pending {}), sweep_turns: cfg.sweep_turns,
+                        audit_order: cfg.audit_order,
                         deadline_order: cfg.deadline_order, follow_stalls: cfg.adaptive_reads && !cfg.ready_groups }
     if cfg.adaptive_reads {
         board.wait_cap_ns = cfg.window_us * 1000
@@ -202,6 +216,10 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
         let epoch = Host.epoch()
         if !eof { eof = intake(mut sessions, mut m, mut input, cfg, board, store, disk) }
         let running = poll_lanes(mut sessions, mut board, mut decoding, mut m, store, cfg)
+        if board.traced_ranks > 262144 {
+            fault = true
+            break
+        }
         let grace = if cfg.adaptive_reads { allowance(board.feedback, board.wait_cap_ns) } else { cfg.window_us * 1000 }
         let selected = Host.now()
         if choose(board, store, selected, grace, running, share) is .Some(next) {
@@ -248,7 +266,8 @@ priv fn serve(cfg: Config, mut store: Loader) -> u8 needs { Host, std.sys.Stdio 
     Host.join()
     for i in 0..sessions.len() {
         if sessions[i].id > 0 {
-            let message = if fault { "expert read or computation failed" } else { "server stopping" }
+            let message = if board.traced_ranks > 262144 { "order audit exceeds 262144 ranks" }
+                else if fault { "expert read or computation failed" } else { "server stopping" }
             failed(sessions[i], 503, message)
             retire(mut board, mut sessions, i)
             m.failures += 1

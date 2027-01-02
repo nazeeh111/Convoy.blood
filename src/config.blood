@@ -40,6 +40,7 @@ pub struct Config {
     pub uncached: bool = false
     pub pipeline: bool = true
     pub audit: bool = false
+    pub audit_order: bool = false
 }
 
 priv fn integer(value: str, lo: u64, hi: u64) -> u64 fails { Problem } {
@@ -79,6 +80,11 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
             continue }
         if opt == "--chat" { c.engine_chat = true
             continue }
+        if opt == "--audit-order" {
+            c.audit_order = true
+            c.audit = true
+            continue
+        }
         if opt == "--audit" { c.audit = true
             continue }
         if i >= args.len() { fail reject("missing value for $opt") }
@@ -135,6 +141,7 @@ priv fn configure(args: Vec<str>) -> Config fails { Problem } {
     if c.mode == "llama" && c.f32_neon { fail reject("mmap reference uses its own kernels") }
     if c.mode == "llama" && c.planar { fail reject("mmap reference has no expert slots") }
     if c.mode == "llama" && c.uncached { fail reject("mmap reference cannot honor --uncached") }
+    if c.audit_order && c.mode == "llama" { fail reject("--audit-order needs expert slots") }
     if c.audit && !c.engine { fail reject("--audit is restricted to offline engine runs") }
     if c.engine_chat && !c.engine { fail reject("--chat is restricted to offline engine runs") }
     c

@@ -28,6 +28,10 @@ pub struct Session {
     pub routes: Vec<Vec<u32>> = []
     pub layers: Vec<u64> = []
     pub shared_reads: Vec<SharedRead> = []
+    pub order_slots: u64 = 0
+    pub order_lanes: u64 = 0
+    pub order_lane: u64 = 0
+    pub order: Vec<Vec<u64>> = []
 }
 
 @derive(std.Json)
@@ -227,6 +231,10 @@ priv fn finish(s: Session, reason: str, audit: bool) -> bool needs { Host } {
     if audit {
         extra.push(",\"token_ids\":${std.json.encode(s.token_ids)},\"layers\":${std.json.encode(s.layers)},\"routes\":${std.json.encode(s.routes)}")
         extra.push(",\"shared_reads\":${std.json.encode(s.shared_reads)}")
+        if s.order_slots > 0 {
+            extra.push(",\"order_lanes\":${s.order_lanes},\"order_lane\":${s.order_lane}")
+            extra.push(",\"order_slots\":${s.order_slots},\"dispatch_order\":${std.json.encode(s.order)}")
+        }
     }
     let body = payload(s.req, s.answer, true, extra)
     Host.emit(s.id, 200, flag(s.req.streaming), 1, body) == 0

@@ -2,6 +2,8 @@
 
 Convoy serves one local GGUF at a time. See [model and precision coverage](model-coverage.md) for the supported graph layouts and their test evidence. The default origin is `http://127.0.0.1:11435`. No model is downloaded by a request. The reference contract is Ollama's [chat API](https://docs.ollama.com/api/chat), [generation API](https://docs.ollama.com/api/generate) and [streaming format](https://docs.ollama.com/api/streaming).
 
+The [dispatch order audit](frontier.md) is restricted to the offline engine. Serving rejects `--audit` and `--audit-order`. HTTP replies expose neither rank destinations nor lane assignments.
+
 ## Verified client path
 
 Use the standard Python SDK with a normal server.

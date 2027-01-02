@@ -14,6 +14,16 @@ With Python 3.11 or newer, this runs [85 scheduling and cost combinations](docs/
 
 **Bring your own routes.** [`./convoy replay --selections FILE --include-prefill --plan`](docs/selections.md) accepts just the expert IDs selected by any compatible top-k router. No prompts, token IDs or model access are needed. Drop `--plan` to compare schedules. In [376 compiled runs on pretrained OLMoE and Granite routes](docs/prompt-traces.md), immediate grouping lost to the fastest fixed setting in all eight comparisons that included the prompt and the first four decoder inputs.
 
+### Find out when waiting for a better match cannot pay
+
+```sh
+./convoy frontier
+```
+
+This [offline test](docs/frontier.md) takes 16 recorded OLMoE decoder requests. With eight expert slots, the best cache schedule that keeps rows aligned needs 24,303 logical loads. Let some requests run up to three graph rows ahead and **at most 59 more loads can be saved**, even knowing every future choice. A 5% reduction would require at least 14 rows of lead. It would also require exceeding three at 33 or more row positions. These limits say nothing about elapsed time.
+
+On your own model, use `./convoy doctor --model "$MODEL" --frontier`. It follows [each dispatch back to the original ranks](results/trace/frontier/README.md) and separates the effects of cache replacement, loading groups together and order of service. It reuses the parity run. The report contains no prompts or generated tokens.
+
 ### Find the smallest cache that avoids a reload
 
 ```sh

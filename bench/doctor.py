@@ -378,7 +378,8 @@ def audit(o, tasks, plan, cap):
         ref, _ = invoke([o.binary, "engine", "--model", o.model, "--mode", "llama", "--lanes", 1,
                          "--ctx", o.ctx, "--batch", o.batch, "--audit", "--timeout-ms", 1800000], lines, cap=cap)
         ref = [{k: row[k] for k in FIELDS[:2]} for row in ref]
-    rows, m = invoke([*common(o, "engine", o.model), "--audit"], lines, cap=cap)
+    flag = "--audit-order" if o.frontier else "--audit"
+    rows, m = invoke([*common(o, "engine", o.model), flag], lines, cap=cap)
     checked = []
     validate(m, o)
     for i, (r, actual) in enumerate(zip(ref, rows, strict=True)):
@@ -404,6 +405,9 @@ def audit(o, tasks, plan, cap):
                   observed_ranks=ranks, sharing=shared, aligned=locality(rows, o.batch, plan),
                   cache_bound=diagnose(checked, plan, m),
                   metrics=difference(None, m))
+    if o.frontier:
+        from frontier import from_engine
+        result["frontier"] = from_engine(rows, plan, m, o.batch)
     return rows, result
 
 
@@ -553,6 +557,8 @@ def options(argv):
     p.add_argument("--json", action="store_true", help="print sanitized machine-readable results")
     p.add_argument("--ready-groups", action="store_true",
                    help="allow immediate groups across ready lanes, add the original feedback control in --compare")
+    p.add_argument("--frontier", action="store_true",
+                   help="separate dispatch order from replacement on the real engine and bound a 5%% load reduction")
     p.add_argument("--replay", action="store_true",
                    help="compare schedules on this probe's decoder routes with no additional weight reads")
     p.add_argument("--explain", action="store_true",
@@ -600,6 +606,8 @@ def options(argv):
         p.error("invalid resource, context or trial limits")
     if o.reserve_gib < 1 or not 0 <= o.min_free_percent <= 100 or (o.min_free_percent and sys.platform != "darwin"):
         p.error("invalid disk or memory reserve")
+    if o.frontier:
+        o.max_audit_ranks = min(o.max_audit_ranks, 1 << 18)
     if o.max_audit_ranks <= 0:
         p.error("use a positive --max-audit-ranks")
     if o.compare and o.fit:
@@ -635,6 +643,11 @@ def describe(doc):
                      f"{work['comparison_tasks']} timed requests in {work['trials']} comparison trials.")
         lines.append(f"Audit upper bound {work['max_ranks']:,} ranks. Logical expert reads at most "
                      f"{work['max_expert_bytes']/(1<<30):,.2f} GiB at full context with no reuse between rows.")
+        if "frontier_rows" in work:
+            lines.append(f"Dispatch audit up to {work['frontier_rows']:,} rows on one lane. "
+                         "Limits are 8,192 rows per lane and 262,144 ranks overall.")
+            if work["frontier_rows"] > 8192:
+                lines.append("Order audit exceeds the row limit. Reduce --ctx or increase --batch.")
         if "replay" in work:
             replay = work["replay"]
             lines.append(f"CPU replay adds up to {replay['comparisons']} simulated comparisons "
@@ -701,6 +714,9 @@ def describe(doc):
     if COOLDOWN in m:
         lines.append(f"The controller set aside {m['adaptive_filtered_ns']/1e6:,.2f} ms of isolated read delay "
                      f"when voting. {m['adaptive_late_wakes']} of {m['adaptive_wait_calls']} waits woke late.")
+    if "frontier" in a:
+        from frontier import describe as explain_order
+        lines.extend(["", "Engine dispatch audit including prompt rows", *explain_order(a["frontier"]), ""])
     if "replay" in doc:
         from route_lab import describe as explain
         lines.extend(explain(doc["replay"]))
@@ -766,6 +782,11 @@ def examine(o):
         tasks = tasks or inputs(o)
         require(len(tasks) >= o.lanes, "provide at least one prompt per lane or reduce --lanes")
         doc["work"] = workload(o, plan, len(tasks))
+        if o.frontier:
+            depth = plan["layers"]
+            # Allow a lane to receive every request if the rest never overlap.
+            doc["work"]["frontier_rows"] = len(tasks)*max(
+                ((o.ctx-d+o.batch-1)//o.batch)*(depth-1)+1+d*depth for d in range(o.tokens))
         if o.replay:
             from route_lab import workload as replay_work
             doc["work"]["replay"] = replay_work(plan, o.window_us, o.sweep_turns)
@@ -776,6 +797,8 @@ def examine(o):
             if o.bounds:
                 doc["work"]["replay"]["bounds"] = o.bounds
     if plan["within_limits"] and not o.plan:
+        require(doc["work"].get("frontier_rows", 0) <= 8192,
+                "order audit could exceed 8,192 rows per lane. Reduce --ctx or increase --batch")
         require(doc["work"]["fits_audit"],
                 "route audit exceeds --max-audit-ranks, reduce --ctx or probe fewer tasks")
         if o.compare:

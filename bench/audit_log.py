@@ -59,7 +59,7 @@ def extract(body, experts):
     return row, depth, top, size
 
 
-def read(stream, experts):
+def read(stream, experts, *, order=False):
     """Bound input, regroup interleaved stream replies by ID, and discard content."""
     require(type(experts) is int and 1 <= experts <= 2**32-1, "choose a valid number of experts per layer")
     records, seen = {}, set()
@@ -79,9 +79,15 @@ def read(stream, experts):
                 and "error" not in body and type(body.get("done")) is bool, "inconsistent model or failed reply")
         model = name
         if not body["done"]:
-            require(not ({"routes", "layers", "token_ids"} & body.keys()), "audit metadata before terminal reply")
+            require(not ({"routes", "layers", "token_ids", "order_slots", "order_lanes", "order_lane",
+                         "dispatch_order"} & body.keys()), "audit metadata before terminal reply")
             continue
         row, depth, top, size = extract(body, experts)
+        if order:
+            row["order_lanes"] = body.get("order_lanes")
+            row["order_lane"] = body.get("order_lane")
+            row["order_slots"] = body.get("order_slots")
+            row["dispatch_order"] = body.get("dispatch_order")
         require(shape is None or shape == (depth, top), "decoder geometry changed")
         batch = max(size, batch)
         shape = depth, top
@@ -94,14 +100,14 @@ def read(stream, experts):
     return rows, dict(layers=depth, experts=experts, top_k=top), batch
 
 
-def load(path, experts):
+def load(path, experts, *, order=False):
     if str(path) == "-":
-        return read(sys.stdin.buffer, experts)
+        return read(sys.stdin.buffer, experts, order=order)
     try:
         p = Path(path)
         require(p.is_file(), "choose an engine audit file or - for standard input")
         with p.open("rb") as stream:
-            return read(stream, experts)
+            return read(stream, experts, order=order)
     except OSError:
         raise ValueError("could not open or read the engine audit") from None
 

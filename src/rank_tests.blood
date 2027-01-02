@@ -1,0 +1,115 @@
+namespace convoy
+
+test "indexed repeats cancel grace without inventing another consumer" {
+    let store = Loader { experts: 8, top: 1 }
+    let b = Board { rows: Vec.filled(3, Pending {}), feedback: Feedback { ceiling: 4 } }
+    let keys = Vec.filled<u32>(32, 5)
+    keys[0] = 2
+    assert register(mut b, 0, 1, keys.view_of(), store, 1)
+    assert b.rows[0].ids == [2u32, 5] && b.rows[0].left == 32
+    let anchor = Choice { lane: 0, key: 10 }
+    assert !group_ready(b, anchor, store)
+    assert group_ready(b, Choice { lane: 0, key: 13 }, store)
+    assert ready_width(b, 0, 1) == 1
+    let decoding: Vec<bool> = [false, true, true]
+    let single = collect(mut b, anchor, store, decoding, true, 3)
+    assert single.jobs == [0u64] && b.rows[0].left == 31
+    let w = collect(mut b, Choice { lane: 0, key: 13 }, store, decoding, true, 4)
+    record(mut b, w, true)
+    assert w.jobs.len() == 31 && w.lanes == 1 && w.decoding == 0
+    assert b.same_read == 0 && b.together == 0 && b.visits == 31
+    assert b.rows[0].left == 0 && choose(b, store, 5, 0, 0, true).is_none()
+}
+
+test "the full 1024 destinations retain token and rank when drained out of order" {
+    let store = Loader { experts: 16, top: 16 }
+    let b = Board { rows: Vec.filled(2, Pending {}) }
+    let keys: Vec<u32> = []
+    for token in 0..64u64 {
+        for rank in 0..16u64 { keys.push(((token + rank) % 16).to_u32()) }
+    }
+    assert register(mut b, 0, 0, keys.view_of(), store, 0)
+    assert b.rows[0].heads.len() == 16 && b.rows[0].links.len() == 1024
+    assert b.rows[0].ids.len() == 16 && b.rows[0].left == 1024
+    assert register(mut b, 1, 0, keys.view_of()[0..16], store, 0)
+    assert b.rows[1].heads.is_empty()
+    for j in 0..16u64 {
+        let e = (15 + j * 7) % 16
+        let w = collect(mut b, Choice { lane: 0, key: e }, store, [false, true], true, 10)
+        assert w.lanes == 2 && w.decoding == 1 && w.jobs.len() == 65
+        for t in 0..64u64 { assert w.jobs[t] == t * 256 + (e + 64 - t) % 16 }
+        assert w.jobs[64] == 65536 + e && b.rows[0].left == (15 - j) * 64
+        let repeat = gather(mut b, e, store, [false, true], .None, 11)
+        assert repeat.jobs.is_empty() && repeat.lanes == 0
+    }
+    assert b.rows[0].left == 0 && b.rows[1].left == 0
+    assert b.max_gap == 1
+}
+
+test "invalid indexed rows fail atomically even at the last token" {
+    let store = Loader { experts: 8, top: 2 }
+    let b = Board { rows: [Pending {}] }
+    let keys: Vec<u32> = []
+    for _ in 0..64u64 {
+        keys.push(6)
+        keys.push(3)
+    }
+    keys[127] = 6
+    assert !register(mut b, 0, 1, keys.view_of(), store, 0)
+    keys[127] = 8
+    assert !register(mut b, 0, 1, keys.view_of(), store, 0)
+    assert b.rows[0].left == 0 && b.rows[0].heads.is_empty() && b.rows[0].ids.is_empty()
+    keys[127] = 3
+    assert register(mut b, 0, 1, keys.view_of(), store, 0)
+    assert !register(mut b, 0, 2, keys.view_of(), store, 1)
+    assert b.rows[0].left == 128 && b.rows[0].layer == 1
+    b.rows[0] = Pending {}
+    keys.push(0)
+    keys.push(1)
+    assert !register(mut b, 0, 1, keys.view_of(), store, 1)
+    assert register(mut b, 0, 0, [4, 3], store, 2)
+    assert b.rows[0].heads.is_empty() && b.rows[0].links.is_empty()
+    assert gather(mut b, 14, store, [true], .None, 3).jobs.is_empty()
+}
+
+test "indexed and flat rows agree about hits and isolated dispatch" {
+    let store = Loader { experts: 16, top: 2, slots: Vec.filled(3, Slot {}), resident: Vec.filled(16, 0), stride: 64 }
+    let b = Board { rows: Vec.filled(2, Pending {}) }
+    let keys: Vec<u32> = []
+    for _ in 0..8u64 {
+        keys.push(4)
+        keys.push(2)
+        keys.push(3)
+        keys.push(2)
+    }
+    assert register(mut b, 0, 0, keys.view_of(), store, 0)
+    assert register(mut b, 1, 0, keys.view_of()[0..4], store, 0)
+    assert b.rows[0].ids == [4u32, 2, 3]
+    store.resident[3] = 1
+    store.resident[2] = 2
+    assert choose(b, store, 1, 0, 0, true) == .Some(Choice { lane: 0, key: 2 })
+    assert extent(b, store, 4, 3).count == 1
+    let w = collect(mut b, Choice { lane: 0, key: 2 }, store, [false, false], false, 2)
+    assert w.jobs.len() == 16 && w.lanes == 1 && b.rows[1].left == 4
+    let other = gather(mut b, 2, store, [false, false], .None, 3)
+    assert other.jobs == [65537u64, 65793] && other.lanes == 1
+    b.cursor = 0
+    assert choose(b, store, 4, 0, 0, true) == .Some(Choice { lane: 0, key: 3 })
+    store.resident[3] = 0
+    assert extent(b, store, 4, 3) == Extent { first: 3, count: 2 }
+}
+
+test "only offline expert dispatch can emit rank order" {
+    let a = configure(["engine", "--model", "x", "--audit-order"])?
+    let c = configure(["engine", "--model", "x", "--audit"])?
+    assert a.audit && a.audit_order && !c.audit_order
+    let http = try configure(["serve", "--model", "x", "--audit-order"])
+    let dense = try configure(["engine", "--model", "x", "--mode", "llama", "--audit-order"])
+    assert http.is_err() && dense.is_err()
+    let s = Loader { slots: Vec.filled(3, Slot {}), top: 2 }
+    let sessions: Vec<Session> = [Session { order: [[0, 0, 0, 0]] }, Session { order: [[0, 0]] }]
+    let w = Work { jobs: [1, 256, 65536] }
+    trace_jobs(mut sessions, w, s, 1, 2, 2, 1)
+    assert sessions[0].order[0] == [0u64, 2074, 2074, 0]
+    assert sessions[1].order[0] == [2074u64, 0]
+}

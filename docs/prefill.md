@@ -1,5 +1,19 @@
 # A prompt needs one next-token prediction
 
+## Avoid searching the same prompt for every selected expert
+
+The [Blood scheduler](../src/schedule.blood) indexes rows with at least 32 ranks and at most twice as many available experts as ranks, up to 1,024 experts. Shorter rows, including all decoder rows, use the flat representation. Two passes build one forward list of positions per expert, preserving first-occurrence order and original ranks. Repeating an expert in a single token is invalid. Reusing it across tokens is allowed. A repeated choice can end the wait for a group without counting as a second conversation.
+
+The new position and head arrays take at most 12 KiB of element storage per indexed row. The [work check](../tests/rank_index.py) counts positions inspected in successful per-lane gathers. In the OLMoE prompts and first four decoder inputs, these went from 4,373,064 to 240,128 plus 26,091 indexed lookups. On Granite they went from 935,816 to 104,832 plus 7,939 lookups. This excludes unsuccessful probes, cache management and compute. The script also counts setup work and shows a loss for a single expert repeated 32 times. The counts do not predict elapsed time.
+
+```sh
+python3 -B -E -S tests/rank_index.py
+python3 -B -E -S tests/rank_index.py --trace-dir .local/traces
+python3 -B -E -S tests/prompt_replay.py --compiled
+```
+
+## Preserve the graph's final position
+
 When a prompt spans several microbatches, attention updates the private key/value cache on every chunk. The final layer's feed-forward network only needs to produce a prediction at the **last prompt position**. Asking for one output at the end of every chunk sent Convoy to storage for expert ranks whose results were discarded.
 
 An independent check exposed this difference. The generated IDs and input token counts matched, yet the router tap in a separate unmodified llama.cpp library reported an empty final-layer selection at intermediate chunk boundaries. The earlier Convoy build reported two additional ranks at each boundary on Cues. The [runtime](../native/engine.cpp) now supplies an explicit all-zero output mask on those chunks. The last prompt chunk and each decode retain normal next-token selection. No target expert IDs are substituted.

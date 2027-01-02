@@ -163,6 +163,10 @@ priv fn group_ready(b: Board, c: Choice, store: Loader) -> bool {
             if row.layer != layer { continue }
             if key == c.key {
                 if found || i != c.lane { return true }
+                if !row.heads.is_empty() {
+                    let first = row.heads[id.to_u64()].first
+                    if first > 0 && row.links[first.to_u64() - 1] > 0 { return true }
+                }
                 found = true
             }
             if key + 1 == c.key || key == c.key + 1 { return true }

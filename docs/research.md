@@ -2,6 +2,12 @@
 
 A router selects *K* experts per token and layer. Two prompts can have unrelated tokens, KV caches, outputs and router probabilities yet require the same immutable `(model, layer, expert)` weights. That is the only equivalence Convoy uses.
 
+## Which gains need more freedom to reorder?
+
+[BigRabbit](https://arxiv.org/html/2612.22935v2#S9) studies throughput as the number of active requests changes. Its online controller models routing statistically. [Appendix D.2](https://arxiv.org/html/2612.22935v2#A4.SS2) includes a route-aware offline formulation. Its routing-known comparison on hardware fixes LRU replacement. [Layered paging](https://arxiv.org/abs/2509.02408) studies online replacement with a layered stream. [Zhang's replay study](https://arxiv.org/abs/2608.07911v4) shows how access semantics and duplicate prefixes can change conclusions. [EcoSpec](https://arxiv.org/abs/2607.12696) considers the added experts of a draft path when building a verification tree. Here the target routes are fixed. Even the offline alternatives cannot change a selected expert or token.
+
+The [progress analysis](frontier.md) asks a narrower question. For these particular independent lane histories, how far out of order would useful work have to run to meet a proposed load budget? The dispatch audit also prices requiring every key in a recorded transfer to be resident together. A single hit-rate figure hides the order of those accesses. These offline calculations allow future knowledge and do not reproduce the other systems' experiments.
+
 ## Relevant work and design choices
 
 * [FlashMoE](https://arxiv.org/abs/2601.17063) studies SSD traffic through expert cache replacement. The [Transformers expert-streaming implementation](https://huggingface.co/blog/moe-expert-streaming) also treats weight residency as a first-class resource. Convoy holds the replacement policy fixed across its two offload arms so a better eviction algorithm cannot masquerade as cross-request sharing.

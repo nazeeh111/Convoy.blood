@@ -1,5 +1,7 @@
 # Reproduce the comparisons
 
+To explain the loads on a [real engine dispatch order](frontier.md), run `./convoy doctor --model "$MODEL" --frontier`. For [48 recorded Cues orders](../results/trace/frontier/README.md), run `python3 -B -E -S tests/order_study.py`. Keep dispatch auditing off for timing.
+
 Start from the [build instructions](../README.md#run-the-server). The recorded comparison uses Apple M4, 32 GiB DRAM, macOS, CPU-only inference and the locally trained Cues GGUF. The server measurements and the engine measurements answer different questions. A successful task here means returning one exact, short, memorized answer. The rates are useful for comparing scheduling costs on this fixture. They do not forecast coding-agent throughput on a larger model.
 
 The same test now has a [separate chat measurement](chat-benchmark.md) and an [offline viewer](../results/explore.html) with Cues F32 generation, Q4_0 generation, F32 chat and the single-key and grouped Swatch policies. A completed local [text study](language.md) can add the two Shakespeare policies. The grouped view can use the single-key policy as its control. The [grouped NEON view](runtime-comparison.md) compares with the same grouped policy on GGML by default. The single-key and interleaved controls in that view also use NEON. Swatch and Shakespeare omission ranges are recomputed from individual observations in the four raw blocks. To check every plotted change and sensitivity range, run `make explore` with Node and Python. The viewer itself has no external dependencies.

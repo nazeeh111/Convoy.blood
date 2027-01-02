@@ -15,6 +15,8 @@ This offline diagnostic takes the routes you already have, counts the logical ex
 
 The original [eight-slot measurement](../results/capacity/first-metrics.json) made 451 logical loads. Under this model 16–26 of those could be eliminated. The calculation does not convert those counts to physical reads. One load can cover three matrix reads and multiple expert keys can share a transfer. The operating system and device can satisfy reads from their own caches.
 
+If the application limits progress differences, use [`./convoy frontier`](frontier.md) for a second bound that can be much tighter. Its certificate also counts how often a proposed saving would require exceeding the limit.
+
 ## What the external routes show
 
 Across the [112 recorded cohorts](../results/trace/finite/LIMITS.md), the new calculation strengthened the earlier lower bound 93 times. For the 18 independent OLMoE pairs with their full prompts and first four decoder inputs, even perfect reordering could save at most **235 of 28,449** loads beyond the optimum with aligned rows. That is less than 1%. Across full OLMoE pairs the unresolved gap is 7.09%.

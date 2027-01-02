@@ -21,7 +21,7 @@ convoy_python() {
 }
 
 case "${1-}" in
-    replay|doctor|report|map)
+    replay|doctor|report|map|frontier)
         tool=$1
         shift
         python=$(convoy_python)

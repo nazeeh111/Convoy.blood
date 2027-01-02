@@ -1,10 +1,20 @@
 namespace convoy
 
+// One-based flattened positions keep position zero available to the router.
+@derive(Copy, Eq)
+pub struct RankHead {
+    pub first: u32 = 0
+    pub ordinal: u32 = 0
+}
+
 // One suspended graph per lane. A rank is the model's original selection
 // position, even when a later rank has already completed on another read.
 pub struct Pending {
     pub layer: u64 = 0
+    // All ranks on short rows. Indexed rows keep each key just once.
     pub ids: Vec<u32> = []
+    pub heads: Vec<RankHead> = []
+    pub links: Vec<u32> = []
     pub left: u64 = 0
     pub since: u64 = 0
     pub last_turn: u64 = 0
@@ -13,6 +23,8 @@ pub struct Pending {
 
 pub struct Board {
     pub rows: Vec<Pending>
+    pub audit_order: bool = false
+    pub traced_ranks: u64 = 0
     pub feedback: Feedback = Feedback {}
     pub wait_cap_ns: u64 = 0
     pub cursor: u64 = 0
@@ -158,16 +170,50 @@ priv fn choose(b: Board, store: Loader, now: u64, grace: u64, running: u64, shar
     .None
 }
 
-priv fn register(mut b: Board, lane: u64, layer: u64, ids: [u32], store: Loader, now: u64) -> bool {
-    if ids.len() == 0 || ids.len() % store.top != 0 || b.rows[lane].left != 0 { return false }
-    let p = Pending { layer: layer, since: now, last_turn: b.turn, left: ids.len() }
-    for pos in 0..ids.len() {
-        let id = ids[pos]
-        if id.to_u64() >= store.experts { return false }
-        for prev in (pos - pos % store.top)..pos {
-            if id == ids[prev] { return false }
+// Precompute one increasing chain per expert on long prefill rows. The
+// reverse pass visits each selected rank once. The nearest later copy of
+// this ID is also enough to reject a duplicate in the same token. Iterating
+// the first occurrences forward preserves the original key preference.
+priv fn index_ranks(mut p: Pending, ids: [u32], store: Loader) -> bool {
+    p.heads = Vec.filled(store.experts, RankHead {})
+    p.links = Vec.filled<u32>(ids.len(), 0)
+    let pos = ids.len()
+    while pos > 0 {
+        pos -= 1
+        let e = ids[pos].to_u64()
+        if e >= store.experts { return false }
+        let next = p.heads[e].first
+        if next > 0 && (next.to_u64() - 1) / store.top == pos / store.top { return false }
+        p.links[pos] = next
+        p.heads[e].first = (pos + 1).to_u32()
+    }
+    for i in 0..ids.len() {
+        let e = ids[i].to_u64()
+        if p.heads[e].first.to_u64() == i + 1 {
+            p.heads[e].ordinal = p.ids.len().to_u32()
+            p.ids.push(ids[i])
         }
-        p.ids.push(id)
+    }
+    true
+}
+
+priv fn register(mut b: Board, lane: u64, layer: u64, ids: [u32], store: Loader, now: u64) -> bool {
+    if store.top == 0 || store.top > 16 || ids.len() == 0 || ids.len() > 64 * store.top ||
+       ids.len() % store.top != 0 || b.rows[lane].left != 0 { return false }
+    let p = Pending { layer: layer, since: now, last_turn: b.turn, left: ids.len() }
+    // Never allocate a table for a decoder or a sparse row in a large
+    // expert bank. Extra payload is at most 12 KiB per suspended lane.
+    if ids.len() >= 32 && store.experts <= 1024 && store.experts <= 2 * ids.len() {
+        if !index_ranks(mut p, ids, store) { return false }
+    } else {
+        for pos in 0..ids.len() {
+            let id = ids[pos]
+            if id.to_u64() >= store.experts { return false }
+            for prev in (pos - pos % store.top)..pos {
+                if id == ids[prev] { return false }
+            }
+            p.ids.push(id)
+        }
     }
     b.rows[lane] = move p
     true
@@ -190,6 +236,31 @@ priv fn start_turn(mut b: Board, lane: u64) {
     b.cursor = (lane + 1) % b.rows.len()
 }
 
+// Chains store position plus one. Zero means absent or consumed. In both
+// representations a key is retired together with all of its destinations.
+priv fn take_ranks(mut p: Pending, expert: u32, top: u64, lane: u64, mut jobs: Vec<u64>) {
+    if p.heads.is_empty() {
+        let width = p.ids.len()
+        for pos in 0..width {
+            if p.ids[pos] != expert { continue }
+            jobs.push(lane * 65536 + (pos / top) * 256 + pos % top)
+            p.ids[pos] = std.u32.MAX
+        }
+        return
+    }
+    let e = expert.to_u64()
+    let link = p.heads[e].first
+    if link == 0 { return }
+    let ordinal = p.heads[e].ordinal.to_u64()
+    p.ids[ordinal] = std.u32.MAX
+    p.heads[e].first = 0
+    while link > 0 {
+        let pos = link.to_u64() - 1
+        jobs.push(lane * 65536 + (pos / top) * 256 + pos % top)
+        link = p.links[pos]
+    }
+}
+
 // Consume only rows with a real top-k match in the same layer. The ABI
 // encodes destinations, never activations or prompt data. Every destination
 // is checked against the live GGML ID tensor again before the multiply.
@@ -202,16 +273,9 @@ priv fn gather(mut b: Board, key: u64, store: Loader, decoding: Vec<bool>, only:
         if only is .Some(lane) && i != lane { continue }
         if b.rows[i].left == 0 || b.rows[i].layer != layer { continue }
         let before = w.jobs.len()
-        let width = b.rows[i].ids.len()
-        for pos in 0..width {
-            if b.rows[i].ids[pos] != expert { continue }
-            let rank = pos % store.top
-            let token = pos / store.top
-            w.jobs.push(i * 65536 + token * 256 + rank)
-            b.rows[i].ids[pos] = std.u32.MAX
-            b.rows[i].left -= 1
-        }
+        take_ranks(mut b.rows[i], expert, store.top, i, mut w.jobs)
         if w.jobs.len() == before { continue }
+        b.rows[i].left -= w.jobs.len() - before
         if !b.rows[i].started {
             b.max_wait_ns = std.num.max(b.max_wait_ns, now - b.rows[i].since)
         }
@@ -307,8 +371,24 @@ priv fn issue(mut b: Board, choice: Choice, mut store: Loader, mut sessions: Vec
     if cfg.audit && store.misses > misses {
         witness(mut sessions, w, store, choice.key, 1, 0)
     }
+    if b.audit_order { trace_jobs(mut sessions, w, store, b.launches, slot, flag(store.misses > misses), 0) }
     record(mut b, w, store.misses > misses)
     true
+}
+
+// Offline only. Pack the one-based dispatch number, slot and a tag.
+// Zero tag means hit. On a load, encode width and offset within the span.
+// All destinations of a multiply receive the very same mark. Zero is
+// reserved for an unserved rank and must fail the offline check.
+priv fn trace_jobs(mut sessions: Vec<Session>, w: Work, store: Loader, done: u64, slot: u64, width: u64, offset: u64) {
+    let tag = if width == 0 { 0u64 } else { 1 + 16 * (width - 1) + offset }
+    let mark = 257 * ((done + 1) * store.slots.len() + slot) + tag
+    for job in w.jobs {
+        let lane = job / 65536
+        let row = sessions[lane].order.len() - 1
+        let pos = ((job / 256) % 256) * store.top + job % 256
+        sessions[lane].order[row][pos] = mark
+    }
 }
 
 // Only an actual miss used by multiple decoding lanes is evidence.
